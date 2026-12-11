@@ -1,0 +1,182 @@
+{
+  "phase": "18-F-B6-D10",
+  "date": "2026-11-25",
+  "isolation": {
+    "epc_namespace": "d10epc",
+    "ue_namespace": "d10ue",
+    "veth": {
+      "epc": "10.97.0.1/24 + 10.98.0.1/32",
+      "ue": "10.99.0.2/24"
+    },
+    "pdn_tun": {
+      "name": "d10tun",
+      "address": "10.80.0.1/16"
+    },
+    "test_endpoint": "10.98.0.1",
+    "shared_epc_touched": false,
+    "epc_configuration_changes": false,
+    "shared_subscriber_changes": false
+  },
+  "open5gs": {
+    "version": "2.8.0",
+    "install": "xCloud source install, binaries from install/bin",
+    "components": [
+      "hss",
+      "mme",
+      "sgw-c",
+      "sgw-u",
+      "smf",
+      "pcrf",
+      "upf",
+      "isolated mongod"
+    ],
+    "internal_addresses": {
+      "mme": "127.0.0.2",
+      "sgwc": "127.0.0.3",
+      "smf": "127.0.0.4",
+      "sgwu": "127.0.0.6",
+      "upf": "127.0.0.7",
+      "hss": "127.0.0.8",
+      "pcrf": "127.0.0.9",
+      "mongo": "127.0.0.1:27017"
+    },
+    "external_s1": {
+      "mme_sctp": "10.97.0.1:36412",
+      "sgwu_gtpu": "10.97.0.1:2152"
+    },
+    "plmn": "460/02",
+    "tac": [
+      1,
+      2
+    ],
+    "apn": "cmnet",
+    "ue_pool": "10.80.0.0/16",
+    "mtu": 1400,
+    "hss_database": "mongodb://localhost/xcloud_d10",
+    "subscriber_count": 512,
+    "subscriber_imsi_range": [
+      "460029900000001",
+      "460029900000512"
+    ],
+    "subscriber_credentials": "generated per-subscriber, mode-600 manifest outside Git, not recorded here"
+  },
+  "host": {
+    "cpu_cores": 6,
+    "memory_mb": 7732,
+    "available_at_audit_mb": 3772,
+    "disk_free_gb": 24,
+    "kernel": "6.17.0-35-generic"
+  },
+  "shared_lab": {
+    "epc": "xCloud at 10.10.0.139, untouched and not used for D10",
+    "audit_sessions": 5,
+    "cleanup_sessions": 4,
+    "d10_shared_sessions": 0,
+    "note": "the 5->4 change is the owner's own activity"
+  },
+  "results": {
+    "single_ue": {
+      "attach": true,
+      "drd": true,
+      "ip": "10.80.0.2",
+      "udp_1372_bidirectional": "50/50, 0 loss"
+    },
+    "two_ue": {
+      "ips": [
+        "10.80.0.6",
+        "10.80.0.7"
+      ],
+      "per_ue_udp_1372": [
+        "20/20",
+        "20/20"
+      ],
+      "surviving_ue_after_kill": "10/10",
+      "same_enb_reattach": "PARTIAL (bridge/MME stale context)"
+    },
+    "stages": [
+      {
+        "target": 4,
+        "new_ues": 2,
+        "total_online": 4,
+        "mme_sessions": 4,
+        "probe_ok": 2,
+        "probe_fail": 0
+      },
+      {
+        "target": 8,
+        "new_ues": 6,
+        "total_online": 8,
+        "mme_sessions": 8,
+        "probe_ok": 6,
+        "probe_fail": 0
+      },
+      {
+        "target": 16,
+        "new_ues": 14,
+        "total_online": 16,
+        "mme_sessions": 16,
+        "probe_ok": 14,
+        "probe_fail": 0
+      },
+      {
+        "target": 32,
+        "new_ues": 30,
+        "total_online": 32,
+        "mme_sessions": 32,
+        "probe_ok": 30,
+        "probe_fail": 0
+      },
+      {
+        "target": 64,
+        "new_ues": 62,
+        "total_online": 64,
+        "mme_sessions": 64,
+        "probe_ok": 62,
+        "probe_fail": 0
+      },
+      {
+        "target": 128,
+        "new_ues": 64,
+        "total_online": 128,
+        "mme_sessions": 128,
+        "probe_ok": 64,
+        "probe_fail": 0
+      },
+      {
+        "target": 256,
+        "new_ues": 128,
+        "total_online": 256,
+        "mme_sessions": 256,
+        "probe_ok": 128,
+        "probe_fail": 0
+      }
+    ],
+    "scale_512": {
+      "status": "BLOCKED_RESOURCE_LIMIT",
+      "estimated_need_mb": 5120,
+      "mem_available_mb": 2926,
+      "started": false,
+      "reason": "production Uu/DRB UE footprint plus the declared MemAvailable reserve exceeds the host; starting would risk the shared EPC"
+    },
+    "per_ue_rss_kb": {
+      "lte_ue": 8600,
+      "lte_enb": 8524
+    },
+    "isolated_epc_rss_kb": {
+      "hss": 22704,
+      "mme": 17088,
+      "sgwc": 27992,
+      "sgwu": 26396,
+      "smf": 53756,
+      "pcrf": 23056,
+      "upf": 31928,
+      "mongod": 150420
+    }
+  },
+  "limitations": [
+    "The UEs share one network namespace; per-UE test traffic uses source policy routing to each TUN, not per-UE namespaces.",
+    "The same-eNB reattach after an abnormal UE exit still times out at the bridge/MME stale context; the SRB/access reset and stale S1 release are implemented but insufficient.",
+    "GUTI Reallocation (EMM type 97) is still ignored by the production UE.",
+    "No 512 live run was attempted on this host; 256 is the measured maximum."
+  ]
+}

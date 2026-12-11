@@ -1,0 +1,184 @@
+{
+  "phases": {
+    "reset": {
+      "result": "OK",
+      "detail": {
+        "ues": 0,
+        "epc_ns": 0
+      },
+      "seconds": 9.5
+    },
+    "start_epc": {
+      "result": "OK",
+      "detail": {
+        "sessions": 0
+      },
+      "seconds": 3.4
+    },
+    "start_enb": {
+      "result": "OK"
+    },
+    "fleet": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "last_stage": "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=3494MB SwapUsed=2957MB estimate=3.0MB/UE",
+        "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+        "sessions": 512,
+        "ue_processes": 512,
+        "stages": [
+          "STAGE 1: active=1 probe_ok=2 probe_fail=0 mme_session=1 MemAvailable=4713MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 2: active=2 probe_ok=4 probe_fail=0 mme_session=2 MemAvailable=4729MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 4: active=4 probe_ok=8 probe_fail=0 mme_session=4 MemAvailable=4728MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 8: active=8 probe_ok=16 probe_fail=0 mme_session=8 MemAvailable=4731MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 16: active=16 probe_ok=32 probe_fail=0 mme_session=16 MemAvailable=4718MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 32: active=32 probe_ok=64 probe_fail=0 mme_session=32 MemAvailable=4684MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 64: active=64 probe_ok=128 probe_fail=0 mme_session=64 MemAvailable=4625MB SwapUsed=2974MB estimate=3.0MB/UE",
+          "STAGE 128: active=128 probe_ok=256 probe_fail=0 mme_session=128 MemAvailable=4458MB SwapUsed=2968MB estimate=3.0MB/UE",
+          "STAGE 256: active=256 probe_ok=512 probe_fail=0 mme_session=256 MemAvailable=4212MB SwapUsed=2966MB estimate=3.0MB/UE",
+          "STAGE 320: active=320 probe_ok=640 probe_fail=0 mme_session=320 MemAvailable=4051MB SwapUsed=2965MB estimate=3.0MB/UE",
+          "STAGE 384: active=384 probe_ok=768 probe_fail=0 mme_session=384 MemAvailable=3901MB SwapUsed=2965MB estimate=3.0MB/UE",
+          "STAGE 448: active=448 probe_ok=896 probe_fail=0 mme_session=448 MemAvailable=3694MB SwapUsed=2963MB estimate=3.0MB/UE",
+          "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=3494MB SwapUsed=2957MB estimate=3.0MB/UE"
+        ],
+        "stability": "HARNESS_600S"
+      },
+      "seconds": 2912.3
+    },
+    "paced_lossless": {
+      "result": "FAILED",
+      "error": "RuntimeError('paced lossless did not pass: lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=145 loss=23855 dup=0 corrupt=0 ul=0.0Mbps dl=0.027Mbps lossless=False | lossless level=16 pps=50.0/UE offered=8.8Mbps sent=48000 received=0 loss=48000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False | lossless level=32 pps=50.0/UE offered=17.6Mbps sent=96000 received=378 loss=95622 dup=0 corrupt=0 ul=0.0Mbps dl=0.069Mbps lossless=False | lossless level=64 pps=50.0/UE offered=35.1Mbps sent=192000 received=0 loss=192000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False')",
+      "seconds": 434.1
+    },
+    "capacity": {
+      "result": "OK",
+      "detail": {
+        "rc": 2,
+        "lines": [
+          "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=8000 received=0 loss=8000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False",
+          "lossless level=16 pps=50.0/UE offered=8.8Mbps sent=16000 received=0 loss=16000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False",
+          "lossless level=32 pps=50.0/UE offered=17.6Mbps sent=32000 received=0 loss=32000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False",
+          "lossless level=64 pps=50.0/UE offered=35.1Mbps sent=64000 received=0 loss=64000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False"
+        ]
+      },
+      "seconds": 250.2
+    },
+    "tcp": {
+      "result": "OK",
+      "detail": {
+        "65536": {
+          "result": "FAILED",
+          "failure": "connect() timeout"
+        },
+        "262144": {
+          "result": "FAILED",
+          "failure": "connect() timeout"
+        },
+        "1048576": {
+          "result": "FAILED",
+          "failure": "connect() timeout"
+        },
+        "4194304": {
+          "result": "FAILED",
+          "failure": "connect() timeout"
+        }
+      },
+      "seconds": 241.3
+    },
+    "pcap": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "files": {
+          "s1-mme-s1u.pcap": {
+            "bytes": 59512,
+            "packets": 48,
+            "interface": "d10e0",
+            "ns": "d10epc",
+            "filter": null
+          },
+          "pdn-inner.pcap": {
+            "bytes": 56664,
+            "packets": 40,
+            "interface": "d10tun",
+            "ns": "d10epc",
+            "filter": null
+          },
+          "s1u-veth.pcap": {
+            "bytes": 59512,
+            "packets": 48,
+            "interface": "d10e1",
+            "ns": "d10ue",
+            "filter": null
+          },
+          "uu-loopback.pcap": {
+            "bytes": 726760,
+            "packets": 9437,
+            "interface": "lo",
+            "ns": "d10ue",
+            "filter": [
+              "udp",
+              "port",
+              "47100"
+            ]
+          },
+          "ue-tun.pcap": {
+            "bytes": 7104,
+            "packets": 5,
+            "interface": "d10u0010",
+            "ns": "d10ue",
+            "filter": null
+          }
+        }
+      },
+      "seconds": 26.0
+    },
+    "recovery_512": {
+      "result": "OK",
+      "detail": {
+        "victim": 300,
+        "ip_before": "10.80.1.45",
+        "sessions_before": 512,
+        "detected_s": 10.1,
+        "neighbor_probe": {
+          "299": true
+        },
+        "reattach": "ATTACHED",
+        "new_ip": "10.80.2.2",
+        "victim_probe": {
+          "300": true
+        },
+        "sessions_after": 512
+      },
+      "seconds": 23.6
+    },
+    "detach": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+        "drained": true,
+        "sessions": 0,
+        "ue_processes": 0
+      },
+      "seconds": 992.2
+    },
+    "cleanup": {
+      "result": "OK",
+      "detail": {
+        "isolated_ues": 0,
+        "isolated_epc_ns": false,
+        "shared_epc": {
+          "mmed_processes": 1,
+          "mme_metrics": "# HELP enb_ue Number of UEs connected to eNodeBs\n# TYPE enb_ue gauge\nenb_ue 2\n\n# HELP mme_session MME Sessions\n# TYPE mme_session gauge\nmme_session 4\n\n# HELP enb eNodeBs\n# TYPE enb gauge\nenb 1\n\n# HELP",
+          "sctp_36412": 0
+        }
+      },
+      "seconds": 10.7
+    }
+  },
+  "failed": [
+    "paced_lossless"
+  ],
+  "finished": "2026-11-26T16:30:01"
+}

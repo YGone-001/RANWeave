@@ -1,0 +1,16 @@
+{
+ "mode": "udp-echo-server",
+ "pid": 3921782,
+ "inode": 66640267,
+ "seq_trace": true,
+ "tags": [
+  {"tag": 1, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 2, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 3, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 4, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 5, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 6, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 7, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 8, "received": 3250, "max_seq": 3249, "missing": []}
+ ]
+}

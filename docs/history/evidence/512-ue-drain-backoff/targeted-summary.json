@@ -1,0 +1,16 @@
+{
+ "started": "2026-11-27T14:12:06",
+ "fleet": {
+  "rc": 0,
+  "stage": "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=2973MB SwapUsed=2916MB estimate=3.0MB/UE"
+ },
+ "paced": {
+  "rc": 2,
+  "lines": [
+   "lossless level=16 pps=50.0/UE offered=8.8Mbps sent=48000 received=33466 loss=14534 dup=0 corrupt=0 ul=6.636Mbps dl=6.122Mbps lossless=False",
+   "lossless level=32 pps=50.0/UE offered=17.6Mbps sent=96000 received=12000 loss=84000 dup=0 corrupt=0 ul=1.163Mbps dl=2.195Mbps lossless=False",
+   "lossless level=64 pps=50.0/UE offered=35.1Mbps sent=192000 received=6000 loss=186000 dup=0 corrupt=0 ul=0.0Mbps dl=1.098Mbps lossless=False"
+  ]
+ },
+ "finished": "2026-11-27T14:33:20"
+}

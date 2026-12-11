@@ -1,0 +1,238 @@
+# RANWeave Dual-RAT Product Capability Matrix
+
+This document is the maintained product and protocol capability baseline for
+RANWeave, audited at baseline SHA `afe5ba2bb7858a3b8de55eb93d2d6aba7df0da5f`
+(`develop`, `Test` #108, Run ID `46851629580`, 9/9 CI jobs green).
+
+Capabilities are classified independently from source files, production
+entrypoints, build targets, configuration parsers, deterministic tests,
+multi-process runs and live core-network evidence. Passing compilation,
+upstream documentation, or generated ASN.1 schemas do not establish runtime
+support.
+
+The [dual-RAT live acceptance record](../operations/dual-rat-real-core-acceptance.md)
+tracks profile-specific real-core verification on the newer runtime
+`12a431d5d58107eb78b5fd6551149e1af06509ce`. The primary IPv4 runs exercise
+production LTE simulated Uu and NR Profile 2. Each later runtime delivery
+records its own applicable isolated and real-core outcomes.
+
+## 1. Capability evidence states
+
+| State | Meaning |
+|---|---|
+| `NOT_IMPLEMENTED` | No production or codec implementation exists in the tree. |
+| `SOURCE_ONLY` | Implementation exists in source files/library targets, not linked or called in production paths. |
+| `PARTIALLY_IMPLEMENTED` | Subset or codec exists, or runtime wiring is incomplete. |
+| `PRODUCTION_INTEGRATED` | Wired into production executable call paths (`nr-gnb`, `nr-ue`, `lte-enb`, `lte-ue`). |
+| `DETERMINISTICALLY_VERIFIED` | Verified by deterministic CTest/doctest suites against in-process or isolated peers. |
+| `MULTIPROCESS_VERIFIED` | Verified across separate OS processes and/or real Linux TUN devices in a network namespace. |
+| `REAL_CORE_VERIFIED` | Verified against a running Open5GS core network (recorded with its historical SHA). |
+| `ACCEPTED_WITH_LIMITATIONS` | Accepted under explicit documented boundaries (e.g., isolated core or bounded profile). |
+| `ACCEPTED` | Fully accepted for the stated scope on the audited baseline. |
+| `DEFERRED` | Intentionally postponed by engineering/authorization policy. |
+| `BLOCKED` | Blocked by host co-tenancy, core-network limits, or missing authorization. |
+| `BLOCKED_CORE_COMPATIBILITY` | The observed core behavior prevents the selected profile from proceeding. |
+| `NOT_ESTABLISHED` | Claimed or inherited externally without RANWeave acceptance evidence on this tree. |
+
+## 2. Architecture closure summary
+
+- Monolithic `common-lib` has been retired (`src/lib/CMakeLists.txt`).
+- All 105 files in `src/lib/` belong to one of five RAT-neutral libraries (`common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) or six NR-exclusive libraries (`nr-app`, `nr-ngap`, `nr-rrc`, `nr-nas`, `nr-rls`, `nr-rlc`).
+- Standalone `RANWEAVE_BUILD_LTE=ON -DRANWEAVE_BUILD_NR=OFF` and `RANWEAVE_BUILD_LTE=OFF -DRANWEAVE_BUILD_NR=ON` builds succeed without cross-RAT static archives (`docs/architecture/library-dependency-boundaries.md`).
+- `cmake/ArchitectureGate.cmake` enforces all cross-RAT, intra-LTE, identity and `tun-platform` boundaries at configure time.
+
+## 3. LTE capability matrix (`lte-enb`, `lte-ue`)
+
+### 3.1 LTE eNB and S1AP (`src/lte/enb/`, target `lte-enb-lib`)
+
+| Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
+|---|---|---|---|---|
+| SCTP association & recovery | `REAL_CORE_VERIFIED` (`3ac2b88a`); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `src/lte/enb/app.cpp`, `recovery.cpp` -> `common-sctp` (PPID 18) | `test/lte/recovery.cpp`, `test/lte/enb.cpp`; Open5GS 2.8.0 (`3ac2b88a`) | S1 recovery validated deterministically; no live MME restart run |
+| S1 Setup Req / Resp / Failure | `REAL_CORE_VERIFIED` (`3ac2b88a`); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `src/lte/enb/codec.cpp` -> `app.cpp` | `test/lte/enb.cpp`, `test/lte/enb_uu_integration.cpp` | Macro eNB ID only; fail-closed on unsupported extensions |
+| Initial UE Message | `MULTIPROCESS_VERIFIED` | LTE `codec.cpp`, `multiplexer.cpp` | Production EPS Attach and embedded NAS | Bounded macro eNB profile |
+| Initial Context Setup & UE Context Mod / Release | `MULTIPROCESS_VERIFIED` (setup and release) | LTE `codec.cpp`, `multiplexer.cpp`, `ue_registry.cpp` | Production S1AP setup and release, E-RAB/TEID lifecycle and UE radio release | Context Modification has separate bounded coverage |
+| E-RAB Setup & E-RAB Release | `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `codec.cpp`, `multiplexer.cpp`, `ue_registry.cpp` | `test/lte/erab.cpp` (15), `test/lte/restoration.cpp` | Not separately re-run on live EPC |
+| E-RAB Modify | `MULTIPROCESS_VERIFIED` | Encoded S1AP dispatch and response in `multiplexer.cpp` | Private production IPv4 and IPv4v6 cases and `test/lte/modify.cpp` | Live-EPC modification requires separate qualification |
+| S1AP Paging (PCCH) | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `codec.cpp`, `multiplexer.cpp`, `rrc_paging.cpp` | `test/lte/paging.cpp`, `test/lte/production_uu_attach.cpp` | — |
+| S1 Handover (Prep / Alloc / Exec / Notify / Source Release / Isolated Core Path) | `ACCEPTED_WITH_LIMITATIONS` (isolated simulator only) | `handover_admission.cpp`, `handover_preparation.cpp`, `handover_orchestration.cpp`, `handover_core_path.cpp`, `handover_source_release.cpp`, `handover_live_ingress.cpp` | `test/lte/handover_*.cpp` (157 cases + 2 privileged `unshare --net` cases) | Intra-LTE only; `LIVE_HANDOVER_EXECUTION_READY=false`; `SOURCE_PROVENANCE_READY=false`; Path Switch excluded |
+| Multi-UE context isolation (`1..512`) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated EPC); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `ue_registry.cpp`, `multiplexer.cpp`, `process_fleet.cpp` | `test/lte/multi_ue.cpp`, `test/lte/capacity_512.cpp`, `test/lte/process_fleet.cpp` | Isolated EPC 512-UE acceptance not re-run after architecture refactor |
+
+### 3.2 LTE UE and EPS NAS (`src/lte/ue/`, target `lte-ue-lib`)
+
+| Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
+|---|---|---|---|---|
+| EPS Attach / Detach (over SRB1) | `REAL_CORE_VERIFIED` (`3ac2b88a`); `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `src/lte/ue/{app,nas,lifecycle,uu_transport}.cpp` | `test/lte/production_uu_attach.cpp`, `test/lte/lifecycle.cpp` | — |
+| EPS-AKA & NAS Security (EEA0/1/2/3, EIA1/2/3) | `REAL_CORE_VERIFIED` (`3ac2b88a`); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `src/lte/ue/{nas,security}.cpp` -> `common-crypto` | `test/lte/security.cpp`, `test/lte/ue.cpp` | Auth failure & bad MAC rejection covered deterministically |
+| ESM Information & Default EPS Bearer | `REAL_CORE_VERIFIED` (IPv4, IPv6 and IPv4v6 on the qualified EPC); `MULTIPROCESS_VERIFIED` (all three families) | `nas.cpp`, `app.cpp`, `lifecycle.cpp` | `test/lte/nas_esm.cpp`, production Uu and dual-stack fixtures | IPv6 and IPv4v6 require simulated Uu |
+| Dedicated EPS Bearer & Deactivation | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `nas.cpp`, `app.cpp` (`dedicatedBearers`, max 7, non-empty TFT) | `test/lte/restoration.cpp`, `test/lte/ue_mobility_target.cpp` (privileged) | The deployed test profiles produced only a default bearer during bounded standalone data sessions |
+| Bearer Modification (`ModifyEpsBearerContextRequest`) | `MULTIPROCESS_VERIFIED` | Protected NAS dispatch in `app.cpp` and candidate policy in `nas.cpp` | TFT replacement/add/delete, bad TFT rejection and real TUN/DRB/S1-U traffic | Bounded default/dedicated policy |
+| GUTI, TAI List (types 0/1/2), Normal & Periodic TAU | `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `tai.cpp`, `lifecycle.cpp`, `trigger.cpp`, `app.cpp` | `test/lte/tai.cpp`, `test/lte/tau_accept.cpp`, `test/lte/ue_tau_wait.cpp` | Live EPC periodic/inter-TA TAU not verified in CI |
+| ECM-IDLE, Service Request & Paging Restoration | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `paging.cpp`, `lifecycle.cpp`, `app.cpp` | `test/lte/production_uu_attach.cpp`, `test/lte/ue_mobility_target.cpp` | Live EPC idle-release not accepted in `3ac2b88a` |
+
+### 3.3 LTE Simulated Radio, RRC, RLC, PDCP, User Plane, QoS & Mobility
+
+| Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
+|---|---|---|---|---|
+| Simulated Uu & Legacy Radio Link | `REAL_CORE_VERIFIED` (`3ac2b88a` legacy, `5fe0334f` Uu isolated) | `src/lte/ue/uu_transport.cpp`, `src/lte/common/rrc-runtime/uu_transport.cpp`, `src/lte/common/radio-link/radio_link.cpp` | `test/lte/uu_socket.cpp`, `test/lte/uu_config.cpp` | UDP simulation; no PHY, RF, or MAC scheduling |
+| LTE RRC (SRB0/SRB1/DRB12, UPER containers) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `src/lte/common/rrc-runtime/` (`rrc_initial_access`, `rrc_srb1_runtime`, `rrc_drb_config`, `rrc_paging`, `rrc_connection_release`), `src/lte/common/rrc/` | `test/lte/rrc_*.cpp`, `test/lte/srb1_runtime.cpp` | Bounded UPER subset; live AS SMC (`AS_SMC_RUNTIME_READY=false`) & live HO RRC (`UE_RADIO_EXECUTION_READY=false`) incomplete |
+| LTE RLC (TM on SRB0, AM on SRB1/DRB) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated); `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `src/lte/common/rrc-runtime/{rlc_tm,lte_am,rlc_am,lte_am_bearer}.cpp` | `test/lte/lte_am.cpp`, `test/lte/lte_am_uu.cpp`, `test/lte/rlc_am.cpp` | UM mode not implemented |
+| LTE PDCP (SRB1 5-bit SN + EIA/EEA; DRB12 12-bit SN + EEA) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated); `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `src/lte/common/rrc-runtime/srb1_pdcp.cpp`, `src/lte/common/security/pdcp_security.cpp` | `test/lte/srb1_runtime.cpp`, `test/lte/as_security.cpp`, `test/lte/drb_user_plane.cpp` | DRB UP integrity (`PDCP_UP_INTEGRITY_READY=false`), ROHC, 7/15/18-bit SN absent |
+| LTE User Plane (TUN, IP, S1-U GTP-U, TFT, End Marker, Retired TEID) | `REAL_CORE_VERIFIED` (IPv4, IPv6 and IPv4v6 on the qualified EPC); `MULTIPROCESS_VERIFIED` (all three families) | `ip-platform`, `tun-platform`, `lte-tft`, LTE Uu DRB and S1-U | GTP-U/retirement tests, IPv6 TFT vectors and production Uu fixtures | Dedicated IPv6 TFT subset has deterministic coverage. Live IPv6 mobility is open |
+| LTE QoS rate control | Bounded implementation | `src/lte/qos.hpp`, eNB S1-U and UE TUN uplink | UE-AMBR, single-PDN APN-AMBR uplink and dedicated GBR bearer MBR. See [acceptance](../operations/qos-rate-control-testing.md). | Live UE APN-AMBR uplink rate rejection was verified at 128 kbit/s. Live MBR, policy modification and GBR minimum service have separate gates |
+
+## 4. NR capability matrix (`nr-gnb`, `nr-ue`, `nr-cli`)
+
+Inherited from the earlier upstream 5G implementation and decoupled onto explicit shared/NR
+libraries (`common-*`, `nr-*`). Upstream README claims are not treated as
+current RANWeave verification evidence.
+
+### 4.1 NR gNB and NGAP (`src/nr/gnb/`, target `gnb`)
+
+| Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
+|---|---|---|---|---|
+| SCTP & NG Setup / Error / Overload / AMF Config | `MULTIPROCESS_VERIFIED` (SCTP and NG Setup) | `src/nr/gnb/sctp/task.cpp`, `ngap/{interface,transport}.cpp` | NG Setup verified in both the deterministic profile and the authorized real core | Error/Overload/AMF Config outside the verified profile. AMF TNL and NG Reset recovery remain partial |
+| Initial UE Message & `extractSliceInfoAndModifyPdu` | `DETERMINISTICALLY_VERIFIED` & `MULTIPROCESS_VERIFIED` | `src/nr/gnb/ngap/nas.cpp` → `nr-nas` | `test/nr/gnb/nas.cpp`, registration over production RRC/N2 | Only removes Requested NSSAI in a plain Registration Request. Preserves other bytes and passes through protected NAS |
+| Initial Context Setup & UE Context Mod / Release | `MULTIPROCESS_VERIFIED` (setup and release) | `src/nr/gnb/ngap/context.cpp` | Production N2 setup with UE-AMBR and UE Context Release ending in RRC Release | UE-AMBR from Initial Context Setup or standalone PDU Session Resource Setup is owned by GTP. Context Modification waits for its confirmation |
+| PDU Session Resource Setup / Release | `MULTIPROCESS_VERIFIED` (IPv4) | `src/nr/gnb/ngap/session.cpp` | Two PSIs and independent release in the fixture. Real standalone setup and release on legacy, SRB-aware and full bearer-aware, including a same-DNN dual-session run in the full profile. | Bounded Resource Modify has its own row below |
+| PDU Session Resource Modify | `MULTIPROCESS_VERIFIED` | `src/nr/gnb/ngap/modification.cpp` | Production NGAP, protected RRC and NAS with real N3/TUN IP | One added non-GBR flow or bounded rate-only Session-AMBR on the existing DRB and tunnels |
+| NGAP Paging | `DETERMINISTICALLY_VERIFIED` (dispatch and identity encoding) | `src/nr/gnb/ngap/radio.cpp`, `rrc/handler.cpp` | Actual SCTP Paging on stream zero and `test/nr/gnb/rrc.cpp` PCCH check | Paging-triggered UE service restoration is outside the scenario |
+| N2 Handover, Path Switch, Multi-gNB | `NOT_IMPLEMENTED` | None (procedure codes in `transport.cpp` dispatch table only) | None | No N2 handover or Xn/Path Switch state machine |
+
+### 4.2 NR UE and 5GS NAS (`src/nr/ue/`, target `ue`)
+
+| Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
+|---|---|---|---|---|
+| 5GMM Registration (Initial, Mobility, Periodic), Deregistration, Service Request, Config Update, Identity | `MULTIPROCESS_VERIFIED` (initial registration), `DETERMINISTICALLY_VERIFIED` (UE NAS subset) | `src/nr/ue/nas/mm/` → `nr-nas` | Protected Registration Accept and Complete in the deterministic production profile | Other 5GMM procedures have narrower evidence. Native initial registration and deregistration are verified against the authorized real core |
+| 5G-AKA, EAP-AKA', SUCI (Profile B ECIES), 5GS NAS Security | `MULTIPROCESS_VERIFIED` (5G-AKA with NIA2/NEA2), `DETERMINISTICALLY_VERIFIED` (UE NAS/codec subset) | `src/nr/ue/nas/mm/{auth,security,ecies_profile_b}.cpp` → `common-crypto` | Verified RES*, MAC, COUNT and protected registration. Unit coverage for Profile B and EAP-AKA' | The production fixture uses null-scheme SUCI and synthetic credentials |
+| 5GSM PDU Session Establishment / Modification / Release | `MULTIPROCESS_VERIFIED` | `src/nr/ue/nas/sm/` | Production setup and release for IPv4/IPv6/IPv4v6, network-initiated modify for IPv4/IPv4v6 | Modification uses Profile 2 and a bounded non-GBR flow |
+
+### 4.3 NR RRC, RLC, PDCP, User Plane, QoS & Mobility
+
+| Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
+|---|---|---|---|---|
+| NR RRC (MIB, SIB1, Setup, UL/DL Info Transfer, Release, Paging over UDP RLS) | `MULTIPROCESS_VERIFIED` (access and release), `DETERMINISTICALLY_VERIFIED` (Paging encoding) | `src/nr/gnb/rrc/`, `src/nr/ue/rrc/`, `nr-rrc`, `nr-rls` | Production cell selection, setup, NAS delivery and RRC Release, plus the PCCH regression | Initial Security Mode runs in the bearer-aware profile. The full bearer-aware profile configures and releases DRBs. Reestablishment, Resume and Handover are `NOT_IMPLEMENTED`. |
+| **NR RLC engine (`src/lib/rlc/`, target `nr-rlc`)** | **`DETERMINISTICALLY_VERIFIED`** | TM, UM 6/12-bit SN and AM 12/18-bit SN | Fixed TS 38.322 wire vectors and isolated two-endpoint scenarios in `test/lib/rlc/` | Production SRB0/TM and SRB1/AM12 use this engine |
+| **NR PDCP engine (TS 38.323)** | **`DETERMINISTICALLY_VERIFIED`** | Isolated SRB12, DRB12 and DRB18, ordered receive, COUNT and t-Reordering | Fixed header/protected wire vectors, bounds and logical-time tests in `test/nr/pdcp/` | Production SRB1 uses PDCP12. The full bearer-aware profile uses protected DRB12 with a configured clear SDAP octet. |
+| **NR AS security foundation (TS 33.501)** | **`DETERMINISTICALLY_VERIFIED`** | Initial 3GPP K_gNB and RRC/UP keys; NEA2/NIA2 | Independent HMAC/OpenSSL and standards vectors | Production SRB1 activates NEA2/NIA2 through RRC |
+| **NR PDCP/RLC bearer composition** | **`DETERMINISTICALLY_VERIFIED`** | SRB12/AM12, DRB12/AM12, DRB18/AM18, DRB12/UM6 | Protected payload, AM retransmission, UM gaps, backpressure and generation-fenced replacement | No production bearer transport or real 5GC claim |
+| **NR SRB0, SRB1 and RRC AS activation** | **`MULTIPROCESS_VERIFIED`** | Opt-in RLS bearer profile, TM for SRB0 and PDCP12/AM12 for SRB1 | Production Setup, SecurityModeCommand/Complete, protected DCCH, independent wire oracle and fault scenarios | Real 5GC signaling and protected full-profile forwarding were exercised in the authorized lab. |
+| **Protected NR user plane** | `REAL_CORE_VERIFIED` (IPv4, IPv6 and IPv4v6 on the qualified 5GC); `MULTIPROCESS_VERIFIED` (full bearer-aware only) | Protected default SDAP flow plus one optional non-GBR flow per IPv4, IPv6 or IPv4v6 session, DRB12, AM12 and NEA2/NIA2 | Real TUN/N3/N6 exact packets, independent CTR/CMAC verification, single-session release, old TEID/generation refusal and recreation | Real protected IPv4, IPv6 and IPv4v6 forwarding, release and recreation are verified 3/3 after the authorized SMF CP2UP QER correction. Independent crypto and stale-traffic checks use synthetic peers. |
+| **Legacy and SRB-aware NR user plane** | `MULTIPROCESS_VERIFIED` (isolated IPv4) | **Uplink**: `nr::ue::TunTask::ReceiverThread` -> `UeAppTask` -> `NasSm::handleUplinkDataRequest` -> `nr::ue::RlsControlTask::handleUplinkDataDelivery` (`rls::EPduType::DATA`, `payload=psi`, `pduId=0` raw IPv4 over UDP) -> `nr::gnb::RlsControlTask` -> `GtpTask::handleUplinkData` -> N3 GTP-U port 2152. **Downlink**: reverse path. | Three fresh runs with a kernel TUN and checked N3 datagrams in both directions | Bypasses PDCP and RLC completely (no segmentation, no ARQ, no AS ciphering); drops non-IPv4 packets |
+| NR N3 GTP-U & Rate Limiter / QoS | `MULTIPROCESS_VERIFIED` & `DETERMINISTICALLY_VERIFIED` | `src/nr/gnb/gtp/{task,proto,utils}.cpp` | Exact IPv4/IPv6 inner traffic over IPv4 N3, Echo, per-PSI cleanup and retained UE AMBR | Profile 2 authenticates the selected QFI and shares Session-AMBR across both supported QFIs. Live gNB Session-AMBR rejected excess traffic in both directions at 128 kbit/s. UPF enforcement, live policy modification and general multi-DRB classification remain open |
+| NR Linux TUN & Namespaces | `DETERMINISTICALLY_VERIFIED` & `MULTIPROCESS_VERIFIED` | `src/nr/ue/tun/{task,tun}.cpp` → `tun-platform` | `test/platform/tun/*` and private production fixtures | IPv6 owns the NAS IID and learns one autonomous /64 through its bearer |
+| NR Multi-UE (`nr-ue -n`) & CLI (`nr-cli`) | `PRODUCTION_INTEGRATED` (`NOT_ESTABLISHED` for scale) | `src/apps/nr-ue/main.cpp` (`1..512`), `src/apps/nr-cli/main.cpp` -> `common-app`, `nr-app` | 0 automated tests | Upstream 512-UE claim is unverified in RANWeave (`NOT_ESTABLISHED`) |
+
+| Production NR status | Result | Profile |
+|---|---|---|
+| `NR_SRB0_RLC_TM_RUNTIME`, `NR_SRB1_PDCP_RLC_AM_RUNTIME`, `NR_RRC_AS_SECURITY_ACTIVATION` | `MULTIPROCESS_VERIFIED` | SRB-aware and full bearer-aware |
+| `NR_RRC_DRB_CONFIGURATION`, `NR_SDAP_DEFAULT_FLOW_RUNTIME`, `NR_DRB12_AM12_RUNTIME` | `MULTIPROCESS_VERIFIED` | Full bearer-aware |
+| `NR_USER_PLANE_AS_SECURITY`, `NR_PROTECTED_TUN_N3_USER_PLANE` | `MULTIPROCESS_VERIFIED` | Full bearer-aware with synthetic core |
+| `NR_LEGACY_REAL_5GC` | `REAL_CORE_VERIFIED` | Standalone IPv4, TUN/N3/N6 and release at `337246f1` |
+| `NR_SRB_AWARE_REAL_5GC` | `REAL_CORE_VERIFIED` | RRC AS security and SRB1, plus raw IPv4 TUN/N3/N6 and release at `337246f1` |
+| `NR_FULL_BEARER_REAL_5GC` | `REAL_CORE_VERIFIED` | Three fresh IPv4 runs with required/performed UP security at `f29ff202`. |
+| `NR_REAL_5GC_DUAL_SESSION` | `REAL_CORE_VERIFIED` | One IPv4 `cmnet` dual-session run at `f29ff202` with independent PSIs, DRBs, TUNs and tunnels. Sibling forwarding and PDCP sequence continuity survived release and recreation. |
+| `NR_REAL_5GC_PROTECTED_USER_PLANE` | `REAL_CORE_VERIFIED` | Exact bidirectional TUN/N3/N6 probes on profile 2. |
+| `NR_REAL_5GC_LIFECYCLE` | `REAL_CORE_VERIFIED` | Nonzero UE release PTI, same-context recreation on a fresh DRB and deregistration. |
+| `NR_REAL_5GC_INTEROPERABILITY` | `ACCEPTED_WITH_LIMITATIONS` | [Qualified real IPv4 profiles and evidence boundaries](../operations/nr-open5gs-interoperability.md) |
+
+## 5. Shared infrastructure capabilities
+
+| Target | State | Responsibility | Tests |
+|---|---|---|---|
+| `ip-platform` | `DETERMINISTICALLY_VERIFIED` & `MULTIPROCESS_VERIFIED` | Bounded IPv4/IPv6 headers, address decoding and RA checks | `test/platform/ip/*` and production fixtures |
+| `tun-platform` | `DETERMINISTICALLY_VERIFIED` & `MULTIPROCESS_VERIFIED` | RAT-neutral IPv4/IPv6/MTU/route configuration and fail-closed dev/inode ownership | `test/platform/tun/*` and privileged fixtures |
+| `common-crypto` | `DETERMINISTICALLY_VERIFIED` & `REAL_CORE_VERIFIED` (LTE) | Milenage, KDF, HMAC-SHA256, SNOW3G/EEA1/EIA1, AES/EEA2/EIA2, ZUC/EEA3/EIA3 | `test/lib/crypt/*` (7), `test/ext/*` (7) |
+| `common-udp` | `MULTIPROCESS_VERIFIED` (LTE) | `UdpServer` & `UdpServerTask` | `test/lte/*`, `test/ue/rls/*` |
+| `common-sctp` | `REAL_CORE_VERIFIED` (`3ac2b88a` LTE); `DETERMINISTICALLY_VERIFIED` | `SctpClient` / `SctpServer` wrappers (PPID 18/60) | `test/lte/*` |
+| `common-asn-utils` | `PRODUCTION_INTEGRATED` | Generic `asn1c` helpers (`BIT_STRING`, `OCTET_STRING`, `INTEGER`, `DeepCopy`) | Exercised by NR `nr-ngap`/`nr-rrc` |
+| `common-app` | `PRODUCTION_INTEGRATED` | Process lifecycle (`RunAtExit`), `CliServer` UDP transport, `ProcTable` | Exercised by `nr-gnb`/`nr-ue`/`nr-cli` |
+| `devbnd` | `PRODUCTION_INTEGRATED` | `LD_PRELOAD` local bind interceptor (`libdevbnd.so`) | Built in combined & standalone modes |
+
+## 6. Cross-RAT capability comparison
+
+| Capability | LTE implementation | LTE evidence | NR implementation | NR evidence | Known gap | Priority |
+|---|---|---|---|---|---|---|
+| Core-network connection | S1-MME SCTP + S1 Setup + recovery (`lte-enb-lib`) | `REAL_CORE_VERIFIED` (`3ac2b88a`), `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | N2 SCTP + NG Setup (`gnb`) | `MULTIPROCESS_VERIFIED` (NG Setup) | Real NR NG Setup verified. NG Reset remains incomplete | P0 |
+| Registration | EPS Attach/Detach/TAU (`lte-ue-lib`) | `REAL_CORE_VERIFIED` (`3ac2b88a`), `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | 5GMM Initial/Mobility/Periodic Reg & Dereg (`ue`) | `MULTIPROCESS_VERIFIED` (initial registration) | Real NR initial registration and deregistration verified | P0 |
+| Authentication | EPS-AKA (`Milenage` + `KDF`) | `REAL_CORE_VERIFIED` (`3ac2b88a`), `DETERMINISTICALLY_VERIFIED` | 5G-AKA & EAP-AKA' + SUCI ECIES Profile B | `MULTIPROCESS_VERIFIED` (5G-AKA) | NR EAP-AKA' and SUCI Profile B retain unit evidence | P0 |
+| Security | NAS EEA/EIA + AS PDCP/SRB1/DRB (`lte-security`) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated), `MULTIPROCESS_VERIFIED` | 5GS NAS security and isolated NR AS KDF/NEA2/NIA2 | NAS `MULTIPROCESS_VERIFIED`; AS foundation `DETERMINISTICALLY_VERIFIED` | LTE live AS SMC over RRC incomplete; NR SRB1 AS activation is `MULTIPROCESS_VERIFIED` in the opt-in simulator profile | P1 |
+| Session management | EPS bearer setup, modify and deactivation | `MULTIPROCESS_VERIFIED` | Establish, network-initiated modify and release | `MULTIPROCESS_VERIFIED` | Live modification remains open in each RAT | P1 |
+| Bearer or QoS Flow handling | QCI/ARP/TFT, non-GBR AMBR and dedicated GBR bearer MBR | Bounded profile | Profile 2 has two non-GBR QFIs per PSI and shared atomic UE/session admission | Bounded profile | GBR minimum service, NR GBR/MFBR and scheduling remain deferred | P0 / P2 |
+| Simulated radio access | UDP simulated Uu + legacy radio link (`lte-radio-link`) | `MULTIPROCESS_VERIFIED`, `REAL_CORE_VERIFIED` | UDP RLS (`nr-rls`) | `test/ue/rls` (3), `test/lib/rls` (2) | Neither has PHY/RF/MAC scheduling | N/A (by design) |
+| RRC | Bounded UPER subset (SRB0/SRB1/DRB12/HO containers) | `REAL_CORE_VERIFIED` (`5fe0334f`), `DETERMINISTICALLY_VERIFIED` | `asn-rrc` MIB/SIB1/Setup/InfoTransfer/Release/Paging | `MULTIPROCESS_VERIFIED` (access and release) | NR supports the full-profile DRB configuration subset. NR mobility and LTE live HO RRC remain open. | P1 |
+| RLC | LTE TM (SRB0) + AM (SRB1/DRB) | `MULTIPROCESS_VERIFIED`, `REAL_CORE_VERIFIED` (`5fe0334f`) | `nr-rlc` TM / UM / AM engine | `DETERMINISTICALLY_VERIFIED` (engine only) | SRB0/TM, SRB1/AM12 and full-profile DRB/AM12 are `MULTIPROCESS_VERIFIED`. | P1 |
+| PDCP | LTE SRB1 PDCP + DRB12 PDCP | `MULTIPROCESS_VERIFIED`, `REAL_CORE_VERIFIED` (`5fe0334f`) | NR SRB12 / DRB12 / DRB18 | `DETERMINISTICALLY_VERIFIED` (engine and RLC composition) | Full-profile DRB12 is `MULTIPROCESS_VERIFIED`. | P1 |
+| User plane | TUN ↔ PDCP ↔ RLC AM ↔ Uu ↔ S1-U GTP-U | `REAL_CORE_VERIFIED` (historical IPv4), `MULTIPROCESS_VERIFIED` | TUN ↔ N3 via raw IPv4 or protected profile 2 | `REAL_CORE_VERIFIED` (qualified IPv4), `MULTIPROCESS_VERIFIED` | Isolated IPv6 and IPv4v6 use IPv4 GTP-U transport | P1 |
+| Mobility | ECM-IDLE SR/Paging/TAU (`MULTIPROCESS_VERIFIED`); Isolated S1 HO | `MULTIPROCESS_VERIFIED` (Idle/HO isolated); live HO `DEFERRED` | CM-IDLE/Paging/Mobility Reg (UE NAS); N2 HO `NOT_IMPLEMENTED` | UE unit subset | LTE live S1 HO unverified; NR N2/Xn HO absent | P1 |
+| Paging | S1AP Paging -> PCCH -> S-TMSI match -> SR | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | NGAP Paging -> PCCH -> 5G-S-TMSI | `DETERMINISTICALLY_VERIFIED` (dispatch and PCCH) | NR paging-triggered service restoration unverified | P0 |
+| IPv4 and IPv6 | IPv4, IPv6 and IPv4v6 on simulated Uu | `MULTIPROCESS_VERIFIED` | IPv4, IPv6 and IPv4v6 on profile 2 | `MULTIPROCESS_VERIFIED` | Real EPS/5GS IPv6 and IPv6 outer transport require separate evidence | P1 |
+| Multi-UE management | Process-per-UE (`lte-ue`), eNB registry `1..512` | `REAL_CORE_VERIFIED` (`5fe0334f`), `DETERMINISTICALLY_VERIFIED` | Single-process multi-UE (`nr-ue -n 1..512`) | `PRODUCTION_INTEGRATED`, `NOT_ESTABLISHED` | NR multi-UE scale & isolation unverified | P2 |
+| Failure isolation | Per-UE registry/TEID retirement/SCTP recovery | `DETERMINISTICALLY_VERIFIED` (`multi-ue/*`, `recovery/*`) | Per-UE contexts in gNB/UE | `DETERMINISTICALLY_VERIFIED` (session and UE scope) | NR multi-UE process-fleet isolation unverified | P0 |
+| Runtime observability | Logs, S1-U/RLC counters, opt-in RLC trace, `process_fleet` | `DETERMINISTICALLY_VERIFIED` | Logs, `nr-cli` (`STATUS`/`INFO`/`PS_LIST`/etc.) | `PRODUCTION_INTEGRATED` | LTE lacks interactive CLI; NR lacks structured metrics | P2 |
+| Resource scalability | 512 UEs isolated EPC (`5fe0334f`), 256 UEs shared EPC (`03c09aa9`) | `REAL_CORE_VERIFIED` (historical SHAs; not re-run on `afe5ba2b`) | `nr-ue -n 512` bound | `NOT_ESTABLISHED` | Post-refactor 512-UE LTE revalidation pending auth | P2 / P3 |
+| Throughput | Shared EPC legacy 941.4/947.2 Mbps; Uu isolated 144.1/153.7 Mbps | Historical measurements (1 Gbps `BELOW_TARGET`) | Unmeasured | `NOT_MEASURED` | PGW-U 1-core ceiling; UE TUN candidate `BLOCKED_HOST_CO_TENANCY` | P3 |
+| Automated acceptance | 893 ordinary + 5 privileged LTE cases + lifecycle + DRB | `ACCEPTED` (`afe5ba2b`, CI #108 9/9) | UE and gNB regressions, plus isolated NR production acceptance | `MULTIPROCESS_VERIFIED` (deterministic profile) | Bounded real 5GC qualification is recorded separately | P0 |
+
+### Test AF tooling (Rx and N5)
+
+`tools/test_af/` provides test-owned LTE Rx (Diameter) and NR N5
+(`Npcf_PolicyAuthorization`) adapters with an explicitly gated operational mode
+(`mode: live`, `lab: true`, allowlisted peer, `--enable-live`) and 26
+deterministic tests covering codec, lifecycle, timeout, delete-on-failure,
+invalid configuration and production isolation. It is excluded from every
+production target. Real-core AF integration (new PCRF Diameter peer, PCF AF
+permission/BSF binding and shared `cmnet` policy) remains `BLOCKED_AUTHORIZATION`
+pending the consolidated proposal.
+
+## 7. Historical acceptance boundaries and deferred work
+
+- **Live Open5GS single-UE Attach + bidirectional user plane**: verified at `3ac2b88ad855464d360333fc006f2be778452234` (CI run `45555233958`). Not re-executed against the live EPC after architecture modernization.
+- **LTE 512-UE isolated EPC acceptance**: verified at `5fe0334fc1eff314fb7ee3081ab61e4842f0937b` (CI #96 run `46369946315`); separate 256-UE shared-EPC continuation at `03c09aa9`. Preserved as historical acceptance; not re-run on `afe5ba2b`.
+- **Single-UE throughput**: kept strictly separated between legacy radio path on shared EPC (941.4 Mbps UL / 947.24 Mbps DL over 60 s, 999.71 Mbps 1 s peak, bottleneck PGW-U single thread) and production Uu+PDCP+RLC AM on isolated EPC (144.12 Mbps UL / 153.72 Mbps DL over 10 s).
+- **Deferred UE TUN scheduling candidate**: remains `BLOCKED` (`BLOCKED_HOST_CO_TENANCY`), preserved verbatim under `docs/history/evidence/tun-scheduling-candidate/` (not in production source).
+- **CI assertion count note**: Release full build runs `145,529` assertions while ASan/Coverage `--target nr-tests` builds run `145,506` assertions because `lte/fleet: the launcher starts and cleans up real lte ue processes` (`test/lte/process_fleet.cpp`) executes 23 child-process assertions only when sibling `lte-ue` exists.
+
+## Current audit: `14b23201` (2026-12-11)
+
+This section rebaselines the current tree without replacing the detailed
+records above. Audit basis: source entrypoints, deterministic case names,
+isolated harnesses and the documented live records. No live result was re-run
+on this SHA for the legacy performance/scale claims.
+
+Status vocabulary: `PRODUCTION` (wired into a production entrypoint),
+`DETERMINISTIC`, `ISOLATED`, `LIVE`, `SOURCE_ONLY`, `NOT_IMPLEMENTED`,
+`DEFERRED`, `BLOCKED_EXTERNAL`, `HISTORICAL`.
+
+| Area | LTE | NR | Evidence / boundary |
+|---|---|---|---|
+| RAN control (S1AP/NGAP, SCTP) | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | LTE `src/lte/enb/{app,multiplexer,codec}.cpp`; NR `src/nr/gnb/{sctp,ngap}`. NR has no NG Reset/reconnect tests |
+| NAS + AKA/security | PRODUCTION, DETERMINISTIC, LIVE | PRODUCTION, DETERMINISTIC, LIVE | LTE EIA/EEA; NR NIA/NEA. NR live NAS observed NIA2/NEA0; SUCI-B/EAP-AKA' are codec/unit-only |
+| Registration/Attach/Detach | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | repeated lifecycle below |
+| TAU / Registration Update | PRODUCTION, DETERMINISTIC; live periodic/inter-TA open | SOURCE_ONLY (no test) | keep distinct from attach |
+| Service Request / Paging | PRODUCTION, DETERMINISTIC, ISOLATED; live idle-release open | PRODUCTION, PAGING FIXTURE; restoration unverified | do not equate paging delivery with restoration |
+| Default/dedicated bearers and sessions | PRODUCTION; dedicated TFT/MBR isolated + live GBR/MBR | PRODUCTION; default + one non-GBR QFI; multi-session isolated + live | no GBR guarantee; NR no GBR flow |
+| E-RAB/PDU session modify/release | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE (MBR) | PRODUCTION, DETERMINISTIC, ISOLATED; live flow modification open | QT: MBR modification is not aggregate AMBR modification |
+| IPv4/IPv6/IPv4v6 | PRODUCTION, ISOLATED (D7) | PRODUCTION, ISOLATED (Profile 2); LIVE IPv6/IPv4v6 depends on SMF CP2UP correction | GTP-U outer transport IPv4 |
+| RRC/SRB | PRODUCTION; SRB0 TM, SRB1 PDCP/RLC, AS SMC over simulated Uu | PRODUCTION in SRB-aware/Profile 2; legacy has raw RRC | NR reestablishment/resume/SRB2 NOT_IMPLEMENTED |
+| RLC/PDCP | PRODUCTION TM/AM10/AM12, DRB ciphering; no UM/UP integrity | PRODUCTION TM/AM12; UM/AM18 deterministic-only | component tests do not imply every profile uses them |
+| DRB/SDAP + N3/TUN | PRODUCTION over simulated Uu | PRODUCTION in Profile 2 only | legacy/SRB-aware keep raw IPv4 DATA |
+| Handover / mobility | RAN prep + isolated core path; live ingress refused | NOT_IMPLEMENTED (no N2/Xn) | historical evidence only |
+| Error/recovery | PRODUCTION SCTP loss/backoff/stale isolation; no S1 Reset/Error Indication | Limited NGAP/SCTP cleanup; no reconnect/T310-T311 | fault fixtures are isolated |
+| Multi-UE lifecycle | 512 isolated HISTORICAL at 5fe0334f; 256 real at 03c09aa9 | `-n` production option; scale/isolation NOT_ESTABLISHED | 512 online, 64 active concurrency, not 512-flow throughput |
+| Performance | legacy 941/947 Mbps shared EPC (60 s TCP, PGW-U bound); Uu+PDCP/RLC 144/154 (10 s diagnostic) HISTORICAL | no throughput/scale benchmark | current SHA not re-run |
+| QoS | UE-AMBR/APN-AMBR(UL)/GBR MBR live-qualified; APN-AMBR DL and UPF QER blocked by core | Session/UE-AMBR live-qualified; UPF QER not enforced by deployed data path | external UPF limitation, not simulator ownership |
+
+NR radio profiles must stay distinct: legacy raw, SRB-aware, and full
+bearer-aware Profile 2. Passing RLC/PDCP component tests or legacy-path
+results do not establish Profile 2 behaviour.
+
+### Corrected stale statements
+
+- `docs/architecture/lte-s1-setup.md` early text saying NAS/attach/bearer/RRC
+  are unsupported describes an old milestone, not the current tree.
+- The archived rebaseline report saying LTE user plane is IPv4-only and
+  protected NAS modification is unwired is obsolete.
+- Early NR protocol-doc scope statements for raw RRC/profile-1 do not apply to
+  the current SRB-aware/Profile 2 live results.
+- README previously merged the isolated and shared-EPC 512 records and dropped
+  the 10 s/SRTT and EPC-build qualifiers from the throughput claims; corrected.

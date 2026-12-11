@@ -1,0 +1,26 @@
+== path proof 2026-11-30T08:19:32Z ==
+-- rule
+10001:	from 10.80.0.2 lookup 10001
+-- table 10001
+10.98.0.1 dev d10u0010 scope link 
+-- route get (bound)
+10.98.0.1 from 10.80.0.2 dev d10u0010 table 10001 uid 0 
+    cache 
+-- route get (unbound: must be via 10.99.0.1, i.e. no host shortcut)
+10.98.0.1 via 10.99.0.1 dev d10h1 src 10.99.0.2 uid 0 
+    cache 
+-- ping via UE
+PING 10.98.0.1 (10.98.0.1) from 10.80.0.2 : 56(84) bytes of data.
+64 bytes from 10.98.0.1: icmp_seq=1 ttl=64 time=7.30 ms
+64 bytes from 10.98.0.1: icmp_seq=2 ttl=64 time=6.15 ms
+64 bytes from 10.98.0.1: icmp_seq=3 ttl=64 time=5.47 ms
+
+--- 10.98.0.1 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2002ms
+rtt min/avg/max/mdev = 5.470/6.304/7.295/0.753 ms
+-- UE TUN
+    link/none 
+    RX:  bytes packets errors dropped  missed   mcast           
+          7572      13      0       0       0       0 
+    TX:  bytes packets errors dropped carrier collsns           
+          7668      15      0       0       0       0 

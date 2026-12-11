@@ -1,0 +1,218 @@
+{
+ "runs": {
+  "ul4": {
+   "mode": "tcp",
+   "test_start": {
+    "num_streams": 4,
+    "omit": 2,
+    "duration": 10,
+    "target_bitrate": 225000000,
+    "reverse": 0
+   },
+   "recv_mbps": 144.12,
+   "sent_mbps": 144.17,
+   "retransmits": 84,
+   "intervals_mbps": [
+    184.5,
+    70.8,
+    150.0,
+    136.3,
+    155.2,
+    152.0,
+    141.6,
+    142.6,
+    151.0,
+    136.3,
+    135.2
+   ],
+   "span_s": 15.92,
+   "iface_rx": {
+    "d10ue:d10u0010": 88212,
+    "d10ue:d10e1": 88215,
+    "d10ue:lo": 282882,
+    "d10epc:d10e0": 161475,
+    "d10epc:d10tun": 161471
+   },
+   "iface_tx": {
+    "d10ue:d10u0010": 161471,
+    "d10ue:d10e1": 161475,
+    "d10ue:lo": 282882,
+    "d10epc:d10e0": 88215,
+    "d10epc:d10tun": 88213
+   },
+   "iface_tx_dropped": {
+    "d10ue:d10u0010": 142,
+    "d10ue:d10e1": 0,
+    "d10ue:lo": 0,
+    "d10epc:d10e0": 0,
+    "d10epc:d10tun": 0
+   },
+   "iface_rx_dropped": {
+    "d10ue:d10u0010": 0,
+    "d10ue:d10e1": 0,
+    "d10ue:lo": 0,
+    "d10epc:d10e0": 0,
+    "d10epc:d10tun": 0
+   },
+   "sock_drops": {
+    "d10ue:47100:67374786": 0,
+    "d10ue:2152:67374785": 0,
+    "d10epc:2152:67380386": 0,
+    "d10epc:2152:67377604": 0,
+    "d10epc:2152:67374745": 0
+   },
+   "sock_rxq_max": {
+    "d10ue:47100:67374786": 125376,
+    "d10ue:2152:67374785": 32640,
+    "d10epc:2152:67380386": 0,
+    "d10epc:2152:67377604": 52992,
+    "d10epc:2152:67374745": 2304
+   },
+   "cpu_pct_one_core": {
+    "lte-enb": 75.1,
+    "lte-ue": 68.8,
+    "sgwud": 17.5,
+    "upfd": 16.5
+   }
+  },
+  "dl4": {
+   "mode": "tcp",
+   "test_start": {
+    "num_streams": 4,
+    "omit": 2,
+    "duration": 10,
+    "target_bitrate": 225000000,
+    "reverse": 1
+   },
+   "recv_mbps": 153.72,
+   "sent_mbps": 153.86,
+   "retransmits": 1611,
+   "intervals_mbps": [
+    149.8,
+    154.2,
+    152.9,
+    154.1,
+    153.1,
+    150.0,
+    152.0,
+    155.2,
+    154.2,
+    155.2,
+    155.2,
+    155.3
+   ],
+   "span_s": 15.83,
+   "iface_rx": {
+    "d10ue:d10u0010": 171207,
+    "d10ue:d10e1": 173288,
+    "d10ue:lo": 272184,
+    "d10epc:d10e0": 90572,
+    "d10epc:d10tun": 90569
+   },
+   "iface_tx": {
+    "d10ue:d10u0010": 90569,
+    "d10ue:d10e1": 90572,
+    "d10ue:lo": 272184,
+    "d10epc:d10e0": 173288,
+    "d10epc:d10tun": 173285
+   },
+   "iface_tx_dropped": {
+    "d10ue:d10u0010": 0,
+    "d10ue:d10e1": 0,
+    "d10ue:lo": 0,
+    "d10epc:d10e0": 0,
+    "d10epc:d10tun": 0
+   },
+   "iface_rx_dropped": {
+    "d10ue:d10u0010": 0,
+    "d10ue:d10e1": 0,
+    "d10ue:lo": 0,
+    "d10epc:d10e0": 0,
+    "d10epc:d10tun": 0
+   },
+   "sock_drops": {
+    "d10ue:47100:67374786": 0,
+    "d10ue:2152:67374785": 2078,
+    "d10epc:2152:67380386": 0,
+    "d10epc:2152:67377604": 0,
+    "d10epc:2152:67374745": 0
+   },
+   "sock_rxq_max": {
+    "d10ue:47100:67374786": 16320,
+    "d10ue:2152:67374785": 191232,
+    "d10epc:2152:67380386": 0,
+    "d10epc:2152:67377604": 12480,
+    "d10epc:2152:67374745": 9216
+   },
+   "cpu_pct_one_core": {
+    "lte-enb": 74.9,
+    "lte-ue": 71.4,
+    "sgwud": 13.6,
+    "upfd": 13.6
+   }
+  },
+  "udp-900": {
+   "mode": "udp-paced",
+   "pps": 65600.0,
+   "offered_mbps": 720.0,
+   "sent_measured": 656000,
+   "received_measured": 76551,
+   "loss_measured": 579449,
+   "echo_total_received": 92426,
+   "echo_max_seq": 787199,
+   "sender_drift_max_ms": 10.794,
+   "catch_up_skipped": 0,
+   "sender_rxq_ovfl_drops": 0,
+   "sender_proc_drops": 0,
+   "span_s": 18.75,
+   "iface_rx": {
+    "d10ue:d10u0010": 92239,
+    "d10ue:d10e1": 92430,
+    "d10ue:lo": 201806,
+    "d10epc:d10e0": 92430,
+    "d10epc:d10tun": 92426
+   },
+   "iface_tx": {
+    "d10ue:d10u0010": 92426,
+    "d10ue:d10e1": 92430,
+    "d10ue:lo": 201806,
+    "d10epc:d10e0": 92430,
+    "d10epc:d10tun": 92426
+   },
+   "iface_tx_dropped": {
+    "d10ue:d10u0010": 694774,
+    "d10ue:d10e1": 0,
+    "d10ue:lo": 0,
+    "d10epc:d10e0": 0,
+    "d10epc:d10tun": 0
+   },
+   "iface_rx_dropped": {
+    "d10ue:d10u0010": 0,
+    "d10ue:d10e1": 0,
+    "d10ue:lo": 0,
+    "d10epc:d10e0": 0,
+    "d10epc:d10tun": 0
+   },
+   "sock_drops": {
+    "d10ue:47100:67374786": 6,
+    "d10ue:2152:67374785": 187,
+    "d10epc:2152:67380386": 0,
+    "d10epc:2152:67377604": 0,
+    "d10epc:2152:67374745": 0
+   },
+   "sock_rxq_max": {
+    "d10ue:47100:67374786": 147072,
+    "d10ue:2152:67374785": 170496,
+    "d10epc:2152:67380386": 0,
+    "d10epc:2152:67377604": 2304,
+    "d10epc:2152:67374745": 48384
+   },
+   "cpu_pct_one_core": {
+    "lte-enb": 64.3,
+    "lte-ue": 59.6,
+    "sgwud": 11.6,
+    "upfd": 10.3
+   }
+  }
+ }
+}

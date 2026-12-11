@@ -1,0 +1,21 @@
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                                              
+UNCONN 0      0          127.0.0.4:8805      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.3:8805      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.7:8805      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.6:8805      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.4:2123      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.3:2123      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.2:2123      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          127.0.0.4:2152      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0)   
+UNCONN 0      0          127.0.0.7:2152      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)
+UNCONN 0      0          10.97.0.1:2152      0.0.0.0:*   
+	 skmem:(r0,rb212992,t0,tb212992,f4096,w0,o0,bl0,d0)

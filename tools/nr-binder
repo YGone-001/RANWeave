@@ -1,0 +1,12 @@
+#!/bin/bash
+
+if [ -z "$1" ]
+  then
+    echo "No IP address supplied"
+    exit
+fi
+
+addr=$1
+shift
+
+LD_PRELOAD=./libdevbnd.so UE_BIND_ADDR=$addr $@

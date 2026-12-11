@@ -1,0 +1,668 @@
+{
+ "level": 16,
+ "per_ue_pps": 50.0,
+ "aggregate_offered_pps": 800.0,
+ "aggregate_offered_mbps": 8.7808,
+ "sent": 16000,
+ "received": 0,
+ "loss": 16000,
+ "duplicate": 0,
+ "corrupt": 0,
+ "out_of_order": 0,
+ "ul_goodput_mbps": 0.0,
+ "dl_goodput_mbps": 0.0,
+ "rtt_p95_us_max": null,
+ "lossless": false,
+ "senders": [
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 1,
+   "bind": "10.80.0.2",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 238.945,
+   "catch_up_skipped": 285,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 2,
+   "bind": "10.80.0.3",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 853.178,
+   "catch_up_skipped": 509,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 3,
+   "bind": "10.80.0.4",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 343.957,
+   "catch_up_skipped": 408,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 4,
+   "bind": "10.80.0.5",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 628.344,
+   "catch_up_skipped": 675,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 5,
+   "bind": "10.80.0.6",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 531.782,
+   "catch_up_skipped": 533,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 6,
+   "bind": "10.80.0.7",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 624.943,
+   "catch_up_skipped": 661,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 7,
+   "bind": "10.80.0.8",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 606.476,
+   "catch_up_skipped": 590,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 8,
+   "bind": "10.80.0.9",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 316.64,
+   "catch_up_skipped": 316,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 9,
+   "bind": "10.80.0.10",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 287.105,
+   "catch_up_skipped": 494,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 10,
+   "bind": "10.80.0.12",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 686.051,
+   "catch_up_skipped": 528,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 11,
+   "bind": "10.80.0.11",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 215.258,
+   "catch_up_skipped": 163,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 12,
+   "bind": "10.80.0.13",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 267.735,
+   "catch_up_skipped": 388,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 13,
+   "bind": "10.80.0.14",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 333.342,
+   "catch_up_skipped": 339,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 14,
+   "bind": "10.80.0.15",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 242.519,
+   "catch_up_skipped": 260,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 15,
+   "bind": "10.80.0.16",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 1071.226,
+   "catch_up_skipped": 467,
+   "duration_ms": 20000
+  },
+  {
+   "mode": "send",
+   "result": "DEGRADED",
+   "failure": "",
+   "tag": 16,
+   "bind": "10.80.0.17",
+   "to": "10.98.0.1",
+   "port": 5621,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 100,
+   "measured_packets": 1000,
+   "sent": 1000,
+   "received": 0,
+   "loss": 1000,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": null,
+   "rtt_p95_us": null,
+   "rtt_p99_us": null,
+   "rtt_samples": 0,
+   "schedule_drift_max_ms": 402.931,
+   "catch_up_skipped": 226,
+   "duration_ms": 20000
+  }
+ ],
+ "kind": "lossless",
+ "server": {
+  "bytes": 0,
+  "text": "received=0\nbytes=0\nmalformed=0"
+ },
+ "tun_before": {
+  "1": {
+   "device": "d10u0010",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        188040     206      0   13548       0       0"
+   ]
+  },
+  "2": {
+   "device": "d10u0020",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        201720     211      0   13522       0       0"
+   ]
+  },
+  "3": {
+   "device": "d10u0030",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        177600     189      0   13544       0       0"
+   ]
+  },
+  "4": {
+   "device": "d10u0040",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        197200     203      0   13528       0       0"
+   ]
+  },
+  "5": {
+   "device": "d10u0050",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        187080     191      0   13534       0       0"
+   ]
+  },
+  "6": {
+   "device": "d10u0060",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        174480     182      0   13534       0       0"
+   ]
+  },
+  "7": {
+   "device": "d10u0070",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        173080     181      0   13534       0       0"
+   ]
+  },
+  "8": {
+   "device": "d10u0080",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        212280     209      0   13502       0       0"
+   ]
+  },
+  "9": {
+   "device": "d10u0090",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        165760     171      0    9190       0       0"
+   ]
+  },
+  "10": {
+   "device": "d10u0100",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        179760     181      0    9174       0       0"
+   ]
+  },
+  "11": {
+   "device": "d10u0110",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        158760     166      0    9190       0       0"
+   ]
+  },
+  "12": {
+   "device": "d10u0120",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        169960     174      0    9190       0       0"
+   ]
+  },
+  "13": {
+   "device": "d10u0130",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        185360     185      0    9174       0       0"
+   ]
+  },
+  "14": {
+   "device": "d10u0140",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        162960     169      0    9190       0       0"
+   ]
+  },
+  "15": {
+   "device": "d10u0150",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        179760     181      0    9174       0       0"
+   ]
+  },
+  "16": {
+   "device": "d10u0160",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        158760     166      0    9190       0       0"
+   ]
+  }
+ },
+ "tun_after": {
+  "1": {
+   "device": "d10u0010",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        188040     206      0   14648       0       0"
+   ]
+  },
+  "2": {
+   "device": "d10u0020",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        201720     211      0   14622       0       0"
+   ]
+  },
+  "3": {
+   "device": "d10u0030",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        177600     189      0   14644       0       0"
+   ]
+  },
+  "4": {
+   "device": "d10u0040",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        197200     203      0   14628       0       0"
+   ]
+  },
+  "5": {
+   "device": "d10u0050",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        187080     191      0   14634       0       0"
+   ]
+  },
+  "6": {
+   "device": "d10u0060",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        174480     182      0   14634       0       0"
+   ]
+  },
+  "7": {
+   "device": "d10u0070",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        173080     181      0   14634       0       0"
+   ]
+  },
+  "8": {
+   "device": "d10u0080",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        212280     209      0   14602       0       0"
+   ]
+  },
+  "9": {
+   "device": "d10u0090",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        165760     171      0   10290       0       0"
+   ]
+  },
+  "10": {
+   "device": "d10u0100",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        179760     181      0   10274       0       0"
+   ]
+  },
+  "11": {
+   "device": "d10u0110",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        158760     166      0   10290       0       0"
+   ]
+  },
+  "12": {
+   "device": "d10u0120",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        169960     174      0   10290       0       0"
+   ]
+  },
+  "13": {
+   "device": "d10u0130",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        185360     185      0   10274       0       0"
+   ]
+  },
+  "14": {
+   "device": "d10u0140",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        162960     169      0   10290       0       0"
+   ]
+  },
+  "15": {
+   "device": "d10u0150",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        179760     181      0   10274       0       0"
+   ]
+  },
+  "16": {
+   "device": "d10u0160",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "        158760     166      0   10290       0       0"
+   ]
+  }
+ },
+ "mem_available_mb": 3759.96484375
+}

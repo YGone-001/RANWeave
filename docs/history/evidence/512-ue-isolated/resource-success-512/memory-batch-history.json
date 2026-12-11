@@ -1,0 +1,5706 @@
+[
+  {
+    "timestamp": 1795603968.0441415,
+    "batch": [
+      1
+    ],
+    "started": [
+      1
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4698.5859375,
+    "mem_available_before_samples": [
+      4698.5859375,
+      4698.5859375,
+      4698.59375
+    ],
+    "mem_available_after_mb": 5027.6484375,
+    "mem_available_after_samples": [
+      5027.84765625,
+      5027.6328125,
+      5027.6484375
+    ],
+    "swap_used_mb": 2848.984375,
+    "psi_some_avg10": 0.38,
+    "psi_full_avg10": 0.38,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": true,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 8.34765625,
+    "ue_pss_mb": 4.6240234375,
+    "ue_rss_before_mb": 0.0,
+    "epc_rss_before_mb": 339.69140625,
+    "epc_rss_after_mb": 342.09765625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795603975.5128586,
+    "batch": [
+      2
+    ],
+    "started": [
+      2
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5034.94140625,
+    "mem_available_before_samples": [
+      5035.0859375,
+      5034.94140625,
+      5034.94140625
+    ],
+    "mem_available_after_mb": 5057.609375,
+    "mem_available_after_samples": [
+      5057.25,
+      5057.609375,
+      5057.609375
+    ],
+    "swap_used_mb": 2848.98046875,
+    "psi_some_avg10": 0.17,
+    "psi_full_avg10": 0.17,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 16.53125,
+    "ue_pss_mb": 6.533203125,
+    "ue_rss_before_mb": 8.34765625,
+    "epc_rss_before_mb": 342.3046875,
+    "epc_rss_after_mb": 342.4921875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795603983.0193813,
+    "batch": [
+      3,
+      4
+    ],
+    "started": [
+      3,
+      4
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5057.90625,
+    "mem_available_before_samples": [
+      5057.8828125,
+      5057.90625,
+      5058.59375
+    ],
+    "mem_available_after_mb": 5057.73046875,
+    "mem_available_after_samples": [
+      5057.86328125,
+      5057.70703125,
+      5057.73046875
+    ],
+    "swap_used_mb": 2848.96484375,
+    "psi_some_avg10": 0.09,
+    "psi_full_avg10": 0.09,
+    "measured_mb_per_ue": 0.087890625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 33.23046875,
+    "ue_pss_mb": 10.2802734375,
+    "ue_rss_before_mb": 16.53125,
+    "epc_rss_before_mb": 342.609375,
+    "epc_rss_after_mb": 342.90625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795603990.5954626,
+    "batch": [
+      5,
+      6,
+      7,
+      8
+    ],
+    "started": [
+      5,
+      6,
+      7,
+      8
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5057.86328125,
+    "mem_available_before_samples": [
+      5057.83984375,
+      5057.86328125,
+      5057.86328125
+    ],
+    "mem_available_after_mb": 5054.375,
+    "mem_available_after_samples": [
+      5054.1796875,
+      5054.375,
+      5054.39453125
+    ],
+    "swap_used_mb": 2845.90625,
+    "psi_some_avg10": 0.16,
+    "psi_full_avg10": 0.16,
+    "measured_mb_per_ue": 0.8720703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 66.20703125,
+    "ue_pss_mb": 17.619140625,
+    "ue_rss_before_mb": 33.23046875,
+    "epc_rss_before_mb": 342.90625,
+    "epc_rss_after_mb": 343.1875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795603998.255947,
+    "batch": [
+      9,
+      10,
+      11,
+      12
+    ],
+    "started": [
+      9,
+      10,
+      11,
+      12
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5054.734375,
+    "mem_available_before_samples": [
+      5054.6015625,
+      5054.734375,
+      5054.734375
+    ],
+    "mem_available_after_mb": 5053.12109375,
+    "mem_available_after_samples": [
+      5053.12109375,
+      5053.1328125,
+      5053.03515625
+    ],
+    "swap_used_mb": 2840.13671875,
+    "psi_some_avg10": 0.51,
+    "psi_full_avg10": 0.51,
+    "measured_mb_per_ue": 0.4033203125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 99.484375,
+    "ue_pss_mb": 24.8505859375,
+    "ue_rss_before_mb": 66.20703125,
+    "epc_rss_before_mb": 343.1875,
+    "epc_rss_after_mb": 343.55078125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604005.7647972,
+    "batch": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "started": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5051.859375,
+    "mem_available_before_samples": [
+      5051.859375,
+      5051.859375,
+      5051.88671875
+    ],
+    "mem_available_after_mb": 5052.33203125,
+    "mem_available_after_samples": [
+      5052.33203125,
+      5052.33203125,
+      5052.33203125
+    ],
+    "swap_used_mb": 2840.13671875,
+    "psi_some_avg10": 0.23,
+    "psi_full_avg10": 0.23,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 132.65625,
+    "ue_pss_mb": 32.0693359375,
+    "ue_rss_before_mb": 99.484375,
+    "epc_rss_before_mb": 343.55078125,
+    "epc_rss_after_mb": 343.72265625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604013.5763252,
+    "batch": [
+      17,
+      18,
+      19,
+      20
+    ],
+    "started": [
+      17,
+      18,
+      19,
+      20
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5052.19140625,
+    "mem_available_before_samples": [
+      5052.19140625,
+      5052.19140625,
+      5052.19140625
+    ],
+    "mem_available_after_mb": 5048.2578125,
+    "mem_available_after_samples": [
+      5048.2578125,
+      5048.2578125,
+      5048.2578125
+    ],
+    "swap_used_mb": 2840.05078125,
+    "psi_some_avg10": 0.1,
+    "psi_full_avg10": 0.1,
+    "measured_mb_per_ue": 0.9833984375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 165.37890625,
+    "ue_pss_mb": 39.2626953125,
+    "ue_rss_before_mb": 132.65625,
+    "epc_rss_before_mb": 343.73046875,
+    "epc_rss_after_mb": 343.97265625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604021.0869362,
+    "batch": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "started": [
+      21,
+      22,
+      23,
+      24
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5046.9140625,
+    "mem_available_before_samples": [
+      5046.9140625,
+      5046.9140625,
+      5046.8125
+    ],
+    "mem_available_after_mb": 5036.71484375,
+    "mem_available_after_samples": [
+      5038.46875,
+      5036.71484375,
+      5036.2109375
+    ],
+    "swap_used_mb": 2839.98046875,
+    "psi_some_avg10": 0.05,
+    "psi_full_avg10": 0.05,
+    "measured_mb_per_ue": 2.5498046875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 198.50390625,
+    "ue_pss_mb": 46.4287109375,
+    "ue_rss_before_mb": 165.37890625,
+    "epc_rss_before_mb": 343.97265625,
+    "epc_rss_after_mb": 344.96875,
+    "swap_in_delta_mb": 0.0234375,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604028.5989625,
+    "batch": [
+      25,
+      26,
+      27,
+      28
+    ],
+    "started": [
+      25,
+      26,
+      27,
+      28
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5036.1171875,
+    "mem_available_before_samples": [
+      5036.1171875,
+      5036.1171875,
+      5036.1171875
+    ],
+    "mem_available_after_mb": 5030.2421875,
+    "mem_available_after_samples": [
+      5030.2421875,
+      5030.2421875,
+      5030.2421875
+    ],
+    "swap_used_mb": 2839.87109375,
+    "psi_some_avg10": 0.02,
+    "psi_full_avg10": 0.02,
+    "measured_mb_per_ue": 1.46875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 231.6015625,
+    "ue_pss_mb": 53.5849609375,
+    "ue_rss_before_mb": 198.50390625,
+    "epc_rss_before_mb": 344.96875,
+    "epc_rss_after_mb": 345.2734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604036.110675,
+    "batch": [
+      29,
+      30,
+      31,
+      32
+    ],
+    "started": [
+      29,
+      30,
+      31,
+      32
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5030.2421875,
+    "mem_available_before_samples": [
+      5030.2421875,
+      5030.2421875,
+      5029.984375
+    ],
+    "mem_available_after_mb": 5022.30078125,
+    "mem_available_after_samples": [
+      5022.30078125,
+      5022.30078125,
+      5022.0
+    ],
+    "swap_used_mb": 2839.87109375,
+    "psi_some_avg10": 0.01,
+    "psi_full_avg10": 0.01,
+    "measured_mb_per_ue": 1.9853515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 264.5,
+    "ue_pss_mb": 60.708984375,
+    "ue_rss_before_mb": 231.6015625,
+    "epc_rss_before_mb": 345.2734375,
+    "epc_rss_after_mb": 345.6875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604044.2117598,
+    "batch": [
+      33,
+      34,
+      35,
+      36
+    ],
+    "started": [
+      33,
+      34,
+      35,
+      36
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5020.48828125,
+    "mem_available_before_samples": [
+      5020.48828125,
+      5020.48828125,
+      5019.39453125
+    ],
+    "mem_available_after_mb": 5015.20703125,
+    "mem_available_after_samples": [
+      5015.20703125,
+      5015.20703125,
+      5014.875
+    ],
+    "swap_used_mb": 2839.859375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.3203125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 297.6328125,
+    "ue_pss_mb": 67.8232421875,
+    "ue_rss_before_mb": 264.5,
+    "epc_rss_before_mb": 345.6875,
+    "epc_rss_after_mb": 346.1953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604051.726871,
+    "batch": [
+      37,
+      38,
+      39,
+      40
+    ],
+    "started": [
+      37,
+      38,
+      39,
+      40
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5014.875,
+    "mem_available_before_samples": [
+      5014.875,
+      5014.875,
+      5014.875
+    ],
+    "mem_available_after_mb": 5006.26953125,
+    "mem_available_after_samples": [
+      5006.26953125,
+      5006.26953125,
+      5006.26953125
+    ],
+    "swap_used_mb": 2839.859375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.1513671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 330.7109375,
+    "ue_pss_mb": 74.9189453125,
+    "ue_rss_before_mb": 297.6328125,
+    "epc_rss_before_mb": 346.1953125,
+    "epc_rss_after_mb": 346.38671875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604059.2447896,
+    "batch": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "started": [
+      41,
+      42,
+      43,
+      44
+    ],
+    "failed": [],
+    "mem_available_before_mb": 5006.02734375,
+    "mem_available_before_samples": [
+      5006.26953125,
+      5006.02734375,
+      5006.02734375
+    ],
+    "mem_available_after_mb": 4999.81640625,
+    "mem_available_after_samples": [
+      4999.81640625,
+      4999.81640625,
+      4999.69921875
+    ],
+    "swap_used_mb": 2839.69921875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.552734375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 363.73046875,
+    "ue_pss_mb": 82.0048828125,
+    "ue_rss_before_mb": 330.7109375,
+    "epc_rss_before_mb": 346.38671875,
+    "epc_rss_after_mb": 346.70703125,
+    "swap_in_delta_mb": 0.03125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604066.778097,
+    "batch": [
+      45,
+      46,
+      47,
+      48
+    ],
+    "started": [
+      45,
+      46,
+      47,
+      48
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4999.69921875,
+    "mem_available_before_samples": [
+      4999.69921875,
+      4999.69921875,
+      4999.53125
+    ],
+    "mem_available_after_mb": 4993.6171875,
+    "mem_available_after_samples": [
+      4993.6171875,
+      4993.6171875,
+      4993.6171875
+    ],
+    "swap_used_mb": 2839.390625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.5205078125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 396.83984375,
+    "ue_pss_mb": 89.099609375,
+    "ue_rss_before_mb": 363.73046875,
+    "epc_rss_before_mb": 346.70703125,
+    "epc_rss_after_mb": 346.91796875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604074.2988405,
+    "batch": [
+      49,
+      50,
+      51,
+      52
+    ],
+    "started": [
+      49,
+      50,
+      51,
+      52
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4992.73828125,
+    "mem_available_before_samples": [
+      4993.6171875,
+      4992.73828125,
+      4992.55078125
+    ],
+    "mem_available_after_mb": 4988.09375,
+    "mem_available_after_samples": [
+      4988.09375,
+      4988.09375,
+      4987.81640625
+    ],
+    "swap_used_mb": 2839.37890625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.1611328125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 430.0625,
+    "ue_pss_mb": 96.1875,
+    "ue_rss_before_mb": 396.83984375,
+    "epc_rss_before_mb": 346.91796875,
+    "epc_rss_after_mb": 347.15625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604081.8228054,
+    "batch": [
+      53,
+      54,
+      55,
+      56
+    ],
+    "started": [
+      53,
+      54,
+      55,
+      56
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4987.81640625,
+    "mem_available_before_samples": [
+      4987.81640625,
+      4987.81640625,
+      4987.81640625
+    ],
+    "mem_available_after_mb": 4982.19140625,
+    "mem_available_after_samples": [
+      4982.31640625,
+      4982.19140625,
+      4982.19140625
+    ],
+    "swap_used_mb": 2839.37890625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.40625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 462.8515625,
+    "ue_pss_mb": 103.25390625,
+    "ue_rss_before_mb": 430.0625,
+    "epc_rss_before_mb": 347.15625,
+    "epc_rss_after_mb": 347.69140625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604089.3433657,
+    "batch": [
+      57,
+      58,
+      59,
+      60
+    ],
+    "started": [
+      57,
+      58,
+      59,
+      60
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4982.234375,
+    "mem_available_before_samples": [
+      4982.19140625,
+      4982.234375,
+      4982.234375
+    ],
+    "mem_available_after_mb": 4984.16015625,
+    "mem_available_after_samples": [
+      4984.40234375,
+      4984.16015625,
+      4984.16015625
+    ],
+    "swap_used_mb": 2839.36328125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 496.265625,
+    "ue_pss_mb": 110.3310546875,
+    "ue_rss_before_mb": 462.8515625,
+    "epc_rss_before_mb": 347.69140625,
+    "epc_rss_after_mb": 348.2890625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604096.8612883,
+    "batch": [
+      61,
+      62,
+      63,
+      64
+    ],
+    "started": [
+      61,
+      62,
+      63,
+      64
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4983.9921875,
+    "mem_available_before_samples": [
+      4984.16015625,
+      4983.9921875,
+      4983.9921875
+    ],
+    "mem_available_after_mb": 4972.94921875,
+    "mem_available_after_samples": [
+      4972.94921875,
+      4972.94921875,
+      4972.94921875
+    ],
+    "swap_used_mb": 2839.3515625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.7607421875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 529.125,
+    "ue_pss_mb": 117.4072265625,
+    "ue_rss_before_mb": 496.265625,
+    "epc_rss_before_mb": 348.2890625,
+    "epc_rss_after_mb": 348.5390625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604105.5541625,
+    "batch": [
+      65,
+      66,
+      67,
+      68
+    ],
+    "started": [
+      65,
+      66,
+      67,
+      68
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4970.796875,
+    "mem_available_before_samples": [
+      4970.796875,
+      4970.796875,
+      4970.796875
+    ],
+    "mem_available_after_mb": 4960.86328125,
+    "mem_available_after_samples": [
+      4960.86328125,
+      4960.86328125,
+      4960.86328125
+    ],
+    "swap_used_mb": 2839.3203125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.4833984375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 562.28515625,
+    "ue_pss_mb": 124.4814453125,
+    "ue_rss_before_mb": 529.125,
+    "epc_rss_before_mb": 348.5390625,
+    "epc_rss_after_mb": 348.77734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604113.078512,
+    "batch": [
+      69,
+      70,
+      71,
+      72
+    ],
+    "started": [
+      69,
+      70,
+      71,
+      72
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4960.86328125,
+    "mem_available_before_samples": [
+      4960.86328125,
+      4960.86328125,
+      4960.921875
+    ],
+    "mem_available_after_mb": 4951.69921875,
+    "mem_available_after_samples": [
+      4952.5390625,
+      4951.69921875,
+      4951.69921875
+    ],
+    "swap_used_mb": 2839.3203125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.291015625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 595.5546875,
+    "ue_pss_mb": 131.544921875,
+    "ue_rss_before_mb": 562.28515625,
+    "epc_rss_before_mb": 348.78515625,
+    "epc_rss_after_mb": 349.07421875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604120.6048057,
+    "batch": [
+      73,
+      74,
+      75,
+      76
+    ],
+    "started": [
+      73,
+      74,
+      75,
+      76
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4951.34375,
+    "mem_available_before_samples": [
+      4951.34375,
+      4951.34375,
+      4951.34375
+    ],
+    "mem_available_after_mb": 4943.92578125,
+    "mem_available_after_samples": [
+      4943.92578125,
+      4943.92578125,
+      4943.92578125
+    ],
+    "swap_used_mb": 2839.25,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8544921875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 628.86328125,
+    "ue_pss_mb": 138.6162109375,
+    "ue_rss_before_mb": 595.5546875,
+    "epc_rss_before_mb": 349.07421875,
+    "epc_rss_after_mb": 349.36328125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604128.1338222,
+    "batch": [
+      77,
+      78,
+      79,
+      80
+    ],
+    "started": [
+      77,
+      78,
+      79,
+      80
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4943.92578125,
+    "mem_available_before_samples": [
+      4943.92578125,
+      4943.92578125,
+      4943.8984375
+    ],
+    "mem_available_after_mb": 4935.88671875,
+    "mem_available_after_samples": [
+      4936.0546875,
+      4935.88671875,
+      4935.78515625
+    ],
+    "swap_used_mb": 2839.25,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.009765625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 662.09765625,
+    "ue_pss_mb": 145.681640625,
+    "ue_rss_before_mb": 628.86328125,
+    "epc_rss_before_mb": 349.36328125,
+    "epc_rss_after_mb": 349.78515625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604135.6659825,
+    "batch": [
+      81,
+      82,
+      83,
+      84
+    ],
+    "started": [
+      81,
+      82,
+      83,
+      84
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4935.7421875,
+    "mem_available_before_samples": [
+      4935.7421875,
+      4935.7421875,
+      4935.7421875
+    ],
+    "mem_available_after_mb": 4928.54296875,
+    "mem_available_after_samples": [
+      4928.54296875,
+      4928.54296875,
+      4928.54296875
+    ],
+    "swap_used_mb": 2839.24609375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.7998046875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 695.125,
+    "ue_pss_mb": 152.7353515625,
+    "ue_rss_before_mb": 662.09765625,
+    "epc_rss_before_mb": 349.78515625,
+    "epc_rss_after_mb": 350.4609375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604143.1865582,
+    "batch": [
+      85,
+      86,
+      87,
+      88
+    ],
+    "started": [
+      85,
+      86,
+      87,
+      88
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4928.5,
+    "mem_available_before_samples": [
+      4928.54296875,
+      4928.5,
+      4928.4375
+    ],
+    "mem_available_after_mb": 4920.54296875,
+    "mem_available_after_samples": [
+      4920.54296875,
+      4920.54296875,
+      4920.50390625
+    ],
+    "swap_used_mb": 2839.2421875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.9892578125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 728.04296875,
+    "ue_pss_mb": 159.80078125,
+    "ue_rss_before_mb": 695.125,
+    "epc_rss_before_mb": 350.47265625,
+    "epc_rss_after_mb": 350.68359375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604150.7195542,
+    "batch": [
+      89,
+      90,
+      91,
+      92
+    ],
+    "started": [
+      89,
+      90,
+      91,
+      92
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4920.50390625,
+    "mem_available_before_samples": [
+      4920.50390625,
+      4920.50390625,
+      4920.50390625
+    ],
+    "mem_available_after_mb": 4915.60546875,
+    "mem_available_after_samples": [
+      4915.60546875,
+      4915.60546875,
+      4915.4375
+    ],
+    "swap_used_mb": 2839.23828125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.224609375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 761.16796875,
+    "ue_pss_mb": 166.8564453125,
+    "ue_rss_before_mb": 728.04296875,
+    "epc_rss_before_mb": 350.68359375,
+    "epc_rss_after_mb": 350.94921875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604158.2578824,
+    "batch": [
+      93,
+      94,
+      95,
+      96
+    ],
+    "started": [
+      93,
+      94,
+      95,
+      96
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4915.33984375,
+    "mem_available_before_samples": [
+      4915.4375,
+      4915.33984375,
+      4915.33984375
+    ],
+    "mem_available_after_mb": 4906.96484375,
+    "mem_available_after_samples": [
+      4906.96484375,
+      4906.96484375,
+      4906.48046875
+    ],
+    "swap_used_mb": 2839.078125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.09375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 794.32421875,
+    "ue_pss_mb": 173.9326171875,
+    "ue_rss_before_mb": 761.16796875,
+    "epc_rss_before_mb": 350.94921875,
+    "epc_rss_after_mb": 351.3203125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604165.7936773,
+    "batch": [
+      97,
+      98,
+      99,
+      100
+    ],
+    "started": [
+      97,
+      98,
+      99,
+      100
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4906.48046875,
+    "mem_available_before_samples": [
+      4906.48046875,
+      4906.48046875,
+      4904.80078125
+    ],
+    "mem_available_after_mb": 4896.67578125,
+    "mem_available_after_samples": [
+      4896.67578125,
+      4896.67578125,
+      4896.67578125
+    ],
+    "swap_used_mb": 2839.0234375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.451171875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 827.48046875,
+    "ue_pss_mb": 180.9931640625,
+    "ue_rss_before_mb": 794.32421875,
+    "epc_rss_before_mb": 351.3203125,
+    "epc_rss_after_mb": 351.5390625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604173.3338084,
+    "batch": [
+      101,
+      102,
+      103,
+      104
+    ],
+    "started": [
+      101,
+      102,
+      103,
+      104
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4895.63671875,
+    "mem_available_before_samples": [
+      4896.67578125,
+      4895.63671875,
+      4895.63671875
+    ],
+    "mem_available_after_mb": 4887.85546875,
+    "mem_available_after_samples": [
+      4887.85546875,
+      4887.85546875,
+      4887.52734375
+    ],
+    "swap_used_mb": 2839.0234375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.9453125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 860.59375,
+    "ue_pss_mb": 188.041015625,
+    "ue_rss_before_mb": 827.48046875,
+    "epc_rss_before_mb": 351.55078125,
+    "epc_rss_after_mb": 351.78125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604180.8743935,
+    "batch": [
+      105,
+      106,
+      107,
+      108
+    ],
+    "started": [
+      105,
+      106,
+      107,
+      108
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4887.52734375,
+    "mem_available_before_samples": [
+      4887.52734375,
+      4887.52734375,
+      4887.52734375
+    ],
+    "mem_available_after_mb": 4875.98046875,
+    "mem_available_after_samples": [
+      4875.98046875,
+      4875.98046875,
+      4875.98046875
+    ],
+    "swap_used_mb": 2839.0234375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.88671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 893.578125,
+    "ue_pss_mb": 195.0830078125,
+    "ue_rss_before_mb": 860.59375,
+    "epc_rss_before_mb": 351.78125,
+    "epc_rss_after_mb": 352.3125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604188.4183943,
+    "batch": [
+      109,
+      110,
+      111,
+      112
+    ],
+    "started": [
+      109,
+      110,
+      111,
+      112
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4875.9609375,
+    "mem_available_before_samples": [
+      4875.98046875,
+      4875.9609375,
+      4875.9609375
+    ],
+    "mem_available_after_mb": 4872.21484375,
+    "mem_available_after_samples": [
+      4872.37890625,
+      4872.21484375,
+      4872.21484375
+    ],
+    "swap_used_mb": 2839.015625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.9365234375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 926.875,
+    "ue_pss_mb": 202.1416015625,
+    "ue_rss_before_mb": 893.578125,
+    "epc_rss_before_mb": 352.3125,
+    "epc_rss_after_mb": 352.5703125,
+    "swap_in_delta_mb": 0.0078125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604195.9678922,
+    "batch": [
+      113,
+      114,
+      115,
+      116
+    ],
+    "started": [
+      113,
+      114,
+      115,
+      116
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4872.21484375,
+    "mem_available_before_samples": [
+      4872.21484375,
+      4872.21484375,
+      4871.54296875
+    ],
+    "mem_available_after_mb": 4862.77734375,
+    "mem_available_after_samples": [
+      4862.77734375,
+      4862.77734375,
+      4862.77734375
+    ],
+    "swap_used_mb": 2839.015625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.359375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 960.01953125,
+    "ue_pss_mb": 209.1923828125,
+    "ue_rss_before_mb": 926.875,
+    "epc_rss_before_mb": 352.703125,
+    "epc_rss_after_mb": 352.953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604203.5208752,
+    "batch": [
+      117,
+      118,
+      119,
+      120
+    ],
+    "started": [
+      117,
+      118,
+      119,
+      120
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4861.95703125,
+    "mem_available_before_samples": [
+      4861.95703125,
+      4861.95703125,
+      4861.95703125
+    ],
+    "mem_available_after_mb": 4853.7890625,
+    "mem_available_after_samples": [
+      4853.84765625,
+      4853.7890625,
+      4853.7890625
+    ],
+    "swap_used_mb": 2838.94921875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.0419921875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 993.2109375,
+    "ue_pss_mb": 216.240234375,
+    "ue_rss_before_mb": 960.01953125,
+    "epc_rss_before_mb": 353.02734375,
+    "epc_rss_after_mb": 353.2265625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604211.0771801,
+    "batch": [
+      121,
+      122,
+      123,
+      124
+    ],
+    "started": [
+      121,
+      122,
+      123,
+      124
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4853.7890625,
+    "mem_available_before_samples": [
+      4853.7890625,
+      4853.7890625,
+      4853.828125
+    ],
+    "mem_available_after_mb": 4843.11328125,
+    "mem_available_after_samples": [
+      4843.28515625,
+      4843.11328125,
+      4843.11328125
+    ],
+    "swap_used_mb": 2838.9453125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.6689453125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1025.91796875,
+    "ue_pss_mb": 223.287109375,
+    "ue_rss_before_mb": 993.2109375,
+    "epc_rss_before_mb": 353.2265625,
+    "epc_rss_after_mb": 353.55859375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604218.6444762,
+    "batch": [
+      125,
+      126,
+      127,
+      128
+    ],
+    "started": [
+      125,
+      126,
+      127,
+      128
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4842.97265625,
+    "mem_available_before_samples": [
+      4842.97265625,
+      4842.97265625,
+      4842.97265625
+    ],
+    "mem_available_after_mb": 4835.44140625,
+    "mem_available_after_samples": [
+      4835.44140625,
+      4835.44140625,
+      4835.44140625
+    ],
+    "swap_used_mb": 2838.89453125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8828125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1058.94140625,
+    "ue_pss_mb": 230.3388671875,
+    "ue_rss_before_mb": 1025.91796875,
+    "epc_rss_before_mb": 353.55859375,
+    "epc_rss_after_mb": 353.84375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604229.0308542,
+    "batch": [
+      129,
+      130,
+      131,
+      132
+    ],
+    "started": [
+      129,
+      130,
+      131,
+      132
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4832.734375,
+    "mem_available_before_samples": [
+      4832.734375,
+      4832.734375,
+      4832.96484375
+    ],
+    "mem_available_after_mb": 4826.8515625,
+    "mem_available_after_samples": [
+      4826.8515625,
+      4826.8515625,
+      4826.8515625
+    ],
+    "swap_used_mb": 2838.87890625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.470703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1092.08203125,
+    "ue_pss_mb": 237.3798828125,
+    "ue_rss_before_mb": 1058.94140625,
+    "epc_rss_before_mb": 353.85546875,
+    "epc_rss_after_mb": 354.1484375,
+    "swap_in_delta_mb": 0.015625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604236.5871065,
+    "batch": [
+      133,
+      134,
+      135,
+      136
+    ],
+    "started": [
+      133,
+      134,
+      135,
+      136
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4826.65625,
+    "mem_available_before_samples": [
+      4826.65625,
+      4826.65625,
+      4826.65625
+    ],
+    "mem_available_after_mb": 4821.84765625,
+    "mem_available_after_samples": [
+      4821.84765625,
+      4821.84765625,
+      4821.84765625
+    ],
+    "swap_used_mb": 2838.875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.2021484375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1125.1640625,
+    "ue_pss_mb": 244.431640625,
+    "ue_rss_before_mb": 1092.08203125,
+    "epc_rss_before_mb": 354.1484375,
+    "epc_rss_after_mb": 354.69140625,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604244.1328862,
+    "batch": [
+      137,
+      138,
+      139,
+      140
+    ],
+    "started": [
+      137,
+      138,
+      139,
+      140
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4820.50390625,
+    "mem_available_before_samples": [
+      4820.50390625,
+      4820.50390625,
+      4820.265625
+    ],
+    "mem_available_after_mb": 4813.76953125,
+    "mem_available_after_samples": [
+      4813.76953125,
+      4813.76953125,
+      4813.43359375
+    ],
+    "swap_used_mb": 2838.87109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.68359375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1158.125,
+    "ue_pss_mb": 251.4677734375,
+    "ue_rss_before_mb": 1125.1640625,
+    "epc_rss_before_mb": 354.69140625,
+    "epc_rss_after_mb": 355.05859375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604251.6849349,
+    "batch": [
+      141,
+      142,
+      143,
+      144
+    ],
+    "started": [
+      141,
+      142,
+      143,
+      144
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4813.43359375,
+    "mem_available_before_samples": [
+      4813.43359375,
+      4813.43359375,
+      4813.265625
+    ],
+    "mem_available_after_mb": 4803.75,
+    "mem_available_after_samples": [
+      4805.09375,
+      4803.75,
+      4803.75
+    ],
+    "swap_used_mb": 2838.86328125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.4208984375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1191.2578125,
+    "ue_pss_mb": 258.5146484375,
+    "ue_rss_before_mb": 1158.125,
+    "epc_rss_before_mb": 355.05859375,
+    "epc_rss_after_mb": 355.2890625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604259.2472796,
+    "batch": [
+      145,
+      146,
+      147,
+      148
+    ],
+    "started": [
+      145,
+      146,
+      147,
+      148
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4803.75,
+    "mem_available_before_samples": [
+      4803.75,
+      4803.75,
+      4803.66015625
+    ],
+    "mem_available_after_mb": 4795.4765625,
+    "mem_available_after_samples": [
+      4795.4765625,
+      4795.4765625,
+      4795.34765625
+    ],
+    "swap_used_mb": 2838.70703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.068359375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1224.3203125,
+    "ue_pss_mb": 265.556640625,
+    "ue_rss_before_mb": 1191.2578125,
+    "epc_rss_before_mb": 355.2890625,
+    "epc_rss_after_mb": 355.98828125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604266.8061998,
+    "batch": [
+      149,
+      150,
+      151,
+      152
+    ],
+    "started": [
+      149,
+      150,
+      151,
+      152
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4795.34765625,
+    "mem_available_before_samples": [
+      4795.34765625,
+      4795.34765625,
+      4795.34765625
+    ],
+    "mem_available_after_mb": 4786.76953125,
+    "mem_available_after_samples": [
+      4786.76953125,
+      4786.76953125,
+      4786.76953125
+    ],
+    "swap_used_mb": 2838.70703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.14453125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1257.37109375,
+    "ue_pss_mb": 272.603515625,
+    "ue_rss_before_mb": 1224.3203125,
+    "epc_rss_before_mb": 355.98828125,
+    "epc_rss_after_mb": 356.28515625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604274.3668263,
+    "batch": [
+      153,
+      154,
+      155,
+      156
+    ],
+    "started": [
+      153,
+      154,
+      155,
+      156
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4786.36328125,
+    "mem_available_before_samples": [
+      4786.42578125,
+      4786.36328125,
+      4786.36328125
+    ],
+    "mem_available_after_mb": 4779.40234375,
+    "mem_available_after_samples": [
+      4779.71484375,
+      4779.40234375,
+      4779.234375
+    ],
+    "swap_used_mb": 2838.70703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.740234375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1290.58203125,
+    "ue_pss_mb": 279.6416015625,
+    "ue_rss_before_mb": 1257.37109375,
+    "epc_rss_before_mb": 356.28515625,
+    "epc_rss_after_mb": 356.5,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604281.9328537,
+    "batch": [
+      157,
+      158,
+      159,
+      160
+    ],
+    "started": [
+      157,
+      158,
+      159,
+      160
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4779.234375,
+    "mem_available_before_samples": [
+      4779.234375,
+      4779.234375,
+      4779.234375
+    ],
+    "mem_available_after_mb": 4771.4921875,
+    "mem_available_after_samples": [
+      4771.4921875,
+      4771.4921875,
+      4771.4921875
+    ],
+    "swap_used_mb": 2838.70703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.935546875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1323.60546875,
+    "ue_pss_mb": 286.6865234375,
+    "ue_rss_before_mb": 1290.58203125,
+    "epc_rss_before_mb": 356.5,
+    "epc_rss_after_mb": 356.9296875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604289.4984298,
+    "batch": [
+      161,
+      162,
+      163,
+      164
+    ],
+    "started": [
+      161,
+      162,
+      163,
+      164
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4771.2578125,
+    "mem_available_before_samples": [
+      4771.2578125,
+      4771.2578125,
+      4771.2578125
+    ],
+    "mem_available_after_mb": 4763.71484375,
+    "mem_available_after_samples": [
+      4763.8984375,
+      4763.71484375,
+      4763.71484375
+    ],
+    "swap_used_mb": 2838.70703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8857421875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1356.60546875,
+    "ue_pss_mb": 293.71484375,
+    "ue_rss_before_mb": 1323.60546875,
+    "epc_rss_before_mb": 356.9296875,
+    "epc_rss_after_mb": 357.1953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604297.0646298,
+    "batch": [
+      165,
+      166,
+      167,
+      168
+    ],
+    "started": [
+      165,
+      166,
+      167,
+      168
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4763.71484375,
+    "mem_available_before_samples": [
+      4763.71484375,
+      4763.71484375,
+      4763.71484375
+    ],
+    "mem_available_after_mb": 4755.69140625,
+    "mem_available_after_samples": [
+      4755.69140625,
+      4755.69140625,
+      4755.69140625
+    ],
+    "swap_used_mb": 2838.703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.005859375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1389.94921875,
+    "ue_pss_mb": 300.744140625,
+    "ue_rss_before_mb": 1356.60546875,
+    "epc_rss_before_mb": 357.1953125,
+    "epc_rss_after_mb": 357.45703125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604304.6408896,
+    "batch": [
+      169,
+      170,
+      171,
+      172
+    ],
+    "started": [
+      169,
+      170,
+      171,
+      172
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4755.37890625,
+    "mem_available_before_samples": [
+      4755.37890625,
+      4755.37890625,
+      4755.37890625
+    ],
+    "mem_available_after_mb": 4745.20703125,
+    "mem_available_after_samples": [
+      4745.20703125,
+      4745.20703125,
+      4745.20703125
+    ],
+    "swap_used_mb": 2838.69921875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.54296875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1423.125,
+    "ue_pss_mb": 307.783203125,
+    "ue_rss_before_mb": 1389.94921875,
+    "epc_rss_before_mb": 357.45703125,
+    "epc_rss_after_mb": 357.73828125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604312.2222779,
+    "batch": [
+      173,
+      174,
+      175,
+      176
+    ],
+    "started": [
+      173,
+      174,
+      175,
+      176
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4745.20703125,
+    "mem_available_before_samples": [
+      4745.20703125,
+      4745.20703125,
+      4745.0859375
+    ],
+    "mem_available_after_mb": 4738.5546875,
+    "mem_available_after_samples": [
+      4739.5625,
+      4738.5546875,
+      4738.4375
+    ],
+    "swap_used_mb": 2838.69921875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.6630859375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1456.11328125,
+    "ue_pss_mb": 314.8173828125,
+    "ue_rss_before_mb": 1423.125,
+    "epc_rss_before_mb": 357.73828125,
+    "epc_rss_after_mb": 358.1484375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604319.7982988,
+    "batch": [
+      177,
+      178,
+      179,
+      180
+    ],
+    "started": [
+      177,
+      178,
+      179,
+      180
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4738.4375,
+    "mem_available_before_samples": [
+      4738.4375,
+      4738.4375,
+      4738.4375
+    ],
+    "mem_available_after_mb": 4734.29296875,
+    "mem_available_after_samples": [
+      4734.29296875,
+      4734.29296875,
+      4734.29296875
+    ],
+    "swap_used_mb": 2838.65234375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.0361328125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1489.38671875,
+    "ue_pss_mb": 321.853515625,
+    "ue_rss_before_mb": 1456.11328125,
+    "epc_rss_before_mb": 358.1484375,
+    "epc_rss_after_mb": 358.6328125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604327.3892198,
+    "batch": [
+      181,
+      182,
+      183,
+      184
+    ],
+    "started": [
+      181,
+      182,
+      183,
+      184
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4734.046875,
+    "mem_available_before_samples": [
+      4734.29296875,
+      4734.046875,
+      4733.20703125
+    ],
+    "mem_available_after_mb": 4717.6328125,
+    "mem_available_after_samples": [
+      4717.91796875,
+      4717.6328125,
+      4717.6328125
+    ],
+    "swap_used_mb": 2838.65234375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 4.103515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1522.73046875,
+    "ue_pss_mb": 328.8984375,
+    "ue_rss_before_mb": 1489.38671875,
+    "epc_rss_before_mb": 358.6328125,
+    "epc_rss_after_mb": 359.1953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604334.9803016,
+    "batch": [
+      185,
+      186,
+      187,
+      188
+    ],
+    "started": [
+      185,
+      186,
+      187,
+      188
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4717.6328125,
+    "mem_available_before_samples": [
+      4717.6328125,
+      4717.6328125,
+      4717.6328125
+    ],
+    "mem_available_after_mb": 4708.15625,
+    "mem_available_after_samples": [
+      4708.15625,
+      4708.15625,
+      4708.15625
+    ],
+    "swap_used_mb": 2838.65234375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.369140625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1555.78125,
+    "ue_pss_mb": 335.947265625,
+    "ue_rss_before_mb": 1522.73046875,
+    "epc_rss_before_mb": 359.1953125,
+    "epc_rss_after_mb": 359.39453125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604342.5657384,
+    "batch": [
+      189,
+      190,
+      191,
+      192
+    ],
+    "started": [
+      189,
+      190,
+      191,
+      192
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4707.05078125,
+    "mem_available_before_samples": [
+      4707.05078125,
+      4707.05078125,
+      4707.05078125
+    ],
+    "mem_available_after_mb": 4702.0078125,
+    "mem_available_after_samples": [
+      4702.0078125,
+      4702.0078125,
+      4702.0078125
+    ],
+    "swap_used_mb": 2838.6484375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.2607421875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1588.7890625,
+    "ue_pss_mb": 342.97265625,
+    "ue_rss_before_mb": 1555.78125,
+    "epc_rss_before_mb": 359.39453125,
+    "epc_rss_after_mb": 359.65625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604350.1974804,
+    "batch": [
+      193,
+      194,
+      195,
+      196
+    ],
+    "started": [
+      193,
+      194,
+      195,
+      196
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4702.0078125,
+    "mem_available_before_samples": [
+      4702.0078125,
+      4702.0078125,
+      4701.93359375
+    ],
+    "mem_available_after_mb": 4695.8828125,
+    "mem_available_after_samples": [
+      4695.8828125,
+      4695.8828125,
+      4695.5078125
+    ],
+    "swap_used_mb": 2838.6484375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.53125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1621.7734375,
+    "ue_pss_mb": 350.0126953125,
+    "ue_rss_before_mb": 1588.7890625,
+    "epc_rss_before_mb": 359.67578125,
+    "epc_rss_after_mb": 359.8828125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604357.8094115,
+    "batch": [
+      197,
+      198,
+      199,
+      200
+    ],
+    "started": [
+      197,
+      198,
+      199,
+      200
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4695.5078125,
+    "mem_available_before_samples": [
+      4695.5078125,
+      4695.5078125,
+      4695.5078125
+    ],
+    "mem_available_after_mb": 4689.06640625,
+    "mem_available_after_samples": [
+      4689.06640625,
+      4689.06640625,
+      4689.06640625
+    ],
+    "swap_used_mb": 2838.30078125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.6103515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1655.27734375,
+    "ue_pss_mb": 357.0341796875,
+    "ue_rss_before_mb": 1621.7734375,
+    "epc_rss_before_mb": 359.8828125,
+    "epc_rss_after_mb": 360.14453125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604365.4202297,
+    "batch": [
+      201,
+      202,
+      203,
+      204
+    ],
+    "started": [
+      201,
+      202,
+      203,
+      204
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4688.9140625,
+    "mem_available_before_samples": [
+      4689.06640625,
+      4688.9140625,
+      4688.9140625
+    ],
+    "mem_available_after_mb": 4682.21875,
+    "mem_available_after_samples": [
+      4682.3671875,
+      4682.21875,
+      4682.21875
+    ],
+    "swap_used_mb": 2838.30078125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.673828125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1688.11328125,
+    "ue_pss_mb": 364.0732421875,
+    "ue_rss_before_mb": 1655.27734375,
+    "epc_rss_before_mb": 360.14453125,
+    "epc_rss_after_mb": 360.43359375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604373.0255933,
+    "batch": [
+      205,
+      206,
+      207,
+      208
+    ],
+    "started": [
+      205,
+      206,
+      207,
+      208
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4680.875,
+    "mem_available_before_samples": [
+      4680.875,
+      4680.875,
+      4680.875
+    ],
+    "mem_available_after_mb": 4674.48828125,
+    "mem_available_after_samples": [
+      4674.48828125,
+      4674.48828125,
+      4674.48828125
+    ],
+    "swap_used_mb": 2838.30078125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.5966796875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1721.2578125,
+    "ue_pss_mb": 371.1015625,
+    "ue_rss_before_mb": 1688.11328125,
+    "epc_rss_before_mb": 360.43359375,
+    "epc_rss_after_mb": 360.734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604380.6573787,
+    "batch": [
+      209,
+      210,
+      211,
+      212
+    ],
+    "started": [
+      209,
+      210,
+      211,
+      212
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4674.15234375,
+    "mem_available_before_samples": [
+      4674.15234375,
+      4674.15234375,
+      4673.96484375
+    ],
+    "mem_available_after_mb": 4664.78125,
+    "mem_available_after_samples": [
+      4664.78125,
+      4664.78125,
+      4664.78125
+    ],
+    "swap_used_mb": 2838.12109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.3427734375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1754.65234375,
+    "ue_pss_mb": 378.1455078125,
+    "ue_rss_before_mb": 1721.2578125,
+    "epc_rss_before_mb": 360.734375,
+    "epc_rss_after_mb": 361.1875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604388.3422427,
+    "batch": [
+      213,
+      214,
+      215,
+      216
+    ],
+    "started": [
+      213,
+      214,
+      215,
+      216
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4664.78125,
+    "mem_available_before_samples": [
+      4664.78125,
+      4664.78125,
+      4664.83203125
+    ],
+    "mem_available_after_mb": 4655.21484375,
+    "mem_available_after_samples": [
+      4655.64453125,
+      4655.21484375,
+      4655.21484375
+    ],
+    "swap_used_mb": 2838.12109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.3916015625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1787.8359375,
+    "ue_pss_mb": 385.17578125,
+    "ue_rss_before_mb": 1754.65234375,
+    "epc_rss_before_mb": 361.1875,
+    "epc_rss_after_mb": 361.59765625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604395.985535,
+    "batch": [
+      217,
+      218,
+      219,
+      220
+    ],
+    "started": [
+      217,
+      218,
+      219,
+      220
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4655.21484375,
+    "mem_available_before_samples": [
+      4655.21484375,
+      4655.21484375,
+      4655.21484375
+    ],
+    "mem_available_after_mb": 4647.4765625,
+    "mem_available_after_samples": [
+      4647.4765625,
+      4647.4765625,
+      4647.4765625
+    ],
+    "swap_used_mb": 2837.99609375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.9345703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1821.0703125,
+    "ue_pss_mb": 392.21484375,
+    "ue_rss_before_mb": 1787.8359375,
+    "epc_rss_before_mb": 361.59765625,
+    "epc_rss_after_mb": 361.85546875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604403.6558812,
+    "batch": [
+      221,
+      222,
+      223,
+      224
+    ],
+    "started": [
+      221,
+      222,
+      223,
+      224
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4646.56640625,
+    "mem_available_before_samples": [
+      4647.23828125,
+      4646.56640625,
+      4646.56640625
+    ],
+    "mem_available_after_mb": 4637.2265625,
+    "mem_available_after_samples": [
+      4637.2265625,
+      4637.2265625,
+      4637.2265625
+    ],
+    "swap_used_mb": 2836.9140625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.3349609375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1854.21484375,
+    "ue_pss_mb": 399.24609375,
+    "ue_rss_before_mb": 1821.0703125,
+    "epc_rss_before_mb": 361.85546875,
+    "epc_rss_after_mb": 362.2421875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604411.3137894,
+    "batch": [
+      225,
+      226,
+      227,
+      228
+    ],
+    "started": [
+      225,
+      226,
+      227,
+      228
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4636.890625,
+    "mem_available_before_samples": [
+      4636.890625,
+      4636.890625,
+      4636.72265625
+    ],
+    "mem_available_after_mb": 4628.3203125,
+    "mem_available_after_samples": [
+      4628.3203125,
+      4628.3203125,
+      4628.48828125
+    ],
+    "swap_used_mb": 2836.90625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.142578125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1887.31640625,
+    "ue_pss_mb": 406.2734375,
+    "ue_rss_before_mb": 1854.21484375,
+    "epc_rss_before_mb": 362.2421875,
+    "epc_rss_after_mb": 362.45703125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604419.0269294,
+    "batch": [
+      229,
+      230,
+      231,
+      232
+    ],
+    "started": [
+      229,
+      230,
+      231,
+      232
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4628.48828125,
+    "mem_available_before_samples": [
+      4628.48828125,
+      4628.48828125,
+      4628.48828125
+    ],
+    "mem_available_after_mb": 4622.20703125,
+    "mem_available_after_samples": [
+      4622.20703125,
+      4622.20703125,
+      4622.20703125
+    ],
+    "swap_used_mb": 2836.85546875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.5703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1920.50390625,
+    "ue_pss_mb": 413.328125,
+    "ue_rss_before_mb": 1887.31640625,
+    "epc_rss_before_mb": 362.45703125,
+    "epc_rss_after_mb": 362.67578125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604426.7652721,
+    "batch": [
+      233,
+      234,
+      235,
+      236
+    ],
+    "started": [
+      233,
+      234,
+      235,
+      236
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4622.140625,
+    "mem_available_before_samples": [
+      4622.140625,
+      4622.140625,
+      4622.16796875
+    ],
+    "mem_available_after_mb": 4615.53515625,
+    "mem_available_after_samples": [
+      4615.53515625,
+      4615.53515625,
+      4615.53515625
+    ],
+    "swap_used_mb": 2836.8515625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.6513671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1953.9609375,
+    "ue_pss_mb": 420.3564453125,
+    "ue_rss_before_mb": 1920.50390625,
+    "epc_rss_before_mb": 362.67578125,
+    "epc_rss_after_mb": 363.046875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604434.5189583,
+    "batch": [
+      237,
+      238,
+      239,
+      240
+    ],
+    "started": [
+      237,
+      238,
+      239,
+      240
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4615.51953125,
+    "mem_available_before_samples": [
+      4615.53515625,
+      4615.51953125,
+      4615.51953125
+    ],
+    "mem_available_after_mb": 4608.1875,
+    "mem_available_after_samples": [
+      4608.3046875,
+      4608.1875,
+      4608.1875
+    ],
+    "swap_used_mb": 2836.8515625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8330078125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 1987.19921875,
+    "ue_pss_mb": 427.3798828125,
+    "ue_rss_before_mb": 1953.9609375,
+    "epc_rss_before_mb": 363.046875,
+    "epc_rss_after_mb": 363.6015625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604442.3545635,
+    "batch": [
+      241,
+      242,
+      243,
+      244
+    ],
+    "started": [
+      241,
+      242,
+      243,
+      244
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4608.1875,
+    "mem_available_before_samples": [
+      4608.1875,
+      4608.1875,
+      4608.23046875
+    ],
+    "mem_available_after_mb": 4600.58203125,
+    "mem_available_after_samples": [
+      4600.58203125,
+      4600.58203125,
+      4600.14453125
+    ],
+    "swap_used_mb": 2836.84765625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.9013671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2020.40234375,
+    "ue_pss_mb": 434.4052734375,
+    "ue_rss_before_mb": 1987.19921875,
+    "epc_rss_before_mb": 363.6015625,
+    "epc_rss_after_mb": 363.84375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604450.1325276,
+    "batch": [
+      245,
+      246,
+      247,
+      248
+    ],
+    "started": [
+      245,
+      246,
+      247,
+      248
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4599.9765625,
+    "mem_available_before_samples": [
+      4599.9765625,
+      4599.9765625,
+      4599.9765625
+    ],
+    "mem_available_after_mb": 4584.09375,
+    "mem_available_after_samples": [
+      4584.09375,
+      4584.09375,
+      4584.09375
+    ],
+    "swap_used_mb": 2836.84375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 3.970703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2053.2734375,
+    "ue_pss_mb": 441.435546875,
+    "ue_rss_before_mb": 2020.40234375,
+    "epc_rss_before_mb": 363.84375,
+    "epc_rss_after_mb": 364.046875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604457.898904,
+    "batch": [
+      249,
+      250,
+      251,
+      252
+    ],
+    "started": [
+      249,
+      250,
+      251,
+      252
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4583.6875,
+    "mem_available_before_samples": [
+      4583.6875,
+      4583.6875,
+      4583.6875
+    ],
+    "mem_available_after_mb": 4575.625,
+    "mem_available_after_samples": [
+      4575.625,
+      4575.625,
+      4575.625
+    ],
+    "swap_used_mb": 2836.703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.015625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2086.32421875,
+    "ue_pss_mb": 448.46875,
+    "ue_rss_before_mb": 2053.2734375,
+    "epc_rss_before_mb": 364.046875,
+    "epc_rss_after_mb": 364.2734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604465.7073717,
+    "batch": [
+      253,
+      254,
+      255,
+      256
+    ],
+    "started": [
+      253,
+      254,
+      255,
+      256
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4574.453125,
+    "mem_available_before_samples": [
+      4574.78515625,
+      4574.453125,
+      4574.453125
+    ],
+    "mem_available_after_mb": 4566.625,
+    "mem_available_after_samples": [
+      4566.625,
+      4566.625,
+      4566.625
+    ],
+    "swap_used_mb": 2836.69140625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.95703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2119.515625,
+    "ue_pss_mb": 455.4921875,
+    "ue_rss_before_mb": 2086.32421875,
+    "epc_rss_before_mb": 364.2734375,
+    "epc_rss_after_mb": 364.7734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604486.765871,
+    "batch": [
+      257,
+      258,
+      259,
+      260
+    ],
+    "started": [
+      257,
+      258,
+      259,
+      260
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4563.015625,
+    "mem_available_before_samples": [
+      4562.875,
+      4563.015625,
+      4563.015625
+    ],
+    "mem_available_after_mb": 4553.33984375,
+    "mem_available_after_samples": [
+      4553.33984375,
+      4553.33984375,
+      4553.33984375
+    ],
+    "swap_used_mb": 2836.03125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.4189453125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2152.45703125,
+    "ue_pss_mb": 462.5322265625,
+    "ue_rss_before_mb": 2119.515625,
+    "epc_rss_before_mb": 364.7734375,
+    "epc_rss_after_mb": 364.9609375,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604494.8288574,
+    "batch": [
+      261,
+      262,
+      263,
+      264
+    ],
+    "started": [
+      261,
+      262,
+      263,
+      264
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4553.2265625,
+    "mem_available_before_samples": [
+      4553.33984375,
+      4553.2265625,
+      4553.2265625
+    ],
+    "mem_available_after_mb": 4550.0859375,
+    "mem_available_after_samples": [
+      4550.0859375,
+      4550.0859375,
+      4550.0859375
+    ],
+    "swap_used_mb": 2835.984375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.78515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2185.6171875,
+    "ue_pss_mb": 469.5693359375,
+    "ue_rss_before_mb": 2152.45703125,
+    "epc_rss_before_mb": 364.9609375,
+    "epc_rss_after_mb": 365.45703125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604502.9627628,
+    "batch": [
+      265,
+      266,
+      267,
+      268
+    ],
+    "started": [
+      265,
+      266,
+      267,
+      268
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4550.125,
+    "mem_available_before_samples": [
+      4550.0859375,
+      4550.125,
+      4550.125
+    ],
+    "mem_available_after_mb": 4545.04296875,
+    "mem_available_after_samples": [
+      4545.04296875,
+      4545.04296875,
+      4545.04296875
+    ],
+    "swap_used_mb": 2835.890625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.2705078125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2218.9140625,
+    "ue_pss_mb": 476.5869140625,
+    "ue_rss_before_mb": 2185.6171875,
+    "epc_rss_before_mb": 365.45703125,
+    "epc_rss_after_mb": 365.83203125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604511.1793919,
+    "batch": [
+      269,
+      270,
+      271,
+      272
+    ],
+    "started": [
+      269,
+      270,
+      271,
+      272
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4545.05859375,
+    "mem_available_before_samples": [
+      4545.05859375,
+      4545.05859375,
+      4545.05859375
+    ],
+    "mem_available_after_mb": 4534.69140625,
+    "mem_available_after_samples": [
+      4534.69140625,
+      4534.69140625,
+      4534.69140625
+    ],
+    "swap_used_mb": 2835.890625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.591796875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2252.01171875,
+    "ue_pss_mb": 483.634765625,
+    "ue_rss_before_mb": 2218.9140625,
+    "epc_rss_before_mb": 365.83203125,
+    "epc_rss_after_mb": 366.15234375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604519.6845415,
+    "batch": [
+      273,
+      274,
+      275,
+      276
+    ],
+    "started": [
+      273,
+      274,
+      275,
+      276
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4534.41796875,
+    "mem_available_before_samples": [
+      4534.41796875,
+      4534.41796875,
+      4534.41796875
+    ],
+    "mem_available_after_mb": 4528.9140625,
+    "mem_available_after_samples": [
+      4529.08203125,
+      4528.9140625,
+      4528.9140625
+    ],
+    "swap_used_mb": 2835.83984375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.3759765625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2285.04296875,
+    "ue_pss_mb": 490.6796875,
+    "ue_rss_before_mb": 2252.01171875,
+    "epc_rss_before_mb": 366.15234375,
+    "epc_rss_after_mb": 366.34375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604528.1274233,
+    "batch": [
+      277,
+      278,
+      279,
+      280
+    ],
+    "started": [
+      277,
+      278,
+      279,
+      280
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4527.7734375,
+    "mem_available_before_samples": [
+      4528.9140625,
+      4527.7734375,
+      4527.71875
+    ],
+    "mem_available_after_mb": 4517.421875,
+    "mem_available_after_samples": [
+      4519.60546875,
+      4517.421875,
+      4517.421875
+    ],
+    "swap_used_mb": 2835.83984375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.587890625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2318.1796875,
+    "ue_pss_mb": 497.6806640625,
+    "ue_rss_before_mb": 2285.04296875,
+    "epc_rss_before_mb": 366.34375,
+    "epc_rss_after_mb": 366.50390625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604536.8102362,
+    "batch": [
+      281,
+      282,
+      283,
+      284
+    ],
+    "started": [
+      281,
+      282,
+      283,
+      284
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4517.28125,
+    "mem_available_before_samples": [
+      4517.28125,
+      4517.28125,
+      4517.28125
+    ],
+    "mem_available_after_mb": 4510.78125,
+    "mem_available_after_samples": [
+      4511.03515625,
+      4510.78125,
+      4510.78125
+    ],
+    "swap_used_mb": 2835.83984375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2351.26953125,
+    "ue_pss_mb": 504.71484375,
+    "ue_rss_before_mb": 2318.1796875,
+    "epc_rss_before_mb": 366.50390625,
+    "epc_rss_after_mb": 366.7578125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604545.370911,
+    "batch": [
+      285,
+      286,
+      287,
+      288
+    ],
+    "started": [
+      285,
+      286,
+      287,
+      288
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4510.3125,
+    "mem_available_before_samples": [
+      4510.4375,
+      4510.3125,
+      4510.3125
+    ],
+    "mem_available_after_mb": 4503.75,
+    "mem_available_after_samples": [
+      4503.75,
+      4503.75,
+      4503.55078125
+    ],
+    "swap_used_mb": 2835.8359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.640625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2384.60546875,
+    "ue_pss_mb": 511.7763671875,
+    "ue_rss_before_mb": 2351.26953125,
+    "epc_rss_before_mb": 366.7578125,
+    "epc_rss_after_mb": 367.1953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604554.399722,
+    "batch": [
+      289,
+      290,
+      291,
+      292
+    ],
+    "started": [
+      289,
+      290,
+      291,
+      292
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4503.3828125,
+    "mem_available_before_samples": [
+      4503.3828125,
+      4503.3828125,
+      4503.3828125
+    ],
+    "mem_available_after_mb": 4492.23828125,
+    "mem_available_after_samples": [
+      4492.23828125,
+      4492.23828125,
+      4492.23828125
+    ],
+    "swap_used_mb": 2835.57421875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.7861328125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2417.9453125,
+    "ue_pss_mb": 518.8046875,
+    "ue_rss_before_mb": 2384.60546875,
+    "epc_rss_before_mb": 367.1953125,
+    "epc_rss_after_mb": 367.39453125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604563.46871,
+    "batch": [
+      293,
+      294,
+      295,
+      296
+    ],
+    "started": [
+      293,
+      294,
+      295,
+      296
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4492.21875,
+    "mem_available_before_samples": [
+      4492.21875,
+      4492.21875,
+      4492.21875
+    ],
+    "mem_available_after_mb": 4485.4296875,
+    "mem_available_after_samples": [
+      4485.4296875,
+      4485.4296875,
+      4485.4296875
+    ],
+    "swap_used_mb": 2835.33984375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.697265625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2451.0078125,
+    "ue_pss_mb": 525.794921875,
+    "ue_rss_before_mb": 2417.9453125,
+    "epc_rss_before_mb": 367.39453125,
+    "epc_rss_after_mb": 367.87890625,
+    "swap_in_delta_mb": 0.1328125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604572.5775506,
+    "batch": [
+      297,
+      298,
+      299,
+      300
+    ],
+    "started": [
+      297,
+      298,
+      299,
+      300
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4485.4921875,
+    "mem_available_before_samples": [
+      4485.4921875,
+      4485.4921875,
+      4485.5234375
+    ],
+    "mem_available_after_mb": 4481.78125,
+    "mem_available_after_samples": [
+      4481.94921875,
+      4481.78125,
+      4481.24609375
+    ],
+    "swap_used_mb": 2835.3359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.927734375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2483.98046875,
+    "ue_pss_mb": 532.8369140625,
+    "ue_rss_before_mb": 2451.0078125,
+    "epc_rss_before_mb": 367.87890625,
+    "epc_rss_after_mb": 368.08984375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604581.8934152,
+    "batch": [
+      301,
+      302,
+      303,
+      304
+    ],
+    "started": [
+      301,
+      302,
+      303,
+      304
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4481.24609375,
+    "mem_available_before_samples": [
+      4481.24609375,
+      4481.24609375,
+      4481.30078125
+    ],
+    "mem_available_after_mb": 4473.796875,
+    "mem_available_after_samples": [
+      4473.8203125,
+      4473.796875,
+      4473.796875
+    ],
+    "swap_used_mb": 2835.3359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8623046875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2517.1171875,
+    "ue_pss_mb": 539.908203125,
+    "ue_rss_before_mb": 2483.98046875,
+    "epc_rss_before_mb": 368.08984375,
+    "epc_rss_after_mb": 368.44140625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604590.9373722,
+    "batch": [
+      305,
+      306,
+      307,
+      308
+    ],
+    "started": [
+      305,
+      306,
+      307,
+      308
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4473.84765625,
+    "mem_available_before_samples": [
+      4473.84765625,
+      4473.84765625,
+      4473.84765625
+    ],
+    "mem_available_after_mb": 4466.40625,
+    "mem_available_after_samples": [
+      4466.40625,
+      4466.40625,
+      4466.0703125
+    ],
+    "swap_used_mb": 2835.3359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8603515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2550.07421875,
+    "ue_pss_mb": 546.931640625,
+    "ue_rss_before_mb": 2517.1171875,
+    "epc_rss_before_mb": 368.44140625,
+    "epc_rss_after_mb": 368.671875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604600.2603045,
+    "batch": [
+      309,
+      310,
+      311,
+      312
+    ],
+    "started": [
+      309,
+      310,
+      311,
+      312
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4465.890625,
+    "mem_available_before_samples": [
+      4465.890625,
+      4465.890625,
+      4465.890625
+    ],
+    "mem_available_after_mb": 4458.640625,
+    "mem_available_after_samples": [
+      4458.640625,
+      4458.640625,
+      4457.96875
+    ],
+    "swap_used_mb": 2835.33203125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.8125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2583.16015625,
+    "ue_pss_mb": 553.904296875,
+    "ue_rss_before_mb": 2550.07421875,
+    "epc_rss_before_mb": 368.671875,
+    "epc_rss_after_mb": 368.90234375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604609.8366861,
+    "batch": [
+      313,
+      314,
+      315,
+      316
+    ],
+    "started": [
+      313,
+      314,
+      315,
+      316
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4457.71875,
+    "mem_available_before_samples": [
+      4457.71875,
+      4457.71875,
+      4457.71875
+    ],
+    "mem_available_after_mb": 4449.19921875,
+    "mem_available_after_samples": [
+      4449.19921875,
+      4449.19921875,
+      4449.12890625
+    ],
+    "swap_used_mb": 2835.3046875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.1298828125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2616.296875,
+    "ue_pss_mb": 560.9375,
+    "ue_rss_before_mb": 2583.16015625,
+    "epc_rss_before_mb": 368.90234375,
+    "epc_rss_after_mb": 369.2734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604619.3976943,
+    "batch": [
+      317,
+      318,
+      319,
+      320
+    ],
+    "started": [
+      317,
+      318,
+      319,
+      320
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4449.18359375,
+    "mem_available_before_samples": [
+      4449.12890625,
+      4449.18359375,
+      4449.18359375
+    ],
+    "mem_available_after_mb": 4442.21875,
+    "mem_available_after_samples": [
+      4442.21875,
+      4442.21875,
+      4442.21875
+    ],
+    "swap_used_mb": 2835.25390625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.7412109375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2649.44140625,
+    "ue_pss_mb": 568.0078125,
+    "ue_rss_before_mb": 2616.296875,
+    "epc_rss_before_mb": 369.2734375,
+    "epc_rss_after_mb": 369.94140625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604682.0710244,
+    "batch": [
+      321,
+      322,
+      323,
+      324
+    ],
+    "started": [
+      321,
+      322,
+      323,
+      324
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4431.4609375,
+    "mem_available_before_samples": [
+      4431.4609375,
+      4431.4609375,
+      4431.4609375
+    ],
+    "mem_available_after_mb": 4425.27734375,
+    "mem_available_after_samples": [
+      4425.27734375,
+      4425.27734375,
+      4425.0703125
+    ],
+    "swap_used_mb": 2834.93359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.5458984375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2682.62890625,
+    "ue_pss_mb": 575.05859375,
+    "ue_rss_before_mb": 2649.44140625,
+    "epc_rss_before_mb": 369.97265625,
+    "epc_rss_after_mb": 370.4140625,
+    "swap_in_delta_mb": 0.3359375,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604691.9980094,
+    "batch": [
+      325,
+      326,
+      327,
+      328
+    ],
+    "started": [
+      325,
+      326,
+      327,
+      328
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4425.14453125,
+    "mem_available_before_samples": [
+      4425.14453125,
+      4425.14453125,
+      4425.14453125
+    ],
+    "mem_available_after_mb": 4421.73828125,
+    "mem_available_after_samples": [
+      4421.68359375,
+      4421.73828125,
+      4421.73828125
+    ],
+    "swap_used_mb": 2834.93359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.8515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2715.40625,
+    "ue_pss_mb": 582.060546875,
+    "ue_rss_before_mb": 2682.62890625,
+    "epc_rss_before_mb": 370.4140625,
+    "epc_rss_after_mb": 370.76953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604702.2306316,
+    "batch": [
+      329,
+      330,
+      331,
+      332
+    ],
+    "started": [
+      329,
+      330,
+      331,
+      332
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4421.76953125,
+    "mem_available_before_samples": [
+      4421.76953125,
+      4421.76953125,
+      4421.6015625
+    ],
+    "mem_available_after_mb": 4413.38671875,
+    "mem_available_after_samples": [
+      4413.72265625,
+      4413.38671875,
+      4413.38671875
+    ],
+    "swap_used_mb": 2834.8359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.095703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2748.54296875,
+    "ue_pss_mb": 589.037109375,
+    "ue_rss_before_mb": 2715.40625,
+    "epc_rss_before_mb": 370.76953125,
+    "epc_rss_after_mb": 371.140625,
+    "swap_in_delta_mb": 0.09375,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604712.6921742,
+    "batch": [
+      333,
+      334,
+      335,
+      336
+    ],
+    "started": [
+      333,
+      334,
+      335,
+      336
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4413.03125,
+    "mem_available_before_samples": [
+      4413.03125,
+      4413.03125,
+      4413.03125
+    ],
+    "mem_available_after_mb": 4402.98046875,
+    "mem_available_after_samples": [
+      4403.31640625,
+      4402.98046875,
+      4402.98046875
+    ],
+    "swap_used_mb": 2834.8359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.5126953125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2781.48828125,
+    "ue_pss_mb": 596.068359375,
+    "ue_rss_before_mb": 2748.54296875,
+    "epc_rss_before_mb": 371.140625,
+    "epc_rss_after_mb": 371.43359375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604722.6748576,
+    "batch": [
+      337,
+      338,
+      339,
+      340
+    ],
+    "started": [
+      337,
+      338,
+      339,
+      340
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4402.85546875,
+    "mem_available_before_samples": [
+      4402.85546875,
+      4402.91015625,
+      4402.57421875
+    ],
+    "mem_available_after_mb": 4393.42578125,
+    "mem_available_after_samples": [
+      4393.42578125,
+      4393.42578125,
+      4393.42578125
+    ],
+    "swap_used_mb": 2834.73828125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.357421875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2814.7734375,
+    "ue_pss_mb": 603.14453125,
+    "ue_rss_before_mb": 2781.48828125,
+    "epc_rss_before_mb": 371.43359375,
+    "epc_rss_after_mb": 371.76953125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604733.3117237,
+    "batch": [
+      341,
+      342,
+      343,
+      344
+    ],
+    "started": [
+      341,
+      342,
+      343,
+      344
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4393.02734375,
+    "mem_available_before_samples": [
+      4393.02734375,
+      4393.0703125,
+      4392.9296875
+    ],
+    "mem_available_after_mb": 4383.12109375,
+    "mem_available_after_samples": [
+      4383.12109375,
+      4383.12109375,
+      4383.19921875
+    ],
+    "swap_used_mb": 2834.62109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.4765625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2847.8046875,
+    "ue_pss_mb": 610.2041015625,
+    "ue_rss_before_mb": 2814.7734375,
+    "epc_rss_before_mb": 371.76953125,
+    "epc_rss_after_mb": 371.9765625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604744.0440648,
+    "batch": [
+      345,
+      346,
+      347,
+      348
+    ],
+    "started": [
+      345,
+      346,
+      347,
+      348
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4382.87890625,
+    "mem_available_before_samples": [
+      4382.87890625,
+      4382.87890625,
+      4382.87890625
+    ],
+    "mem_available_after_mb": 4379.5390625,
+    "mem_available_after_samples": [
+      4379.5390625,
+      4379.5390625,
+      4379.5390625
+    ],
+    "swap_used_mb": 2834.59375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.8349609375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2880.5390625,
+    "ue_pss_mb": 617.2060546875,
+    "ue_rss_before_mb": 2847.8046875,
+    "epc_rss_before_mb": 371.9765625,
+    "epc_rss_after_mb": 372.2109375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604754.2616444,
+    "batch": [
+      349,
+      350,
+      351,
+      352
+    ],
+    "started": [
+      349,
+      350,
+      351,
+      352
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4379.59765625,
+    "mem_available_before_samples": [
+      4379.59765625,
+      4379.59765625,
+      4377.91796875
+    ],
+    "mem_available_after_mb": 4369.7421875,
+    "mem_available_after_samples": [
+      4369.7421875,
+      4369.7421875,
+      4369.7421875
+    ],
+    "swap_used_mb": 2834.58984375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.4638671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2913.43359375,
+    "ue_pss_mb": 624.16796875,
+    "ue_rss_before_mb": 2880.5390625,
+    "epc_rss_before_mb": 372.2109375,
+    "epc_rss_after_mb": 372.48046875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604765.635475,
+    "batch": [
+      353,
+      354,
+      355,
+      356
+    ],
+    "started": [
+      353,
+      354,
+      355,
+      356
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4369.78125,
+    "mem_available_before_samples": [
+      4369.78125,
+      4369.78125,
+      4369.78125
+    ],
+    "mem_available_after_mb": 4363.31640625,
+    "mem_available_after_samples": [
+      4363.40234375,
+      4363.31640625,
+      4363.31640625
+    ],
+    "swap_used_mb": 2834.37109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.6162109375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2946.453125,
+    "ue_pss_mb": 631.185546875,
+    "ue_rss_before_mb": 2913.43359375,
+    "epc_rss_before_mb": 372.48046875,
+    "epc_rss_after_mb": 372.68359375,
+    "swap_in_delta_mb": 0.203125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604776.4197917,
+    "batch": [
+      357,
+      358,
+      359,
+      360
+    ],
+    "started": [
+      357,
+      358,
+      359,
+      360
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4363.3203125,
+    "mem_available_before_samples": [
+      4363.3203125,
+      4363.3203125,
+      4363.3203125
+    ],
+    "mem_available_after_mb": 4355.046875,
+    "mem_available_after_samples": [
+      4355.046875,
+      4355.046875,
+      4355.046875
+    ],
+    "swap_used_mb": 2834.36328125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.068359375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 2979.765625,
+    "ue_pss_mb": 638.2666015625,
+    "ue_rss_before_mb": 2946.453125,
+    "epc_rss_before_mb": 372.68359375,
+    "epc_rss_after_mb": 373.07421875,
+    "swap_in_delta_mb": 0.0078125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604787.704702,
+    "batch": [
+      361,
+      362,
+      363,
+      364
+    ],
+    "started": [
+      361,
+      362,
+      363,
+      364
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4355.0546875,
+    "mem_available_before_samples": [
+      4355.0546875,
+      4355.0546875,
+      4355.109375
+    ],
+    "mem_available_after_mb": 4347.703125,
+    "mem_available_after_samples": [
+      4347.8515625,
+      4347.703125,
+      4347.703125
+    ],
+    "swap_used_mb": 2834.359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.837890625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3012.890625,
+    "ue_pss_mb": 645.337890625,
+    "ue_rss_before_mb": 2979.765625,
+    "epc_rss_before_mb": 373.07421875,
+    "epc_rss_after_mb": 373.60546875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604799.595089,
+    "batch": [
+      365,
+      366,
+      367,
+      368
+    ],
+    "started": [
+      365,
+      366,
+      367,
+      368
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4347.765625,
+    "mem_available_before_samples": [
+      4347.74609375,
+      4347.765625,
+      4347.765625
+    ],
+    "mem_available_after_mb": 4339.3203125,
+    "mem_available_after_samples": [
+      4339.3203125,
+      4339.3203125,
+      4339.33984375
+    ],
+    "swap_used_mb": 2834.359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.111328125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3045.875,
+    "ue_pss_mb": 652.3896484375,
+    "ue_rss_before_mb": 3012.890625,
+    "epc_rss_before_mb": 373.60546875,
+    "epc_rss_after_mb": 373.86328125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604811.2590303,
+    "batch": [
+      369,
+      370,
+      371,
+      372
+    ],
+    "started": [
+      369,
+      370,
+      371,
+      372
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4339.421875,
+    "mem_available_before_samples": [
+      4339.375,
+      4339.421875,
+      4339.421875
+    ],
+    "mem_available_after_mb": 4322.05859375,
+    "mem_available_after_samples": [
+      4322.05859375,
+      4322.05859375,
+      4322.05859375
+    ],
+    "swap_used_mb": 2834.34765625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 4.3408203125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3079.07421875,
+    "ue_pss_mb": 659.34375,
+    "ue_rss_before_mb": 3045.875,
+    "epc_rss_before_mb": 373.86328125,
+    "epc_rss_after_mb": 374.08203125,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604824.1310391,
+    "batch": [
+      373,
+      374,
+      375,
+      376
+    ],
+    "started": [
+      373,
+      374,
+      375,
+      376
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4322.1484375,
+    "mem_available_before_samples": [
+      4322.1484375,
+      4322.1484375,
+      4322.1484375
+    ],
+    "mem_available_after_mb": 4313.875,
+    "mem_available_after_samples": [
+      4313.875,
+      4313.875,
+      4313.875
+    ],
+    "swap_used_mb": 2834.2421875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.068359375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3111.9765625,
+    "ue_pss_mb": 666.3330078125,
+    "ue_rss_before_mb": 3079.07421875,
+    "epc_rss_before_mb": 374.08203125,
+    "epc_rss_after_mb": 374.27734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604836.762496,
+    "batch": [
+      377,
+      378,
+      379,
+      380
+    ],
+    "started": [
+      377,
+      378,
+      379,
+      380
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4314.015625,
+    "mem_available_before_samples": [
+      4314.015625,
+      4314.015625,
+      4314.015625
+    ],
+    "mem_available_after_mb": 4308.21484375,
+    "mem_available_after_samples": [
+      4308.21484375,
+      4308.21484375,
+      4308.12890625
+    ],
+    "swap_used_mb": 2834.2265625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.4501953125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3144.93359375,
+    "ue_pss_mb": 673.3583984375,
+    "ue_rss_before_mb": 3111.9765625,
+    "epc_rss_before_mb": 374.27734375,
+    "epc_rss_after_mb": 374.50390625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795604850.1542356,
+    "batch": [
+      381,
+      382,
+      383,
+      384
+    ],
+    "started": [
+      381,
+      382,
+      383,
+      384
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4307.890625,
+    "mem_available_before_samples": [
+      4307.890625,
+      4307.890625,
+      4307.890625
+    ],
+    "mem_available_after_mb": 4301.05078125,
+    "mem_available_after_samples": [
+      4301.05078125,
+      4301.05078125,
+      4301.05078125
+    ],
+    "swap_used_mb": 2834.20703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.7099609375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3177.78125,
+    "ue_pss_mb": 680.427734375,
+    "ue_rss_before_mb": 3144.93359375,
+    "epc_rss_before_mb": 374.51953125,
+    "epc_rss_after_mb": 374.92578125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605004.649997,
+    "batch": [
+      385,
+      386,
+      387,
+      388
+    ],
+    "started": [
+      385,
+      386,
+      387,
+      388
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4259.60546875,
+    "mem_available_before_samples": [
+      4259.60546875,
+      4259.60546875,
+      4259.60546875
+    ],
+    "mem_available_after_mb": 4251.05859375,
+    "mem_available_after_samples": [
+      4251.19140625,
+      4251.05859375,
+      4240.33203125
+    ],
+    "swap_used_mb": 2833.4609375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.13671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3210.94140625,
+    "ue_pss_mb": 687.490234375,
+    "ue_rss_before_mb": 3177.78125,
+    "epc_rss_before_mb": 375.1796875,
+    "epc_rss_after_mb": 375.63671875,
+    "swap_in_delta_mb": 0.57421875,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605017.1509051,
+    "batch": [
+      389,
+      390,
+      391,
+      392
+    ],
+    "started": [
+      389,
+      390,
+      391,
+      392
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4237.3125,
+    "mem_available_before_samples": [
+      4235.890625,
+      4237.38671875,
+      4237.3125
+    ],
+    "mem_available_after_mb": 4192.3984375,
+    "mem_available_after_samples": [
+      4192.3984375,
+      4192.3984375,
+      4192.359375
+    ],
+    "swap_used_mb": 2833.328125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 11.228515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3243.796875,
+    "ue_pss_mb": 694.5458984375,
+    "ue_rss_before_mb": 3210.94140625,
+    "epc_rss_before_mb": 375.63671875,
+    "epc_rss_after_mb": 375.9609375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605030.0333712,
+    "batch": [
+      393,
+      394,
+      395,
+      396
+    ],
+    "started": [
+      393,
+      394,
+      395,
+      396
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4192.2109375,
+    "mem_available_before_samples": [
+      4192.2109375,
+      4192.2109375,
+      4192.2109375
+    ],
+    "mem_available_after_mb": 4191.90625,
+    "mem_available_after_samples": [
+      4191.90625,
+      4191.90625,
+      4191.90625
+    ],
+    "swap_used_mb": 2833.2734375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.076171875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3276.66796875,
+    "ue_pss_mb": 701.5654296875,
+    "ue_rss_before_mb": 3243.796875,
+    "epc_rss_before_mb": 375.9609375,
+    "epc_rss_after_mb": 376.13671875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605044.25667,
+    "batch": [
+      397,
+      398,
+      399,
+      400
+    ],
+    "started": [
+      397,
+      398,
+      399,
+      400
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4191.109375,
+    "mem_available_before_samples": [
+      4191.109375,
+      4191.109375,
+      4191.109375
+    ],
+    "mem_available_after_mb": 4187.71484375,
+    "mem_available_after_samples": [
+      4187.71484375,
+      4187.71484375,
+      4187.8359375
+    ],
+    "swap_used_mb": 2833.19921875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.8486328125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3309.5859375,
+    "ue_pss_mb": 708.505859375,
+    "ue_rss_before_mb": 3276.66796875,
+    "epc_rss_before_mb": 376.13671875,
+    "epc_rss_after_mb": 376.34375,
+    "swap_in_delta_mb": 0.06640625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605058.9372904,
+    "batch": [
+      401,
+      402,
+      403,
+      404
+    ],
+    "started": [
+      401,
+      402,
+      403,
+      404
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4188.41015625,
+    "mem_available_before_samples": [
+      4188.41015625,
+      4188.41015625,
+      4188.37890625
+    ],
+    "mem_available_after_mb": 4176.7890625,
+    "mem_available_after_samples": [
+      4176.7890625,
+      4176.7890625,
+      4176.7890625
+    ],
+    "swap_used_mb": 2832.98828125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.9052734375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3342.6875,
+    "ue_pss_mb": 715.494140625,
+    "ue_rss_before_mb": 3309.5859375,
+    "epc_rss_before_mb": 376.34375,
+    "epc_rss_after_mb": 380.19921875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605071.7836485,
+    "batch": [
+      405,
+      406,
+      407,
+      408
+    ],
+    "started": [
+      405,
+      406,
+      407,
+      408
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4176.83203125,
+    "mem_available_before_samples": [
+      4176.83203125,
+      4176.83203125,
+      4176.83203125
+    ],
+    "mem_available_after_mb": 4171.6640625,
+    "mem_available_after_samples": [
+      4171.6171875,
+      4171.6640625,
+      4171.6640625
+    ],
+    "swap_used_mb": 2832.8125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.2919921875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3375.81640625,
+    "ue_pss_mb": 722.5419921875,
+    "ue_rss_before_mb": 3342.6875,
+    "epc_rss_before_mb": 376.5390625,
+    "epc_rss_after_mb": 376.87890625,
+    "swap_in_delta_mb": 0.0625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605086.2831967,
+    "batch": [
+      409,
+      410,
+      411,
+      412
+    ],
+    "started": [
+      409,
+      410,
+      411,
+      412
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4171.0,
+    "mem_available_before_samples": [
+      4171.16796875,
+      4171.0,
+      4171.0
+    ],
+    "mem_available_after_mb": 4164.55859375,
+    "mem_available_after_samples": [
+      4164.55859375,
+      4164.55859375,
+      4164.59375
+    ],
+    "swap_used_mb": 2832.7109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.6103515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3408.85546875,
+    "ue_pss_mb": 729.6103515625,
+    "ue_rss_before_mb": 3375.81640625,
+    "epc_rss_before_mb": 376.87890625,
+    "epc_rss_after_mb": 377.3671875,
+    "swap_in_delta_mb": 0.0390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605100.4433775,
+    "batch": [
+      413,
+      414,
+      415,
+      416
+    ],
+    "started": [
+      413,
+      414,
+      415,
+      416
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4163.59375,
+    "mem_available_before_samples": [
+      4163.59375,
+      4163.59375,
+      4163.59375
+    ],
+    "mem_available_after_mb": 4154.48828125,
+    "mem_available_after_samples": [
+      4154.48828125,
+      4154.48828125,
+      4154.48828125
+    ],
+    "swap_used_mb": 2832.70703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.2763671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3441.77734375,
+    "ue_pss_mb": 736.671875,
+    "ue_rss_before_mb": 3408.85546875,
+    "epc_rss_before_mb": 377.3671875,
+    "epc_rss_after_mb": 379.94140625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605114.5780156,
+    "batch": [
+      417,
+      418,
+      419,
+      420
+    ],
+    "started": [
+      417,
+      418,
+      419,
+      420
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4154.59765625,
+    "mem_available_before_samples": [
+      4154.59765625,
+      4154.59765625,
+      4154.59765625
+    ],
+    "mem_available_after_mb": 4147.95703125,
+    "mem_available_after_samples": [
+      4147.84765625,
+      4147.95703125,
+      4147.95703125
+    ],
+    "swap_used_mb": 2832.6640625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.66015625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3474.9375,
+    "ue_pss_mb": 743.7197265625,
+    "ue_rss_before_mb": 3441.77734375,
+    "epc_rss_before_mb": 377.59375,
+    "epc_rss_after_mb": 377.80078125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605129.4082732,
+    "batch": [
+      421,
+      422,
+      423,
+      424
+    ],
+    "started": [
+      421,
+      422,
+      423,
+      424
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4146.69140625,
+    "mem_available_before_samples": [
+      4146.69140625,
+      4146.69140625,
+      4146.5078125
+    ],
+    "mem_available_after_mb": 4139.75,
+    "mem_available_after_samples": [
+      4139.953125,
+      4139.75,
+      4139.75
+    ],
+    "swap_used_mb": 2832.51953125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.7353515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3508.046875,
+    "ue_pss_mb": 750.7685546875,
+    "ue_rss_before_mb": 3474.9375,
+    "epc_rss_before_mb": 377.80078125,
+    "epc_rss_after_mb": 378.21484375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605145.5886054,
+    "batch": [
+      425,
+      426,
+      427,
+      428
+    ],
+    "started": [
+      425,
+      426,
+      427,
+      428
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4138.9453125,
+    "mem_available_before_samples": [
+      4138.9453125,
+      4137.76953125,
+      4140.453125
+    ],
+    "mem_available_after_mb": 4127.9296875,
+    "mem_available_after_samples": [
+      4127.859375,
+      4127.9296875,
+      4127.9296875
+    ],
+    "swap_used_mb": 2820.7734375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.75390625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3541.28125,
+    "ue_pss_mb": 757.7978515625,
+    "ue_rss_before_mb": 3508.046875,
+    "epc_rss_before_mb": 378.21484375,
+    "epc_rss_after_mb": 378.296875,
+    "swap_in_delta_mb": 4.6484375,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605162.2388124,
+    "batch": [
+      429,
+      430,
+      431,
+      432
+    ],
+    "started": [
+      429,
+      430,
+      431,
+      432
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4128.15625,
+    "mem_available_before_samples": [
+      4128.078125,
+      4128.15625,
+      4128.15625
+    ],
+    "mem_available_after_mb": 4136.33984375,
+    "mem_available_after_samples": [
+      4137.34375,
+      4136.3359375,
+      4136.33984375
+    ],
+    "swap_used_mb": 2819.9609375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3574.2734375,
+    "ue_pss_mb": 764.744140625,
+    "ue_rss_before_mb": 3541.28125,
+    "epc_rss_before_mb": 378.30078125,
+    "epc_rss_after_mb": 378.66015625,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605176.4071255,
+    "batch": [
+      433,
+      434,
+      435,
+      436
+    ],
+    "started": [
+      433,
+      434,
+      435,
+      436
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4136.29296875,
+    "mem_available_before_samples": [
+      4136.29296875,
+      4136.29296875,
+      4136.29296875
+    ],
+    "mem_available_after_mb": 4141.0234375,
+    "mem_available_after_samples": [
+      4133.87890625,
+      4145.0546875,
+      4141.0234375
+    ],
+    "swap_used_mb": 2819.9140625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3607.59375,
+    "ue_pss_mb": 771.740234375,
+    "ue_rss_before_mb": 3574.2734375,
+    "epc_rss_before_mb": 378.66015625,
+    "epc_rss_after_mb": 379.10546875,
+    "swap_in_delta_mb": 0.01953125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605193.972645,
+    "batch": [
+      437,
+      438,
+      439,
+      440
+    ],
+    "started": [
+      437,
+      438,
+      439,
+      440
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4135.84765625,
+    "mem_available_before_samples": [
+      4136.6875,
+      4135.84765625,
+      4135.84765625
+    ],
+    "mem_available_after_mb": 4122.98046875,
+    "mem_available_after_samples": [
+      4122.98046875,
+      4122.98046875,
+      4122.98046875
+    ],
+    "swap_used_mb": 2819.8828125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 3.216796875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3640.9375,
+    "ue_pss_mb": 778.7607421875,
+    "ue_rss_before_mb": 3607.59375,
+    "epc_rss_before_mb": 379.10546875,
+    "epc_rss_after_mb": 379.3046875,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605210.0751686,
+    "batch": [
+      441,
+      442,
+      443,
+      444
+    ],
+    "started": [
+      441,
+      442,
+      443,
+      444
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4123.23828125,
+    "mem_available_before_samples": [
+      4123.23828125,
+      4123.23828125,
+      4123.23828125
+    ],
+    "mem_available_after_mb": 4109.0859375,
+    "mem_available_after_samples": [
+      4109.0859375,
+      4109.0859375,
+      4108.9140625
+    ],
+    "swap_used_mb": 2819.67578125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 3.5380859375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3674.171875,
+    "ue_pss_mb": 785.826171875,
+    "ue_rss_before_mb": 3640.9375,
+    "epc_rss_before_mb": 379.3046875,
+    "epc_rss_after_mb": 379.4921875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605227.7369344,
+    "batch": [
+      445,
+      446,
+      447,
+      448
+    ],
+    "started": [
+      445,
+      446,
+      447,
+      448
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4109.08984375,
+    "mem_available_before_samples": [
+      4109.08984375,
+      4109.08984375,
+      4109.12109375
+    ],
+    "mem_available_after_mb": 4101.44921875,
+    "mem_available_after_samples": [
+      4101.38671875,
+      4101.44921875,
+      4101.44921875
+    ],
+    "swap_used_mb": 2819.62890625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.91015625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3707.51953125,
+    "ue_pss_mb": 792.8984375,
+    "ue_rss_before_mb": 3674.171875,
+    "epc_rss_before_mb": 379.4921875,
+    "epc_rss_after_mb": 383.6484375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605525.8366904,
+    "batch": [
+      449,
+      450,
+      451,
+      452
+    ],
+    "started": [
+      449,
+      450,
+      451,
+      452
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4000.63671875,
+    "mem_available_before_samples": [
+      4000.63671875,
+      4000.63671875,
+      4000.63671875
+    ],
+    "mem_available_after_mb": 3995.05859375,
+    "mem_available_after_samples": [
+      3995.05078125,
+      3995.05859375,
+      3995.05859375
+    ],
+    "swap_used_mb": 2770.64453125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.39453125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3740.8359375,
+    "ue_pss_mb": 799.9658203125,
+    "ue_rss_before_mb": 3707.51953125,
+    "epc_rss_before_mb": 380.015625,
+    "epc_rss_after_mb": 380.22265625,
+    "swap_in_delta_mb": 33.12109375,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605541.3045216,
+    "batch": [
+      453,
+      454,
+      455,
+      456
+    ],
+    "started": [
+      453,
+      454,
+      455,
+      456
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3994.94921875,
+    "mem_available_before_samples": [
+      3994.94921875,
+      3994.94921875,
+      3994.94921875
+    ],
+    "mem_available_after_mb": 3997.0234375,
+    "mem_available_after_samples": [
+      3997.8203125,
+      3997.0234375,
+      3997.0234375
+    ],
+    "swap_used_mb": 2770.64453125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3773.85546875,
+    "ue_pss_mb": 807.005859375,
+    "ue_rss_before_mb": 3740.8359375,
+    "epc_rss_before_mb": 380.22265625,
+    "epc_rss_after_mb": 380.63671875,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605560.0345244,
+    "batch": [
+      457,
+      458,
+      459,
+      460
+    ],
+    "started": [
+      457,
+      458,
+      459,
+      460
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3960.4140625,
+    "mem_available_before_samples": [
+      3960.4140625,
+      3960.4140625,
+      3960.140625
+    ],
+    "mem_available_after_mb": 3954.75390625,
+    "mem_available_after_samples": [
+      3954.734375,
+      3954.75390625,
+      3954.75390625
+    ],
+    "swap_used_mb": 2770.515625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.4150390625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3806.96484375,
+    "ue_pss_mb": 814.0498046875,
+    "ue_rss_before_mb": 3773.85546875,
+    "epc_rss_before_mb": 380.63671875,
+    "epc_rss_after_mb": 381.109375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605579.4417346,
+    "batch": [
+      461,
+      462,
+      463,
+      464
+    ],
+    "started": [
+      461,
+      462,
+      463,
+      464
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3954.52734375,
+    "mem_available_before_samples": [
+      3954.52734375,
+      3954.52734375,
+      3954.52734375
+    ],
+    "mem_available_after_mb": 3912.3125,
+    "mem_available_after_samples": [
+      3912.3125,
+      3912.3125,
+      3912.3125
+    ],
+    "swap_used_mb": 2770.51171875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 10.5537109375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3840.26953125,
+    "ue_pss_mb": 821.0048828125,
+    "ue_rss_before_mb": 3806.96484375,
+    "epc_rss_before_mb": 381.109375,
+    "epc_rss_after_mb": 381.33984375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605599.2674665,
+    "batch": [
+      465,
+      466,
+      467,
+      468
+    ],
+    "started": [
+      465,
+      466,
+      467,
+      468
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3912.34765625,
+    "mem_available_before_samples": [
+      3912.34765625,
+      3912.34765625,
+      3912.34765625
+    ],
+    "mem_available_after_mb": 3883.8984375,
+    "mem_available_after_samples": [
+      3899.859375,
+      3883.8984375,
+      3883.05859375
+    ],
+    "swap_used_mb": 2770.51171875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 7.1123046875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3873.59765625,
+    "ue_pss_mb": 827.9775390625,
+    "ue_rss_before_mb": 3840.26953125,
+    "epc_rss_before_mb": 381.33984375,
+    "epc_rss_after_mb": 381.578125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605620.2741504,
+    "batch": [
+      469,
+      470,
+      471,
+      472
+    ],
+    "started": [
+      469,
+      470,
+      471,
+      472
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3882.953125,
+    "mem_available_before_samples": [
+      3882.953125,
+      3882.953125,
+      3882.953125
+    ],
+    "mem_available_after_mb": 3878.0390625,
+    "mem_available_after_samples": [
+      3878.03125,
+      3878.0390625,
+      3878.0390625
+    ],
+    "swap_used_mb": 2770.46484375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.228515625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3906.5234375,
+    "ue_pss_mb": 834.970703125,
+    "ue_rss_before_mb": 3873.59765625,
+    "epc_rss_before_mb": 381.578125,
+    "epc_rss_after_mb": 381.83984375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605640.2391021,
+    "batch": [
+      473,
+      474,
+      475,
+      476
+    ],
+    "started": [
+      473,
+      474,
+      475,
+      476
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3881.375,
+    "mem_available_before_samples": [
+      3881.375,
+      3881.375,
+      3881.37890625
+    ],
+    "mem_available_after_mb": 3863.05078125,
+    "mem_available_after_samples": [
+      3863.05078125,
+      3863.05078125,
+      3863.05078125
+    ],
+    "swap_used_mb": 2770.45703125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 4.5810546875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3939.80078125,
+    "ue_pss_mb": 842.001953125,
+    "ue_rss_before_mb": 3906.5234375,
+    "epc_rss_before_mb": 381.83984375,
+    "epc_rss_after_mb": 382.02734375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605658.6531594,
+    "batch": [
+      477,
+      478,
+      479,
+      480
+    ],
+    "started": [
+      477,
+      478,
+      479,
+      480
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3862.3671875,
+    "mem_available_before_samples": [
+      3862.3671875,
+      3862.3671875,
+      3862.3671875
+    ],
+    "mem_available_after_mb": 3857.93359375,
+    "mem_available_after_samples": [
+      3857.93359375,
+      3857.93359375,
+      3857.93359375
+    ],
+    "swap_used_mb": 2770.3046875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.1083984375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 3972.921875,
+    "ue_pss_mb": 849.0693359375,
+    "ue_rss_before_mb": 3939.80078125,
+    "epc_rss_before_mb": 382.03125,
+    "epc_rss_after_mb": 382.30859375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605675.819785,
+    "batch": [
+      481,
+      482,
+      483,
+      484
+    ],
+    "started": [
+      481,
+      482,
+      483,
+      484
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3857.85546875,
+    "mem_available_before_samples": [
+      3857.85546875,
+      3857.85546875,
+      3857.85546875
+    ],
+    "mem_available_after_mb": 3839.578125,
+    "mem_available_after_samples": [
+      3839.578125,
+      3839.578125,
+      3839.578125
+    ],
+    "swap_used_mb": 2770.29296875,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 4.5693359375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4005.90625,
+    "ue_pss_mb": 856.146484375,
+    "ue_rss_before_mb": 3972.921875,
+    "epc_rss_before_mb": 382.30859375,
+    "epc_rss_after_mb": 382.72265625,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605697.3225021,
+    "batch": [
+      485,
+      486,
+      487,
+      488
+    ],
+    "started": [
+      485,
+      486,
+      487,
+      488
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3839.5859375,
+    "mem_available_before_samples": [
+      3839.578125,
+      3839.5859375,
+      3839.5859375
+    ],
+    "mem_available_after_mb": 3841.5,
+    "mem_available_after_samples": [
+      3841.4921875,
+      3841.5,
+      3841.5
+    ],
+    "swap_used_mb": 2770.28515625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4039.125,
+    "ue_pss_mb": 863.2041015625,
+    "ue_rss_before_mb": 4005.90625,
+    "epc_rss_before_mb": 382.72265625,
+    "epc_rss_after_mb": 383.03515625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605717.3707938,
+    "batch": [
+      489,
+      490,
+      491,
+      492
+    ],
+    "started": [
+      489,
+      490,
+      491,
+      492
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3841.8984375,
+    "mem_available_before_samples": [
+      3841.8984375,
+      3841.8984375,
+      3841.85546875
+    ],
+    "mem_available_after_mb": 3832.46875,
+    "mem_available_after_samples": [
+      3832.46875,
+      3832.46875,
+      3832.46875
+    ],
+    "swap_used_mb": 2770.28125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.357421875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4072.41015625,
+    "ue_pss_mb": 870.25,
+    "ue_rss_before_mb": 4039.125,
+    "epc_rss_before_mb": 383.03515625,
+    "epc_rss_after_mb": 389.0859375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605736.4168458,
+    "batch": [
+      493,
+      494,
+      495,
+      496
+    ],
+    "started": [
+      493,
+      494,
+      495,
+      496
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3832.46875,
+    "mem_available_before_samples": [
+      3832.46875,
+      3832.46875,
+      3832.46875
+    ],
+    "mem_available_after_mb": 3829.9140625,
+    "mem_available_after_samples": [
+      3829.9140625,
+      3829.9140625,
+      3829.9140625
+    ],
+    "swap_used_mb": 2770.2265625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.638671875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4105.59375,
+    "ue_pss_mb": 877.29296875,
+    "ue_rss_before_mb": 4072.41015625,
+    "epc_rss_before_mb": 383.2890625,
+    "epc_rss_after_mb": 383.65234375,
+    "swap_in_delta_mb": 0.0078125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605756.268195,
+    "batch": [
+      497,
+      498,
+      499,
+      500
+    ],
+    "started": [
+      497,
+      498,
+      499,
+      500
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3829.9140625,
+    "mem_available_before_samples": [
+      3829.9140625,
+      3829.9140625,
+      3829.9140625
+    ],
+    "mem_available_after_mb": 3814.50390625,
+    "mem_available_after_samples": [
+      3814.50390625,
+      3814.50390625,
+      3814.50390625
+    ],
+    "swap_used_mb": 2770.2265625,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 3.8525390625,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4138.53125,
+    "ue_pss_mb": 884.2490234375,
+    "ue_rss_before_mb": 4105.59375,
+    "epc_rss_before_mb": 383.65234375,
+    "epc_rss_after_mb": 383.99609375,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605777.307712,
+    "batch": [
+      501,
+      502,
+      503,
+      504
+    ],
+    "started": [
+      501,
+      502,
+      503,
+      504
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3814.375,
+    "mem_available_before_samples": [
+      3814.375,
+      3814.375,
+      3814.30859375
+    ],
+    "mem_available_after_mb": 3793.10546875,
+    "mem_available_after_samples": [
+      3793.10546875,
+      3793.10546875,
+      3793.10546875
+    ],
+    "swap_used_mb": 2770.08203125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 5.3173828125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4171.8359375,
+    "ue_pss_mb": 891.2236328125,
+    "ue_rss_before_mb": 4138.53125,
+    "epc_rss_before_mb": 383.99609375,
+    "epc_rss_after_mb": 384.3515625,
+    "swap_in_delta_mb": 0.125,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605800.5417495,
+    "batch": [
+      505,
+      506,
+      507,
+      508
+    ],
+    "started": [
+      505,
+      506,
+      507,
+      508
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3795.234375,
+    "mem_available_before_samples": [
+      3795.1875,
+      3795.234375,
+      3795.234375
+    ],
+    "mem_available_after_mb": 3776.421875,
+    "mem_available_after_samples": [
+      3776.421875,
+      3776.421875,
+      3776.421875
+    ],
+    "swap_used_mb": 2769.99609375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 4.703125,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4205.15234375,
+    "ue_pss_mb": 898.228515625,
+    "ue_rss_before_mb": 4171.8359375,
+    "epc_rss_before_mb": 384.3515625,
+    "epc_rss_after_mb": 384.52734375,
+    "swap_in_delta_mb": 0.00390625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795605822.5108721,
+    "batch": [
+      509,
+      510,
+      511,
+      512
+    ],
+    "started": [
+      509,
+      510,
+      511,
+      512
+    ],
+    "failed": [],
+    "mem_available_before_mb": 3776.82421875,
+    "mem_available_before_samples": [
+      3776.82421875,
+      3776.82421875,
+      3776.82421875
+    ],
+    "mem_available_after_mb": 3772.30078125,
+    "mem_available_after_samples": [
+      3772.30078125,
+      3772.30078125,
+      3772.53125
+    ],
+    "swap_used_mb": 2769.93359375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 1.130859375,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 4238.05078125,
+    "ue_pss_mb": 905.2265625,
+    "ue_rss_before_mb": 4205.15234375,
+    "epc_rss_before_mb": 384.52734375,
+    "epc_rss_after_mb": 385.0234375,
+    "swap_in_delta_mb": 0.015625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  }
+]

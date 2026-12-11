@@ -1,0 +1,54 @@
+{
+  "phase": "18-F-B6-D9",
+  "audit_date": "2026-11-25",
+  "open5gs": {
+    "version": "2.8.0",
+    "deployment": "xCloud source install at /usr/local/src/xcloud-5gs/install (running processes, binaries deleted after start)",
+    "host": "10.10.0.139",
+    "plmn": "460/02",
+    "tac": [1, 2],
+    "gummei": {"mme_gid": 2, "mme_code": 1},
+    "mme_s1ap": "10.10.0.139:36412",
+    "sgw_u_gtpu": "10.10.0.139:2152",
+    "smf_gtpu": "127.0.0.4:2152",
+    "upf_gtpu": "127.0.0.7:2152",
+    "hss_database": "mongodb://localhost/xcloud",
+    "subscriber_count": 1000,
+    "apns": {
+      "cmnet": {"subnet": "10.45.0.0/16", "gateway": "10.45.0.1", "dev": "ogstun"},
+      "cmwap": {"subnet": "10.47.0.0/16", "gateway": "10.47.0.1", "dev": "ogstun"},
+      "ims": {"subnet": "10.46.0.0/16", "gateway": "10.46.0.1", "dev": "ogstun1"}
+    },
+    "mtu": 1400,
+    "active_sessions_at_audit": 5,
+    "services": ["mmed", "hssd", "sgwcd", "sgwud", "smfd", "pcrfd", "upfd"]
+  },
+  "test_subscriber": {
+    "imsi": "460020000000007",
+    "apn": "cmnet",
+    "pdn_type": "IPv4",
+    "source": "config/open5gs-lte-ue.local.yaml (mode 600, git-ignored)",
+    "hss_match": {"k": true, "opc": true, "amf": true},
+    "secrets_recorded": false,
+    "mme_host_at_audit": ""
+  },
+  "test_enb": {
+    "config": "temporary /tmp/d9/enb.yaml (no secrets)",
+    "plmn": "460/02",
+    "tac": 1,
+    "enb_id": "0x1A9",
+    "s1ap_source": "10.10.0.139",
+    "s1u": "127.0.0.5:2152",
+    "uu": "10.99.0.1:47100"
+  },
+  "test_topology": {
+    "ue_namespace": "d9ue",
+    "veth": {"host": "10.99.0.1/24", "ue": "10.99.0.2/24", "isolated_new_subnet": true},
+    "ue_tun": "assigned by Open5GS from 10.45.0.0/16, route 10.10.0.139/32 via TUN",
+    "test_endpoint": "host 10.10.0.139 (existing eno1 address)",
+    "changes_to_existing_interfaces": false,
+    "epc_configuration_changes": false,
+    "subscriber_changes": false
+  },
+  "missing_or_unavailable": []
+}

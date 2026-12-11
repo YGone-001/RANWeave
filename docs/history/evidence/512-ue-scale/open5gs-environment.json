@@ -1,0 +1,121 @@
+{
+  "phase": "18-F-B6-D10-512 (continuation)",
+  "timestamp": 1795599917.3984067,
+  "open5gs": {
+    "version": "2.8.0",
+    "install": "/usr/local/src/xcloud-5gs/install (source build, non-license binary)",
+    "note": "the isolated instance is a private test EPC; it is not the shared laboratory EPC"
+  },
+  "isolation": {
+    "epc_namespace": "d10epc",
+    "ue_namespace": "d10ue",
+    "veth": {
+      "epc": "d10e0 10.97.0.1/24 + 10.98.0.1/32",
+      "ue": "d10e1 10.97.0.2/24"
+    },
+    "pdn_tun": {
+      "name": "d10tun",
+      "address": "10.80.0.1/16",
+      "mtu": 1400
+    },
+    "test_endpoint": "10.98.0.1:5611 (UDP echo) / 5612 (TCP echo)",
+    "shared_epc_touched": false,
+    "shared_subscribers_changed": false
+  },
+  "addressing": {
+    "mme_sctp": "10.97.0.1:36412",
+    "sgwu_gtpu": "10.97.0.1:2152",
+    "internal": {
+      "mme": "127.0.0.2",
+      "sgwc": "127.0.0.3",
+      "smf": "127.0.0.4",
+      "sgwu": "127.0.0.6",
+      "upf": "127.0.0.7",
+      "hss": "127.0.0.8",
+      "pcrf": "127.0.0.9",
+      "mongo": "127.0.0.1:27017"
+    }
+  },
+  "lte": {
+    "plmn": "460/02",
+    "tac": 1,
+    "apn": "cmnet",
+    "ue_pool": "10.80.0.0/16",
+    "hss_database": "mongodb://localhost/xcloud_d10"
+  },
+  "subscribers": {
+    "count": 512,
+    "imsi_range": [
+      "460029900000001",
+      "460029900000512"
+    ],
+    "credentials": "generated per subscriber, mode-600 manifest outside Git, not recorded here"
+  },
+  "processes": [
+    {
+      "pid": 2513809,
+      "command": "mongod --dbpath /tmp/d10-iso/mongo --bind_ip 127.0.0.1 --port 27017 --fork --logpath /tmp/d10-iso/log/mongod.log --wiredTigerCacheSizeGB 0.25",
+      "rss_mb": 142.7
+    },
+    {
+      "pid": 2513886,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/hssd -c /tmp/d10-iso/etc/open5gs/hss.yaml",
+      "rss_mb": 20.9
+    },
+    {
+      "pid": 2513887,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/mmed -c /tmp/d10-iso/etc/open5gs/mme.yaml",
+      "rss_mb": 16.4
+    },
+    {
+      "pid": 2513888,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/sgwcd -c /tmp/d10-iso/etc/open5gs/sgwc.yaml",
+      "rss_mb": 27.3
+    },
+    {
+      "pid": 2513889,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/sgwud -c /tmp/d10-iso/etc/open5gs/sgwu.yaml",
+      "rss_mb": 25.7
+    },
+    {
+      "pid": 2513890,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/smfd -c /tmp/d10-iso/etc/open5gs/smf.yaml",
+      "rss_mb": 50.6
+    },
+    {
+      "pid": 2513891,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/pcrfd -c /tmp/d10-iso/etc/open5gs/pcrf.yaml",
+      "rss_mb": 20.5
+    },
+    {
+      "pid": 2513892,
+      "command": "/usr/local/src/xcloud-5gs/install/bin/upfd -c /tmp/d10-iso/etc/open5gs/upf.yaml",
+      "rss_mb": 31.2
+    },
+    {
+      "pid": 2514037,
+      "command": "cmake-build-release/lte-uu-traffic-probe udp-echo-server --bind 10.98.0.1 --port 5611 --result /tmp/d10-iso/log/main4/probe-server.result --stop /tmp/d10-iso/log/main4/probe.stop",
+      "rss_mb": 3.6
+    }
+  ],
+  "health": {
+    "mme_metrics": "mme_session 2",
+    "smf_metrics": "gtp2_sessions_active 2\npfcp_sessions_active 2",
+    "upf_metrics": ""
+  },
+  "memory": {
+    "MemTotal_mb": 7732.6,
+    "MemAvailable_mb": 4669.2,
+    "SwapTotal_mb": 4096.0,
+    "SwapFree_mb": 1868.2
+  },
+  "routes": {
+    "epc": "10.80.0.0/16 dev d10tun proto kernel scope link src 10.80.0.1 \n10.97.0.0/24 dev d10e0 proto kernel scope link src 10.97.0.1",
+    "ue": "default via 10.99.0.1 dev d10h1 \n10.97.0.0/24 dev d10e1 proto kernel scope link src 10.97.0.2 \n10.99.0.0/24 dev d10h1 proto kernel scope link src 10.99.0.2"
+  },
+  "shared_lab": {
+    "epc": "xCloud at 10.10.0.139, untouched and not used for the isolated run",
+    "mme_session_now": "mme_session 4",
+    "owner_sessions_expected": 4
+  }
+}

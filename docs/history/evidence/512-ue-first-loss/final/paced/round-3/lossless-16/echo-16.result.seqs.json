@@ -1,0 +1,24 @@
+{
+ "mode": "udp-echo-server",
+ "pid": 3922398,
+ "inode": 66656471,
+ "seq_trace": true,
+ "tags": [
+  {"tag": 1, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 2, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 3, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 4, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 5, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 6, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 7, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 8, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 9, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 10, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 11, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 12, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 13, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 14, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 15, "received": 3250, "max_seq": 3249, "missing": []},
+  {"tag": 16, "received": 3250, "max_seq": 3249, "missing": []}
+ ]
+}

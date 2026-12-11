@@ -1,0 +1,388 @@
+{
+  "phases": {
+    "reset": {
+      "result": "OK",
+      "detail": {
+        "ues": 0,
+        "epc_ns": 0
+      },
+      "seconds": 9.4
+    },
+    "start_epc": {
+      "result": "OK",
+      "detail": {
+        "sessions": 0
+      },
+      "seconds": 3.4
+    },
+    "start_enb": {
+      "result": "OK"
+    },
+    "fleet": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "last_stage": "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=3174MB SwapUsed=3313MB estimate=3.0MB/UE",
+        "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+        "sessions": 512,
+        "ue_processes": 512,
+        "stages": [
+          "STAGE 1: active=1 probe_ok=2 probe_fail=0 mme_session=1 MemAvailable=4439MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 2: active=2 probe_ok=4 probe_fail=0 mme_session=2 MemAvailable=4425MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 4: active=4 probe_ok=8 probe_fail=0 mme_session=4 MemAvailable=4410MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 8: active=8 probe_ok=16 probe_fail=0 mme_session=8 MemAvailable=4414MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 16: active=16 probe_ok=32 probe_fail=0 mme_session=16 MemAvailable=4480MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 32: active=32 probe_ok=64 probe_fail=0 mme_session=32 MemAvailable=4519MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 64: active=64 probe_ok=128 probe_fail=0 mme_session=64 MemAvailable=4449MB SwapUsed=3336MB estimate=3.0MB/UE",
+          "STAGE 128: active=128 probe_ok=256 probe_fail=0 mme_session=128 MemAvailable=4289MB SwapUsed=3315MB estimate=3.0MB/UE",
+          "STAGE 256: active=256 probe_ok=512 probe_fail=0 mme_session=256 MemAvailable=4015MB SwapUsed=3314MB estimate=3.0MB/UE",
+          "STAGE 320: active=320 probe_ok=640 probe_fail=0 mme_session=320 MemAvailable=2732MB SwapUsed=3314MB estimate=3.0MB/UE",
+          "STAGE 384: active=384 probe_ok=768 probe_fail=0 mme_session=384 MemAvailable=3725MB SwapUsed=3313MB estimate=3.0MB/UE",
+          "STAGE 448: active=448 probe_ok=896 probe_fail=0 mme_session=448 MemAvailable=3572MB SwapUsed=3313MB estimate=3.0MB/UE",
+          "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=3174MB SwapUsed=3313MB estimate=3.0MB/UE"
+        ],
+        "stability": "HARNESS_600S"
+      },
+      "seconds": 1630.0
+    },
+    "single_ues": {
+      "result": "OK",
+      "detail": {
+        "1": {
+          "name": "single-ue1",
+          "indices": [
+            1
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        },
+        "2": {
+          "name": "single-ue2",
+          "indices": [
+            2
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        },
+        "64": {
+          "name": "single-ue64",
+          "indices": [
+            64
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        },
+        "128": {
+          "name": "single-ue128",
+          "indices": [
+            128
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        },
+        "256": {
+          "name": "single-ue256",
+          "indices": [
+            256
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        },
+        "384": {
+          "name": "single-ue384",
+          "indices": [
+            384
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        },
+        "512": {
+          "name": "single-ue512",
+          "indices": [
+            512
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=1 pps=50.0/UE offered=0.5Mbps sent=3000 received=3000 loss=0 dup=0 corrupt=0 ul=0.549Mbps dl=0.549Mbps lossless=True"
+          ]
+        }
+      },
+      "seconds": 458.9
+    },
+    "rotation": {
+      "result": "OK",
+      "detail": {
+        "A": {
+          "name": "rotation-A",
+          "indices": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True"
+          ]
+        },
+        "B": {
+          "name": "rotation-B",
+          "indices": [
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True"
+          ]
+        },
+        "C": {
+          "name": "rotation-C",
+          "indices": [
+            121,
+            122,
+            123,
+            124,
+            125,
+            126,
+            127,
+            128
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True"
+          ]
+        },
+        "D": {
+          "name": "rotation-D",
+          "indices": [
+            249,
+            250,
+            251,
+            252,
+            253,
+            254,
+            255,
+            256
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True"
+          ]
+        },
+        "E": {
+          "name": "rotation-E",
+          "indices": [
+            377,
+            378,
+            379,
+            380,
+            381,
+            382,
+            383,
+            384
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True"
+          ]
+        },
+        "F": {
+          "name": "rotation-F",
+          "indices": [
+            505,
+            506,
+            507,
+            508,
+            509,
+            510,
+            511,
+            512
+          ],
+          "rc": 0,
+          "lines": [
+            "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True"
+          ]
+        }
+      },
+      "seconds": 394.6
+    },
+    "paced_lossless": {
+      "result": "FAILED",
+      "error": "RuntimeError('paced lossless did not pass: lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=24000 loss=0 dup=0 corrupt=0 ul=4.39Mbps dl=4.39Mbps lossless=True | lossless level=16 pps=50.0/UE offered=8.8Mbps sent=48000 received=47914 loss=86 dup=0 corrupt=0 ul=8.765Mbps dl=8.765Mbps lossless=False | lossless level=32 pps=50.0/UE offered=17.6Mbps sent=96000 received=96000 loss=0 dup=0 corrupt=0 ul=17.562Mbps dl=17.562Mbps lossless=True | lossless level=64 pps=50.0/UE offered=35.1Mbps sent=192000 received=191805 loss=195 dup=0 corrupt=0 ul=35.123Mbps dl=35.088Mbps lossless=False')",
+      "seconds": 272.4
+    },
+    "capacity": {
+      "result": "NOT_EXECUTED",
+      "reason": "paced lossless gate did not pass"
+    },
+    "tcp": {
+      "result": "OK",
+      "detail": {
+        "65536": {
+          "result": "COMPLETE",
+          "sent_bytes": "65536",
+          "received_bytes": "65536",
+          "expected_hash": "729512428e9663885f746f2b8b2aaafd55f8324b84600b79ff1cf4ea73b385ba",
+          "actual_hash": "729512428e9663885f746f2b8b2aaafd55f8324b84600b79ff1cf4ea73b385ba",
+          "sha256_sent": "729512428e9663885f746f2b8b2aaafd55f8324b84600b79ff1cf4ea73b385ba",
+          "sha256_received": "729512428e9663885f746f2b8b2aaafd55f8324b84600b79ff1cf4ea73b385ba",
+          "duration_ms": "21",
+          "goodput_mbps": "24.7457"
+        },
+        "262144": {
+          "result": "COMPLETE",
+          "sent_bytes": "262144",
+          "received_bytes": "262144",
+          "expected_hash": "1add1d2db4e3ac318984963881b06008841659774344f210ab53211cff9c6d04",
+          "actual_hash": "1add1d2db4e3ac318984963881b06008841659774344f210ab53211cff9c6d04",
+          "sha256_sent": "1add1d2db4e3ac318984963881b06008841659774344f210ab53211cff9c6d04",
+          "sha256_received": "1add1d2db4e3ac318984963881b06008841659774344f210ab53211cff9c6d04",
+          "duration_ms": "51",
+          "goodput_mbps": "40.803"
+        },
+        "1048576": {
+          "result": "COMPLETE",
+          "sent_bytes": "1048576",
+          "received_bytes": "1048576",
+          "expected_hash": "b7f7ba5ce5463b3c84a283f779d7a652cbf99122de5923ba51627607ff1497d5",
+          "actual_hash": "b7f7ba5ce5463b3c84a283f779d7a652cbf99122de5923ba51627607ff1497d5",
+          "sha256_sent": "b7f7ba5ce5463b3c84a283f779d7a652cbf99122de5923ba51627607ff1497d5",
+          "sha256_received": "b7f7ba5ce5463b3c84a283f779d7a652cbf99122de5923ba51627607ff1497d5",
+          "duration_ms": "149",
+          "goodput_mbps": "56.1923"
+        },
+        "4194304": {
+          "result": "COMPLETE",
+          "sent_bytes": "4194304",
+          "received_bytes": "4194304",
+          "expected_hash": "8cabacff88558f4e865aa9a7f77dfa3fb7de24a2142d4b017a959b39b228498a",
+          "actual_hash": "8cabacff88558f4e865aa9a7f77dfa3fb7de24a2142d4b017a959b39b228498a",
+          "sha256_sent": "8cabacff88558f4e865aa9a7f77dfa3fb7de24a2142d4b017a959b39b228498a",
+          "sha256_received": "8cabacff88558f4e865aa9a7f77dfa3fb7de24a2142d4b017a959b39b228498a",
+          "duration_ms": "528",
+          "goodput_mbps": "63.4416"
+        }
+      },
+      "seconds": 1.2
+    },
+    "pcap": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "files": {
+          "s1-mme-s1u.pcap": {
+            "bytes": 102888,
+            "packets": 72,
+            "interface": "d10e0",
+            "ns": "d10epc",
+            "filter": null
+          },
+          "pdn-inner.pcap": {
+            "bytes": 99144,
+            "packets": 70,
+            "interface": "d10tun",
+            "ns": "d10epc",
+            "filter": null
+          },
+          "s1u-veth.pcap": {
+            "bytes": 102888,
+            "packets": 72,
+            "interface": "d10e1",
+            "ns": "d10ue",
+            "filter": null
+          },
+          "uu-loopback.pcap": {
+            "bytes": 339076,
+            "packets": 3436,
+            "interface": "lo",
+            "ns": "d10ue",
+            "filter": [
+              "udp",
+              "port",
+              "47100"
+            ]
+          },
+          "ue-tun.pcap": {
+            "bytes": 14184,
+            "packets": 10,
+            "interface": "d10u0010",
+            "ns": "d10ue",
+            "filter": null
+          }
+        }
+      },
+      "seconds": 7.7
+    },
+    "recovery_512": {
+      "result": "OK",
+      "detail": {
+        "victim": 300,
+        "ip_before": "10.80.1.44",
+        "sessions_before": 512,
+        "detected_s": 10.5,
+        "neighbor_probe": {
+          "299": true
+        },
+        "reattach": "ATTACHED",
+        "new_ip": "10.80.2.2",
+        "victim_probe": {
+          "300": true
+        },
+        "sessions_after": 512
+      },
+      "seconds": 19.4
+    },
+    "detach": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+        "drained": true,
+        "sessions": 0,
+        "ue_processes": 0
+      },
+      "seconds": 991.3
+    },
+    "cleanup": {
+      "result": "OK",
+      "detail": {
+        "isolated_ues": 0,
+        "isolated_epc_ns": false,
+        "shared_epc": {
+          "mmed_processes": 1,
+          "mme_metrics": "# HELP enb_ue Number of UEs connected to eNodeBs\n# TYPE enb_ue gauge\nenb_ue 0\n\n# HELP mme_session MME Sessions\n# TYPE mme_session gauge\nmme_session 0\n\n# HELP enb eNodeBs\n# TYPE enb gauge\nenb 1\n\n# HELP",
+          "sctp_36412": 0
+        }
+      },
+      "seconds": 10.4
+    }
+  },
+  "failed": [
+    "paced_lossless",
+    "capacity"
+  ],
+  "finished": "2026-11-27T17:49:20"
+}

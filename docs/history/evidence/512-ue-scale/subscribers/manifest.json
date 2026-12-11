@@ -1,0 +1,4618 @@
+{
+  "source": "current xcloud MongoDB subscribers (owner-directed)",
+  "count": 512,
+  "imsi_range": [
+    "460020000000401",
+    "460020000000912"
+  ],
+  "entries": [
+    {
+      "index": 1,
+      "imsi": "460020000000401",
+      "ueId": 1,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 2,
+      "imsi": "460020000000402",
+      "ueId": 2,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 3,
+      "imsi": "460020000000403",
+      "ueId": 3,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 4,
+      "imsi": "460020000000404",
+      "ueId": 4,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 5,
+      "imsi": "460020000000405",
+      "ueId": 5,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 6,
+      "imsi": "460020000000406",
+      "ueId": 6,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 7,
+      "imsi": "460020000000407",
+      "ueId": 7,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 8,
+      "imsi": "460020000000408",
+      "ueId": 8,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 9,
+      "imsi": "460020000000409",
+      "ueId": 9,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 10,
+      "imsi": "460020000000410",
+      "ueId": 10,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 11,
+      "imsi": "460020000000411",
+      "ueId": 11,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 12,
+      "imsi": "460020000000412",
+      "ueId": 12,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 13,
+      "imsi": "460020000000413",
+      "ueId": 13,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 14,
+      "imsi": "460020000000414",
+      "ueId": 14,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 15,
+      "imsi": "460020000000415",
+      "ueId": 15,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 16,
+      "imsi": "460020000000416",
+      "ueId": 16,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 17,
+      "imsi": "460020000000417",
+      "ueId": 17,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 18,
+      "imsi": "460020000000418",
+      "ueId": 18,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 19,
+      "imsi": "460020000000419",
+      "ueId": 19,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 20,
+      "imsi": "460020000000420",
+      "ueId": 20,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 21,
+      "imsi": "460020000000421",
+      "ueId": 21,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 22,
+      "imsi": "460020000000422",
+      "ueId": 22,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 23,
+      "imsi": "460020000000423",
+      "ueId": 23,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 24,
+      "imsi": "460020000000424",
+      "ueId": 24,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 25,
+      "imsi": "460020000000425",
+      "ueId": 25,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 26,
+      "imsi": "460020000000426",
+      "ueId": 26,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 27,
+      "imsi": "460020000000427",
+      "ueId": 27,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 28,
+      "imsi": "460020000000428",
+      "ueId": 28,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 29,
+      "imsi": "460020000000429",
+      "ueId": 29,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 30,
+      "imsi": "460020000000430",
+      "ueId": 30,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 31,
+      "imsi": "460020000000431",
+      "ueId": 31,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 32,
+      "imsi": "460020000000432",
+      "ueId": 32,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 33,
+      "imsi": "460020000000433",
+      "ueId": 33,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 34,
+      "imsi": "460020000000434",
+      "ueId": 34,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 35,
+      "imsi": "460020000000435",
+      "ueId": 35,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 36,
+      "imsi": "460020000000436",
+      "ueId": 36,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 37,
+      "imsi": "460020000000437",
+      "ueId": 37,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 38,
+      "imsi": "460020000000438",
+      "ueId": 38,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 39,
+      "imsi": "460020000000439",
+      "ueId": 39,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 40,
+      "imsi": "460020000000440",
+      "ueId": 40,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 41,
+      "imsi": "460020000000441",
+      "ueId": 41,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 42,
+      "imsi": "460020000000442",
+      "ueId": 42,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 43,
+      "imsi": "460020000000443",
+      "ueId": 43,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 44,
+      "imsi": "460020000000444",
+      "ueId": 44,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 45,
+      "imsi": "460020000000445",
+      "ueId": 45,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 46,
+      "imsi": "460020000000446",
+      "ueId": 46,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 47,
+      "imsi": "460020000000447",
+      "ueId": 47,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 48,
+      "imsi": "460020000000448",
+      "ueId": 48,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 49,
+      "imsi": "460020000000449",
+      "ueId": 49,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 50,
+      "imsi": "460020000000450",
+      "ueId": 50,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 51,
+      "imsi": "460020000000451",
+      "ueId": 51,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 52,
+      "imsi": "460020000000452",
+      "ueId": 52,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 53,
+      "imsi": "460020000000453",
+      "ueId": 53,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 54,
+      "imsi": "460020000000454",
+      "ueId": 54,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 55,
+      "imsi": "460020000000455",
+      "ueId": 55,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 56,
+      "imsi": "460020000000456",
+      "ueId": 56,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 57,
+      "imsi": "460020000000457",
+      "ueId": 57,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 58,
+      "imsi": "460020000000458",
+      "ueId": 58,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 59,
+      "imsi": "460020000000459",
+      "ueId": 59,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 60,
+      "imsi": "460020000000460",
+      "ueId": 60,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 61,
+      "imsi": "460020000000461",
+      "ueId": 61,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 62,
+      "imsi": "460020000000462",
+      "ueId": 62,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 63,
+      "imsi": "460020000000463",
+      "ueId": 63,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 64,
+      "imsi": "460020000000464",
+      "ueId": 64,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 65,
+      "imsi": "460020000000465",
+      "ueId": 65,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 66,
+      "imsi": "460020000000466",
+      "ueId": 66,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 67,
+      "imsi": "460020000000467",
+      "ueId": 67,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 68,
+      "imsi": "460020000000468",
+      "ueId": 68,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 69,
+      "imsi": "460020000000469",
+      "ueId": 69,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 70,
+      "imsi": "460020000000470",
+      "ueId": 70,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 71,
+      "imsi": "460020000000471",
+      "ueId": 71,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 72,
+      "imsi": "460020000000472",
+      "ueId": 72,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 73,
+      "imsi": "460020000000473",
+      "ueId": 73,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 74,
+      "imsi": "460020000000474",
+      "ueId": 74,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 75,
+      "imsi": "460020000000475",
+      "ueId": 75,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 76,
+      "imsi": "460020000000476",
+      "ueId": 76,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 77,
+      "imsi": "460020000000477",
+      "ueId": 77,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 78,
+      "imsi": "460020000000478",
+      "ueId": 78,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 79,
+      "imsi": "460020000000479",
+      "ueId": 79,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 80,
+      "imsi": "460020000000480",
+      "ueId": 80,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 81,
+      "imsi": "460020000000481",
+      "ueId": 81,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 82,
+      "imsi": "460020000000482",
+      "ueId": 82,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 83,
+      "imsi": "460020000000483",
+      "ueId": 83,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 84,
+      "imsi": "460020000000484",
+      "ueId": 84,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 85,
+      "imsi": "460020000000485",
+      "ueId": 85,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 86,
+      "imsi": "460020000000486",
+      "ueId": 86,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 87,
+      "imsi": "460020000000487",
+      "ueId": 87,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 88,
+      "imsi": "460020000000488",
+      "ueId": 88,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 89,
+      "imsi": "460020000000489",
+      "ueId": 89,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 90,
+      "imsi": "460020000000490",
+      "ueId": 90,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 91,
+      "imsi": "460020000000491",
+      "ueId": 91,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 92,
+      "imsi": "460020000000492",
+      "ueId": 92,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 93,
+      "imsi": "460020000000493",
+      "ueId": 93,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 94,
+      "imsi": "460020000000494",
+      "ueId": 94,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 95,
+      "imsi": "460020000000495",
+      "ueId": 95,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 96,
+      "imsi": "460020000000496",
+      "ueId": 96,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 97,
+      "imsi": "460020000000497",
+      "ueId": 97,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 98,
+      "imsi": "460020000000498",
+      "ueId": 98,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 99,
+      "imsi": "460020000000499",
+      "ueId": 99,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 100,
+      "imsi": "460020000000500",
+      "ueId": 100,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 101,
+      "imsi": "460020000000501",
+      "ueId": 101,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 102,
+      "imsi": "460020000000502",
+      "ueId": 102,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 103,
+      "imsi": "460020000000503",
+      "ueId": 103,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 104,
+      "imsi": "460020000000504",
+      "ueId": 104,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 105,
+      "imsi": "460020000000505",
+      "ueId": 105,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 106,
+      "imsi": "460020000000506",
+      "ueId": 106,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 107,
+      "imsi": "460020000000507",
+      "ueId": 107,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 108,
+      "imsi": "460020000000508",
+      "ueId": 108,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 109,
+      "imsi": "460020000000509",
+      "ueId": 109,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 110,
+      "imsi": "460020000000510",
+      "ueId": 110,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 111,
+      "imsi": "460020000000511",
+      "ueId": 111,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 112,
+      "imsi": "460020000000512",
+      "ueId": 112,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 113,
+      "imsi": "460020000000513",
+      "ueId": 113,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 114,
+      "imsi": "460020000000514",
+      "ueId": 114,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 115,
+      "imsi": "460020000000515",
+      "ueId": 115,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 116,
+      "imsi": "460020000000516",
+      "ueId": 116,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 117,
+      "imsi": "460020000000517",
+      "ueId": 117,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 118,
+      "imsi": "460020000000518",
+      "ueId": 118,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 119,
+      "imsi": "460020000000519",
+      "ueId": 119,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 120,
+      "imsi": "460020000000520",
+      "ueId": 120,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 121,
+      "imsi": "460020000000521",
+      "ueId": 121,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 122,
+      "imsi": "460020000000522",
+      "ueId": 122,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 123,
+      "imsi": "460020000000523",
+      "ueId": 123,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 124,
+      "imsi": "460020000000524",
+      "ueId": 124,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 125,
+      "imsi": "460020000000525",
+      "ueId": 125,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 126,
+      "imsi": "460020000000526",
+      "ueId": 126,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 127,
+      "imsi": "460020000000527",
+      "ueId": 127,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 128,
+      "imsi": "460020000000528",
+      "ueId": 128,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 129,
+      "imsi": "460020000000529",
+      "ueId": 129,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 130,
+      "imsi": "460020000000530",
+      "ueId": 130,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 131,
+      "imsi": "460020000000531",
+      "ueId": 131,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 132,
+      "imsi": "460020000000532",
+      "ueId": 132,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 133,
+      "imsi": "460020000000533",
+      "ueId": 133,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 134,
+      "imsi": "460020000000534",
+      "ueId": 134,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 135,
+      "imsi": "460020000000535",
+      "ueId": 135,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 136,
+      "imsi": "460020000000536",
+      "ueId": 136,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 137,
+      "imsi": "460020000000537",
+      "ueId": 137,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 138,
+      "imsi": "460020000000538",
+      "ueId": 138,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 139,
+      "imsi": "460020000000539",
+      "ueId": 139,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 140,
+      "imsi": "460020000000540",
+      "ueId": 140,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 141,
+      "imsi": "460020000000541",
+      "ueId": 141,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 142,
+      "imsi": "460020000000542",
+      "ueId": 142,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 143,
+      "imsi": "460020000000543",
+      "ueId": 143,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 144,
+      "imsi": "460020000000544",
+      "ueId": 144,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 145,
+      "imsi": "460020000000545",
+      "ueId": 145,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 146,
+      "imsi": "460020000000546",
+      "ueId": 146,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 147,
+      "imsi": "460020000000547",
+      "ueId": 147,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 148,
+      "imsi": "460020000000548",
+      "ueId": 148,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 149,
+      "imsi": "460020000000549",
+      "ueId": 149,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 150,
+      "imsi": "460020000000550",
+      "ueId": 150,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 151,
+      "imsi": "460020000000551",
+      "ueId": 151,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 152,
+      "imsi": "460020000000552",
+      "ueId": 152,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 153,
+      "imsi": "460020000000553",
+      "ueId": 153,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 154,
+      "imsi": "460020000000554",
+      "ueId": 154,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 155,
+      "imsi": "460020000000555",
+      "ueId": 155,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 156,
+      "imsi": "460020000000556",
+      "ueId": 156,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 157,
+      "imsi": "460020000000557",
+      "ueId": 157,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 158,
+      "imsi": "460020000000558",
+      "ueId": 158,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 159,
+      "imsi": "460020000000559",
+      "ueId": 159,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 160,
+      "imsi": "460020000000560",
+      "ueId": 160,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 161,
+      "imsi": "460020000000561",
+      "ueId": 161,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 162,
+      "imsi": "460020000000562",
+      "ueId": 162,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 163,
+      "imsi": "460020000000563",
+      "ueId": 163,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 164,
+      "imsi": "460020000000564",
+      "ueId": 164,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 165,
+      "imsi": "460020000000565",
+      "ueId": 165,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 166,
+      "imsi": "460020000000566",
+      "ueId": 166,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 167,
+      "imsi": "460020000000567",
+      "ueId": 167,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 168,
+      "imsi": "460020000000568",
+      "ueId": 168,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 169,
+      "imsi": "460020000000569",
+      "ueId": 169,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 170,
+      "imsi": "460020000000570",
+      "ueId": 170,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 171,
+      "imsi": "460020000000571",
+      "ueId": 171,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 172,
+      "imsi": "460020000000572",
+      "ueId": 172,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 173,
+      "imsi": "460020000000573",
+      "ueId": 173,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 174,
+      "imsi": "460020000000574",
+      "ueId": 174,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 175,
+      "imsi": "460020000000575",
+      "ueId": 175,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 176,
+      "imsi": "460020000000576",
+      "ueId": 176,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 177,
+      "imsi": "460020000000577",
+      "ueId": 177,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 178,
+      "imsi": "460020000000578",
+      "ueId": 178,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 179,
+      "imsi": "460020000000579",
+      "ueId": 179,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 180,
+      "imsi": "460020000000580",
+      "ueId": 180,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 181,
+      "imsi": "460020000000581",
+      "ueId": 181,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 182,
+      "imsi": "460020000000582",
+      "ueId": 182,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 183,
+      "imsi": "460020000000583",
+      "ueId": 183,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 184,
+      "imsi": "460020000000584",
+      "ueId": 184,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 185,
+      "imsi": "460020000000585",
+      "ueId": 185,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 186,
+      "imsi": "460020000000586",
+      "ueId": 186,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 187,
+      "imsi": "460020000000587",
+      "ueId": 187,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 188,
+      "imsi": "460020000000588",
+      "ueId": 188,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 189,
+      "imsi": "460020000000589",
+      "ueId": 189,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 190,
+      "imsi": "460020000000590",
+      "ueId": 190,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 191,
+      "imsi": "460020000000591",
+      "ueId": 191,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 192,
+      "imsi": "460020000000592",
+      "ueId": 192,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 193,
+      "imsi": "460020000000593",
+      "ueId": 193,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 194,
+      "imsi": "460020000000594",
+      "ueId": 194,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 195,
+      "imsi": "460020000000595",
+      "ueId": 195,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 196,
+      "imsi": "460020000000596",
+      "ueId": 196,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 197,
+      "imsi": "460020000000597",
+      "ueId": 197,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 198,
+      "imsi": "460020000000598",
+      "ueId": 198,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 199,
+      "imsi": "460020000000599",
+      "ueId": 199,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 200,
+      "imsi": "460020000000600",
+      "ueId": 200,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 201,
+      "imsi": "460020000000601",
+      "ueId": 201,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 202,
+      "imsi": "460020000000602",
+      "ueId": 202,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 203,
+      "imsi": "460020000000603",
+      "ueId": 203,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 204,
+      "imsi": "460020000000604",
+      "ueId": 204,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 205,
+      "imsi": "460020000000605",
+      "ueId": 205,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 206,
+      "imsi": "460020000000606",
+      "ueId": 206,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 207,
+      "imsi": "460020000000607",
+      "ueId": 207,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 208,
+      "imsi": "460020000000608",
+      "ueId": 208,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 209,
+      "imsi": "460020000000609",
+      "ueId": 209,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 210,
+      "imsi": "460020000000610",
+      "ueId": 210,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 211,
+      "imsi": "460020000000611",
+      "ueId": 211,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 212,
+      "imsi": "460020000000612",
+      "ueId": 212,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 213,
+      "imsi": "460020000000613",
+      "ueId": 213,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 214,
+      "imsi": "460020000000614",
+      "ueId": 214,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 215,
+      "imsi": "460020000000615",
+      "ueId": 215,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 216,
+      "imsi": "460020000000616",
+      "ueId": 216,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 217,
+      "imsi": "460020000000617",
+      "ueId": 217,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 218,
+      "imsi": "460020000000618",
+      "ueId": 218,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 219,
+      "imsi": "460020000000619",
+      "ueId": 219,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 220,
+      "imsi": "460020000000620",
+      "ueId": 220,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 221,
+      "imsi": "460020000000621",
+      "ueId": 221,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 222,
+      "imsi": "460020000000622",
+      "ueId": 222,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 223,
+      "imsi": "460020000000623",
+      "ueId": 223,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 224,
+      "imsi": "460020000000624",
+      "ueId": 224,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 225,
+      "imsi": "460020000000625",
+      "ueId": 225,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 226,
+      "imsi": "460020000000626",
+      "ueId": 226,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 227,
+      "imsi": "460020000000627",
+      "ueId": 227,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 228,
+      "imsi": "460020000000628",
+      "ueId": 228,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 229,
+      "imsi": "460020000000629",
+      "ueId": 229,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 230,
+      "imsi": "460020000000630",
+      "ueId": 230,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 231,
+      "imsi": "460020000000631",
+      "ueId": 231,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 232,
+      "imsi": "460020000000632",
+      "ueId": 232,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 233,
+      "imsi": "460020000000633",
+      "ueId": 233,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 234,
+      "imsi": "460020000000634",
+      "ueId": 234,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 235,
+      "imsi": "460020000000635",
+      "ueId": 235,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 236,
+      "imsi": "460020000000636",
+      "ueId": 236,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 237,
+      "imsi": "460020000000637",
+      "ueId": 237,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 238,
+      "imsi": "460020000000638",
+      "ueId": 238,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 239,
+      "imsi": "460020000000639",
+      "ueId": 239,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 240,
+      "imsi": "460020000000640",
+      "ueId": 240,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 241,
+      "imsi": "460020000000641",
+      "ueId": 241,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 242,
+      "imsi": "460020000000642",
+      "ueId": 242,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 243,
+      "imsi": "460020000000643",
+      "ueId": 243,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 244,
+      "imsi": "460020000000644",
+      "ueId": 244,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 245,
+      "imsi": "460020000000645",
+      "ueId": 245,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 246,
+      "imsi": "460020000000646",
+      "ueId": 246,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 247,
+      "imsi": "460020000000647",
+      "ueId": 247,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 248,
+      "imsi": "460020000000648",
+      "ueId": 248,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 249,
+      "imsi": "460020000000649",
+      "ueId": 249,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 250,
+      "imsi": "460020000000650",
+      "ueId": 250,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 251,
+      "imsi": "460020000000651",
+      "ueId": 251,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 252,
+      "imsi": "460020000000652",
+      "ueId": 252,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 253,
+      "imsi": "460020000000653",
+      "ueId": 253,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 254,
+      "imsi": "460020000000654",
+      "ueId": 254,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 255,
+      "imsi": "460020000000655",
+      "ueId": 255,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 256,
+      "imsi": "460020000000656",
+      "ueId": 256,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 257,
+      "imsi": "460020000000657",
+      "ueId": 257,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 258,
+      "imsi": "460020000000658",
+      "ueId": 258,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 259,
+      "imsi": "460020000000659",
+      "ueId": 259,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 260,
+      "imsi": "460020000000660",
+      "ueId": 260,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 261,
+      "imsi": "460020000000661",
+      "ueId": 261,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 262,
+      "imsi": "460020000000662",
+      "ueId": 262,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 263,
+      "imsi": "460020000000663",
+      "ueId": 263,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 264,
+      "imsi": "460020000000664",
+      "ueId": 264,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 265,
+      "imsi": "460020000000665",
+      "ueId": 265,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 266,
+      "imsi": "460020000000666",
+      "ueId": 266,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 267,
+      "imsi": "460020000000667",
+      "ueId": 267,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 268,
+      "imsi": "460020000000668",
+      "ueId": 268,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 269,
+      "imsi": "460020000000669",
+      "ueId": 269,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 270,
+      "imsi": "460020000000670",
+      "ueId": 270,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 271,
+      "imsi": "460020000000671",
+      "ueId": 271,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 272,
+      "imsi": "460020000000672",
+      "ueId": 272,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 273,
+      "imsi": "460020000000673",
+      "ueId": 273,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 274,
+      "imsi": "460020000000674",
+      "ueId": 274,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 275,
+      "imsi": "460020000000675",
+      "ueId": 275,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 276,
+      "imsi": "460020000000676",
+      "ueId": 276,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 277,
+      "imsi": "460020000000677",
+      "ueId": 277,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 278,
+      "imsi": "460020000000678",
+      "ueId": 278,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 279,
+      "imsi": "460020000000679",
+      "ueId": 279,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 280,
+      "imsi": "460020000000680",
+      "ueId": 280,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 281,
+      "imsi": "460020000000681",
+      "ueId": 281,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 282,
+      "imsi": "460020000000682",
+      "ueId": 282,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 283,
+      "imsi": "460020000000683",
+      "ueId": 283,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 284,
+      "imsi": "460020000000684",
+      "ueId": 284,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 285,
+      "imsi": "460020000000685",
+      "ueId": 285,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 286,
+      "imsi": "460020000000686",
+      "ueId": 286,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 287,
+      "imsi": "460020000000687",
+      "ueId": 287,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 288,
+      "imsi": "460020000000688",
+      "ueId": 288,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 289,
+      "imsi": "460020000000689",
+      "ueId": 289,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 290,
+      "imsi": "460020000000690",
+      "ueId": 290,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 291,
+      "imsi": "460020000000691",
+      "ueId": 291,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 292,
+      "imsi": "460020000000692",
+      "ueId": 292,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 293,
+      "imsi": "460020000000693",
+      "ueId": 293,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 294,
+      "imsi": "460020000000694",
+      "ueId": 294,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 295,
+      "imsi": "460020000000695",
+      "ueId": 295,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 296,
+      "imsi": "460020000000696",
+      "ueId": 296,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 297,
+      "imsi": "460020000000697",
+      "ueId": 297,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 298,
+      "imsi": "460020000000698",
+      "ueId": 298,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 299,
+      "imsi": "460020000000699",
+      "ueId": 299,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 300,
+      "imsi": "460020000000700",
+      "ueId": 300,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 301,
+      "imsi": "460020000000701",
+      "ueId": 301,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 302,
+      "imsi": "460020000000702",
+      "ueId": 302,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 303,
+      "imsi": "460020000000703",
+      "ueId": 303,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 304,
+      "imsi": "460020000000704",
+      "ueId": 304,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 305,
+      "imsi": "460020000000705",
+      "ueId": 305,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 306,
+      "imsi": "460020000000706",
+      "ueId": 306,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 307,
+      "imsi": "460020000000707",
+      "ueId": 307,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 308,
+      "imsi": "460020000000708",
+      "ueId": 308,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 309,
+      "imsi": "460020000000709",
+      "ueId": 309,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 310,
+      "imsi": "460020000000710",
+      "ueId": 310,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 311,
+      "imsi": "460020000000711",
+      "ueId": 311,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 312,
+      "imsi": "460020000000712",
+      "ueId": 312,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 313,
+      "imsi": "460020000000713",
+      "ueId": 313,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 314,
+      "imsi": "460020000000714",
+      "ueId": 314,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 315,
+      "imsi": "460020000000715",
+      "ueId": 315,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 316,
+      "imsi": "460020000000716",
+      "ueId": 316,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 317,
+      "imsi": "460020000000717",
+      "ueId": 317,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 318,
+      "imsi": "460020000000718",
+      "ueId": 318,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 319,
+      "imsi": "460020000000719",
+      "ueId": 319,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 320,
+      "imsi": "460020000000720",
+      "ueId": 320,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 321,
+      "imsi": "460020000000721",
+      "ueId": 321,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 322,
+      "imsi": "460020000000722",
+      "ueId": 322,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 323,
+      "imsi": "460020000000723",
+      "ueId": 323,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 324,
+      "imsi": "460020000000724",
+      "ueId": 324,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 325,
+      "imsi": "460020000000725",
+      "ueId": 325,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 326,
+      "imsi": "460020000000726",
+      "ueId": 326,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 327,
+      "imsi": "460020000000727",
+      "ueId": 327,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 328,
+      "imsi": "460020000000728",
+      "ueId": 328,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 329,
+      "imsi": "460020000000729",
+      "ueId": 329,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 330,
+      "imsi": "460020000000730",
+      "ueId": 330,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 331,
+      "imsi": "460020000000731",
+      "ueId": 331,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 332,
+      "imsi": "460020000000732",
+      "ueId": 332,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 333,
+      "imsi": "460020000000733",
+      "ueId": 333,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 334,
+      "imsi": "460020000000734",
+      "ueId": 334,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 335,
+      "imsi": "460020000000735",
+      "ueId": 335,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 336,
+      "imsi": "460020000000736",
+      "ueId": 336,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 337,
+      "imsi": "460020000000737",
+      "ueId": 337,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 338,
+      "imsi": "460020000000738",
+      "ueId": 338,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 339,
+      "imsi": "460020000000739",
+      "ueId": 339,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 340,
+      "imsi": "460020000000740",
+      "ueId": 340,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 341,
+      "imsi": "460020000000741",
+      "ueId": 341,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 342,
+      "imsi": "460020000000742",
+      "ueId": 342,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 343,
+      "imsi": "460020000000743",
+      "ueId": 343,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 344,
+      "imsi": "460020000000744",
+      "ueId": 344,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 345,
+      "imsi": "460020000000745",
+      "ueId": 345,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 346,
+      "imsi": "460020000000746",
+      "ueId": 346,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 347,
+      "imsi": "460020000000747",
+      "ueId": 347,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 348,
+      "imsi": "460020000000748",
+      "ueId": 348,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 349,
+      "imsi": "460020000000749",
+      "ueId": 349,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 350,
+      "imsi": "460020000000750",
+      "ueId": 350,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 351,
+      "imsi": "460020000000751",
+      "ueId": 351,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 352,
+      "imsi": "460020000000752",
+      "ueId": 352,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 353,
+      "imsi": "460020000000753",
+      "ueId": 353,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 354,
+      "imsi": "460020000000754",
+      "ueId": 354,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 355,
+      "imsi": "460020000000755",
+      "ueId": 355,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 356,
+      "imsi": "460020000000756",
+      "ueId": 356,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 357,
+      "imsi": "460020000000757",
+      "ueId": 357,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 358,
+      "imsi": "460020000000758",
+      "ueId": 358,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 359,
+      "imsi": "460020000000759",
+      "ueId": 359,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 360,
+      "imsi": "460020000000760",
+      "ueId": 360,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 361,
+      "imsi": "460020000000761",
+      "ueId": 361,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 362,
+      "imsi": "460020000000762",
+      "ueId": 362,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 363,
+      "imsi": "460020000000763",
+      "ueId": 363,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 364,
+      "imsi": "460020000000764",
+      "ueId": 364,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 365,
+      "imsi": "460020000000765",
+      "ueId": 365,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 366,
+      "imsi": "460020000000766",
+      "ueId": 366,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 367,
+      "imsi": "460020000000767",
+      "ueId": 367,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 368,
+      "imsi": "460020000000768",
+      "ueId": 368,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 369,
+      "imsi": "460020000000769",
+      "ueId": 369,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 370,
+      "imsi": "460020000000770",
+      "ueId": 370,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 371,
+      "imsi": "460020000000771",
+      "ueId": 371,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 372,
+      "imsi": "460020000000772",
+      "ueId": 372,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 373,
+      "imsi": "460020000000773",
+      "ueId": 373,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 374,
+      "imsi": "460020000000774",
+      "ueId": 374,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 375,
+      "imsi": "460020000000775",
+      "ueId": 375,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 376,
+      "imsi": "460020000000776",
+      "ueId": 376,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 377,
+      "imsi": "460020000000777",
+      "ueId": 377,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 378,
+      "imsi": "460020000000778",
+      "ueId": 378,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 379,
+      "imsi": "460020000000779",
+      "ueId": 379,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 380,
+      "imsi": "460020000000780",
+      "ueId": 380,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 381,
+      "imsi": "460020000000781",
+      "ueId": 381,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 382,
+      "imsi": "460020000000782",
+      "ueId": 382,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 383,
+      "imsi": "460020000000783",
+      "ueId": 383,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 384,
+      "imsi": "460020000000784",
+      "ueId": 384,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 385,
+      "imsi": "460020000000785",
+      "ueId": 385,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 386,
+      "imsi": "460020000000786",
+      "ueId": 386,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 387,
+      "imsi": "460020000000787",
+      "ueId": 387,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 388,
+      "imsi": "460020000000788",
+      "ueId": 388,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 389,
+      "imsi": "460020000000789",
+      "ueId": 389,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 390,
+      "imsi": "460020000000790",
+      "ueId": 390,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 391,
+      "imsi": "460020000000791",
+      "ueId": 391,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 392,
+      "imsi": "460020000000792",
+      "ueId": 392,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 393,
+      "imsi": "460020000000793",
+      "ueId": 393,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 394,
+      "imsi": "460020000000794",
+      "ueId": 394,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 395,
+      "imsi": "460020000000795",
+      "ueId": 395,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 396,
+      "imsi": "460020000000796",
+      "ueId": 396,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 397,
+      "imsi": "460020000000797",
+      "ueId": 397,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 398,
+      "imsi": "460020000000798",
+      "ueId": 398,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 399,
+      "imsi": "460020000000799",
+      "ueId": 399,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 400,
+      "imsi": "460020000000800",
+      "ueId": 400,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 401,
+      "imsi": "460020000000801",
+      "ueId": 401,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 402,
+      "imsi": "460020000000802",
+      "ueId": 402,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 403,
+      "imsi": "460020000000803",
+      "ueId": 403,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 404,
+      "imsi": "460020000000804",
+      "ueId": 404,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 405,
+      "imsi": "460020000000805",
+      "ueId": 405,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 406,
+      "imsi": "460020000000806",
+      "ueId": 406,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 407,
+      "imsi": "460020000000807",
+      "ueId": 407,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 408,
+      "imsi": "460020000000808",
+      "ueId": 408,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 409,
+      "imsi": "460020000000809",
+      "ueId": 409,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 410,
+      "imsi": "460020000000810",
+      "ueId": 410,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 411,
+      "imsi": "460020000000811",
+      "ueId": 411,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 412,
+      "imsi": "460020000000812",
+      "ueId": 412,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 413,
+      "imsi": "460020000000813",
+      "ueId": 413,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 414,
+      "imsi": "460020000000814",
+      "ueId": 414,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 415,
+      "imsi": "460020000000815",
+      "ueId": 415,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 416,
+      "imsi": "460020000000816",
+      "ueId": 416,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 417,
+      "imsi": "460020000000817",
+      "ueId": 417,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 418,
+      "imsi": "460020000000818",
+      "ueId": 418,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 419,
+      "imsi": "460020000000819",
+      "ueId": 419,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 420,
+      "imsi": "460020000000820",
+      "ueId": 420,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 421,
+      "imsi": "460020000000821",
+      "ueId": 421,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 422,
+      "imsi": "460020000000822",
+      "ueId": 422,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 423,
+      "imsi": "460020000000823",
+      "ueId": 423,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 424,
+      "imsi": "460020000000824",
+      "ueId": 424,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 425,
+      "imsi": "460020000000825",
+      "ueId": 425,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 426,
+      "imsi": "460020000000826",
+      "ueId": 426,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 427,
+      "imsi": "460020000000827",
+      "ueId": 427,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 428,
+      "imsi": "460020000000828",
+      "ueId": 428,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 429,
+      "imsi": "460020000000829",
+      "ueId": 429,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 430,
+      "imsi": "460020000000830",
+      "ueId": 430,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 431,
+      "imsi": "460020000000831",
+      "ueId": 431,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 432,
+      "imsi": "460020000000832",
+      "ueId": 432,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 433,
+      "imsi": "460020000000833",
+      "ueId": 433,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 434,
+      "imsi": "460020000000834",
+      "ueId": 434,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 435,
+      "imsi": "460020000000835",
+      "ueId": 435,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 436,
+      "imsi": "460020000000836",
+      "ueId": 436,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 437,
+      "imsi": "460020000000837",
+      "ueId": 437,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 438,
+      "imsi": "460020000000838",
+      "ueId": 438,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 439,
+      "imsi": "460020000000839",
+      "ueId": 439,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 440,
+      "imsi": "460020000000840",
+      "ueId": 440,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 441,
+      "imsi": "460020000000841",
+      "ueId": 441,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 442,
+      "imsi": "460020000000842",
+      "ueId": 442,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 443,
+      "imsi": "460020000000843",
+      "ueId": 443,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 444,
+      "imsi": "460020000000844",
+      "ueId": 444,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 445,
+      "imsi": "460020000000845",
+      "ueId": 445,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 446,
+      "imsi": "460020000000846",
+      "ueId": 446,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 447,
+      "imsi": "460020000000847",
+      "ueId": 447,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 448,
+      "imsi": "460020000000848",
+      "ueId": 448,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 449,
+      "imsi": "460020000000849",
+      "ueId": 449,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 450,
+      "imsi": "460020000000850",
+      "ueId": 450,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 451,
+      "imsi": "460020000000851",
+      "ueId": 451,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 452,
+      "imsi": "460020000000852",
+      "ueId": 452,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 453,
+      "imsi": "460020000000853",
+      "ueId": 453,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 454,
+      "imsi": "460020000000854",
+      "ueId": 454,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 455,
+      "imsi": "460020000000855",
+      "ueId": 455,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 456,
+      "imsi": "460020000000856",
+      "ueId": 456,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 457,
+      "imsi": "460020000000857",
+      "ueId": 457,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 458,
+      "imsi": "460020000000858",
+      "ueId": 458,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 459,
+      "imsi": "460020000000859",
+      "ueId": 459,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 460,
+      "imsi": "460020000000860",
+      "ueId": 460,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 461,
+      "imsi": "460020000000861",
+      "ueId": 461,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 462,
+      "imsi": "460020000000862",
+      "ueId": 462,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 463,
+      "imsi": "460020000000863",
+      "ueId": 463,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 464,
+      "imsi": "460020000000864",
+      "ueId": 464,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 465,
+      "imsi": "460020000000865",
+      "ueId": 465,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 466,
+      "imsi": "460020000000866",
+      "ueId": 466,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 467,
+      "imsi": "460020000000867",
+      "ueId": 467,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 468,
+      "imsi": "460020000000868",
+      "ueId": 468,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 469,
+      "imsi": "460020000000869",
+      "ueId": 469,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 470,
+      "imsi": "460020000000870",
+      "ueId": 470,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 471,
+      "imsi": "460020000000871",
+      "ueId": 471,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 472,
+      "imsi": "460020000000872",
+      "ueId": 472,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 473,
+      "imsi": "460020000000873",
+      "ueId": 473,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 474,
+      "imsi": "460020000000874",
+      "ueId": 474,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 475,
+      "imsi": "460020000000875",
+      "ueId": 475,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 476,
+      "imsi": "460020000000876",
+      "ueId": 476,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 477,
+      "imsi": "460020000000877",
+      "ueId": 477,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 478,
+      "imsi": "460020000000878",
+      "ueId": 478,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 479,
+      "imsi": "460020000000879",
+      "ueId": 479,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 480,
+      "imsi": "460020000000880",
+      "ueId": 480,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 481,
+      "imsi": "460020000000881",
+      "ueId": 481,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 482,
+      "imsi": "460020000000882",
+      "ueId": 482,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 483,
+      "imsi": "460020000000883",
+      "ueId": 483,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 484,
+      "imsi": "460020000000884",
+      "ueId": 484,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 485,
+      "imsi": "460020000000885",
+      "ueId": 485,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 486,
+      "imsi": "460020000000886",
+      "ueId": 486,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 487,
+      "imsi": "460020000000887",
+      "ueId": 487,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 488,
+      "imsi": "460020000000888",
+      "ueId": 488,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 489,
+      "imsi": "460020000000889",
+      "ueId": 489,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 490,
+      "imsi": "460020000000890",
+      "ueId": 490,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 491,
+      "imsi": "460020000000891",
+      "ueId": 491,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 492,
+      "imsi": "460020000000892",
+      "ueId": 492,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 493,
+      "imsi": "460020000000893",
+      "ueId": 493,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 494,
+      "imsi": "460020000000894",
+      "ueId": 494,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 495,
+      "imsi": "460020000000895",
+      "ueId": 495,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 496,
+      "imsi": "460020000000896",
+      "ueId": 496,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 497,
+      "imsi": "460020000000897",
+      "ueId": 497,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 498,
+      "imsi": "460020000000898",
+      "ueId": 498,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 499,
+      "imsi": "460020000000899",
+      "ueId": 499,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 500,
+      "imsi": "460020000000900",
+      "ueId": 500,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 501,
+      "imsi": "460020000000901",
+      "ueId": 501,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 502,
+      "imsi": "460020000000902",
+      "ueId": 502,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 503,
+      "imsi": "460020000000903",
+      "ueId": 503,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 504,
+      "imsi": "460020000000904",
+      "ueId": 504,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 505,
+      "imsi": "460020000000905",
+      "ueId": 505,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 506,
+      "imsi": "460020000000906",
+      "ueId": 506,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 507,
+      "imsi": "460020000000907",
+      "ueId": 507,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 508,
+      "imsi": "460020000000908",
+      "ueId": 508,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 509,
+      "imsi": "460020000000909",
+      "ueId": 509,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 510,
+      "imsi": "460020000000910",
+      "ueId": 510,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 511,
+      "imsi": "460020000000911",
+      "ueId": 511,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    },
+    {
+      "index": 512,
+      "imsi": "460020000000912",
+      "ueId": 512,
+      "apn": "cmnet",
+      "has_k": true,
+      "has_opc": true,
+      "amf": "8000"
+    }
+  ]
+}

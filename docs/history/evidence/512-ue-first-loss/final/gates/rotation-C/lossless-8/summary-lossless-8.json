@@ -1,0 +1,580 @@
+{
+ "level": 8,
+ "per_ue_pps": 50.0,
+ "aggregate_offered_pps": 400.0,
+ "aggregate_offered_mbps": 4.3904,
+ "sent": 24000,
+ "received": 24000,
+ "loss": 0,
+ "duplicate": 0,
+ "corrupt": 0,
+ "out_of_order": 0,
+ "ul_goodput_mbps": 4.39,
+ "dl_goodput_mbps": 4.39,
+ "rtt_p95_us_max": 19993,
+ "lossless": true,
+ "senders": [
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 1,
+   "bind": "10.80.0.122",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19934,
+   "rtt_p95_us": 19990,
+   "rtt_p99_us": 20516,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.003,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.122:36590",
+    "peer": "10.98.0.1:5732",
+    "inode": 66471821,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471156843076,
+    "send_complete_ns": 1449536137029233,
+    "drain_start_ns": 1449536137029420,
+    "drain_complete_ns": 1449536141253586,
+    "first_response_ns": 1449476176946412,
+    "last_response_ns": 1449536141179505
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 2,
+   "bind": "10.80.0.123",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19940,
+   "rtt_p95_us": 19987,
+   "rtt_p99_us": 20022,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.004,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.123:40835",
+    "peer": "10.98.0.1:5732",
+    "inode": 66507475,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471149736191,
+    "send_complete_ns": 1449536129821463,
+    "drain_start_ns": 1449536129821694,
+    "drain_complete_ns": 1449536133979207,
+    "first_response_ns": 1449476169827867,
+    "last_response_ns": 1449536133939430
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 3,
+   "bind": "10.80.0.124",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19934,
+   "rtt_p95_us": 19980,
+   "rtt_p99_us": 20003,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.004,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.124:37215",
+    "peer": "10.98.0.1:5732",
+    "inode": 66504809,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471085193030,
+    "send_complete_ns": 1449536065447416,
+    "drain_start_ns": 1449536065447695,
+    "drain_complete_ns": 1449536069704934,
+    "first_response_ns": 1449476105258290,
+    "last_response_ns": 1449536069654601
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 4,
+   "bind": "10.80.0.125",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19940,
+   "rtt_p95_us": 19979,
+   "rtt_p99_us": 20076,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.004,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.125:54772",
+    "peer": "10.98.0.1:5732",
+    "inode": 66503846,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471094109035,
+    "send_complete_ns": 1449536074285683,
+    "drain_start_ns": 1449536074285983,
+    "drain_complete_ns": 1449536078523118,
+    "first_response_ns": 1449476114178954,
+    "last_response_ns": 1449536078465707
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 5,
+   "bind": "10.80.0.126",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19940,
+   "rtt_p95_us": 19993,
+   "rtt_p99_us": 20051,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.003,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.126:54730",
+    "peer": "10.98.0.1:5732",
+    "inode": 66471823,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471150388922,
+    "send_complete_ns": 1449536130511405,
+    "drain_start_ns": 1449536130511676,
+    "drain_complete_ns": 1449536134680872,
+    "first_response_ns": 1449476170489121,
+    "last_response_ns": 1449536134645745
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 6,
+   "bind": "10.80.0.127",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19940,
+   "rtt_p95_us": 19990,
+   "rtt_p99_us": 20161,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.004,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.127:58603",
+    "peer": "10.98.0.1:5732",
+    "inode": 66507473,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471151211547,
+    "send_complete_ns": 1449536131328879,
+    "drain_start_ns": 1449536131329087,
+    "drain_complete_ns": 1449536135470093,
+    "first_response_ns": 1449476171244813,
+    "last_response_ns": 1449536135431892
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 7,
+   "bind": "10.80.0.128",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19937,
+   "rtt_p95_us": 19986,
+   "rtt_p99_us": 20009,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.003,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.128:50641",
+    "peer": "10.98.0.1:5732",
+    "inode": 66503649,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471089605680,
+    "send_complete_ns": 1449536069790603,
+    "drain_start_ns": 1449536069790891,
+    "drain_complete_ns": 1449536074016855,
+    "first_response_ns": 1449476109641866,
+    "last_response_ns": 1449536073955221
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  },
+  {
+   "mode": "send",
+   "result": "COMPLETE",
+   "failure": "",
+   "tag": 8,
+   "bind": "10.80.0.129",
+   "to": "10.98.0.1",
+   "port": 5732,
+   "pps": 50.0,
+   "size": 1372,
+   "warmup_packets": 250,
+   "measured_packets": 3000,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "out_of_order": 0,
+   "corrupt": 0,
+   "rtt_p50_us": 19941,
+   "rtt_p95_us": 19992,
+   "rtt_p99_us": 20113,
+   "rtt_samples": 3000,
+   "schedule_drift_max_ms": 0.126,
+   "catch_up_skipped": 0,
+   "duration_ms": 60000,
+   "sock": {
+    "local": "10.80.0.129:53253",
+    "peer": "10.98.0.1:5732",
+    "inode": 66511755,
+    "rcvbuf": 212992,
+    "sndbuf": 212992,
+    "rxq_ovfl": true,
+    "rxq_ovfl_drops": 0,
+    "proc_drops": 0,
+    "send_errors": 0,
+    "send_eagain": 0,
+    "recv_errors": 0,
+    "last_errno": null
+   },
+   "timeline": {
+    "start_ns": 1449471092340789,
+    "send_complete_ns": 1449536072506212,
+    "drain_start_ns": 1449536072506488,
+    "drain_complete_ns": 1449536076774998,
+    "first_response_ns": 1449476112407071,
+    "last_response_ns": 1449536076711738
+   },
+   "missing": {
+    "count": 0,
+    "first_seq": null,
+    "first_scheduled_ns": null,
+    "ranges": [],
+    "ranges_truncated": false
+   }
+  }
+ ],
+ "kind": "lossless",
+ "server": {
+  "bytes": 35672000,
+  "text": "received=26000\nbytes=35672000\nmalformed=0\nsent=26000\nsend_errors=0\nrecv_errors=0\nrxq_ovfl=1\nrxq_ovfl_drops=0\nqueue_peak=1372\nrcvbuf=212992\nsndbuf=212992\ninode=66511722\npid=3915438\nfirst_recv_ns=1449471094486578\nlast_recv_ns=1449536138750001\nproc_drops=2"
+ },
+ "tun_before": {
+  "1": {
+   "device": "d10u1210",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "2": {
+   "device": "d10u1220",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "3": {
+   "device": "d10u1230",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "4": {
+   "device": "d10u1240",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "5": {
+   "device": "d10u1250",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "6": {
+   "device": "d10u1260",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "7": {
+   "device": "d10u1270",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "         44400      70      0       0       0       0"
+   ]
+  },
+  "8": {
+   "device": "d10u1280",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  }
+ },
+ "tun_after": {
+  "1": {
+   "device": "d10u1210",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "2": {
+   "device": "d10u1220",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "3": {
+   "device": "d10u1230",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "4": {
+   "device": "d10u1240",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "5": {
+   "device": "d10u1250",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "6": {
+   "device": "d10u1260",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "7": {
+   "device": "d10u1270",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       4594400    3320      0       0       0       0"
+   ]
+  },
+  "8": {
+   "device": "d10u1280",
+   "raw": [
+    "    TX:  bytes packets errors dropped carrier collsns           ",
+    "       9144400    6570      0       0       0       0"
+   ]
+  }
+ },
+ "mem_available_mb": 3462.66015625
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "timestamp": 1795600475.7183626,
+    "stage": 256,
+    "started_total": 256,
+    "active": 84,
+    "mem_available_mb": 3468.9609375,
+    "fleet_baseline_mb": 3772.62890625,
+    "baseline_samples": [
+      3764.98828125,
+      3772.62890625,
+      3776.03125
+    ],
+    "cumulative_mb_per_ue": 1.1862030029296875,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  }
+]

@@ -1,0 +1,52 @@
+{
+ "started": "2026-11-27T11:40:02",
+ "epc_sessions_before": 0,
+ "enb": "/tmp/d10-iso/log/enb-r1b-repro.log",
+ "fleet": {
+  "rc": 0,
+  "stage": "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=3239MB SwapUsed=2936MB estimate=3.0MB/UE",
+  "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+  "sessions": "512"
+ },
+ "paced": {
+  "rc": 2,
+  "lines": [
+   "lossless level=8 pps=50.0/UE offered=4.4Mbps sent=24000 received=0 loss=24000 dup=0 corrupt=0 ul=0.0Mbps dl=0.0Mbps lossless=False"
+  ]
+ },
+ "mem_after": [
+  3242.58203125,
+  2935.79296875
+ ],
+ "ue_processes_after_sigterm": 0,
+ "enb_log": "/tmp/d10-iso/log/enb-r1b-repro.log",
+ "trace_files": [
+  "enb-ue1-ebi5.jsonl",
+  "enb-ue128-ebi5.jsonl",
+  "enb-ue2-ebi5.jsonl",
+  "enb-ue256-ebi5.jsonl",
+  "enb-ue3-ebi5.jsonl",
+  "enb-ue384-ebi5.jsonl",
+  "enb-ue4-ebi5.jsonl",
+  "enb-ue5-ebi5.jsonl",
+  "enb-ue512-ebi5.jsonl",
+  "enb-ue6-ebi5.jsonl",
+  "enb-ue64-ebi5.jsonl",
+  "enb-ue7-ebi5.jsonl",
+  "enb-ue8-ebi5.jsonl",
+  "ue-ue1-ebi5.jsonl",
+  "ue-ue128-ebi5.jsonl",
+  "ue-ue2-ebi5.jsonl",
+  "ue-ue256-ebi5.jsonl",
+  "ue-ue3-ebi5.jsonl",
+  "ue-ue384-ebi5.jsonl",
+  "ue-ue4-ebi5.jsonl",
+  "ue-ue5-ebi5.jsonl",
+  "ue-ue512-ebi5.jsonl",
+  "ue-ue6-ebi5.jsonl",
+  "ue-ue64-ebi5.jsonl",
+  "ue-ue7-ebi5.jsonl",
+  "ue-ue8-ebi5.jsonl"
+ ],
+ "finished": "2026-11-27T12:19:36"
+}

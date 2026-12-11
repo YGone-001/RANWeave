@@ -1,0 +1,704 @@
+name: RANWeave CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# An explicit bash runs the steps with pipefail, so a failing command is not hidden by a pipe.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.cc }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cc: gcc
+            cxx: g++
+          - cc: clang
+            cxx: clang++
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+      - name: Build
+        run: make build
+      - name: Test
+        run: make test
+
+  sanitizers:
+    name: Test (ASan + UBSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+      # The ASan runtime of GCC 13 fails at startup under the 32-bit mmap randomisation of newer kernels.
+      - name: Reduce mmap randomisation
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake -S . -B cmake-build-asan -DCMAKE_BUILD_TYPE=Debug -DRANWEAVE_SANITIZE=address,undefined
+      - name: Build
+        run: cmake --build cmake-build-asan --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
+      - name: Test
+        run: ctest --test-dir cmake-build-asan --output-on-failure --no-tests=error
+      - name: Run isolated NR production registration and TUN acceptance
+        run: |
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-integration-asan --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-srb-asan --bearer-aware --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-drb-asan --full-bearer --repeat 1
+          for family in ipv6 ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-${family}-asan" \
+              --full-bearer --scenario "$family" --repeat 1
+          done
+          for profile in qos-ipv4 qos-ipv4v6 qos-wrong-transaction qos-release-pending; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-qos-asan/$profile" \
+              --full-bearer --scenario "$profile" --repeat 1
+          done
+          for profile in qos-rate-ipv4 qos-rate-ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-rate-asan/$profile" \
+              --full-bearer --scenario "$profile" --repeat 1 | tee "$profile-asan.log"
+            test "$(grep -c "^RANWEAVE-NR-RATE-COMPLETE $profile$" "$profile-asan.log")" = 1
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-integration-asan
+          path: |
+            nr-integration-asan/
+            nr-srb-asan/
+            nr-drb-asan/
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 gcovr
+      - name: Configure
+        run: cmake -S . -B cmake-build-coverage -DCMAKE_BUILD_TYPE=Debug -DRANWEAVE_COVERAGE=ON
+      - name: Build
+        run: cmake --build cmake-build-coverage --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
+      - name: Test
+        run: ctest --test-dir cmake-build-coverage --output-on-failure --no-tests=error
+      - name: Run isolated NR production registration and TUN acceptance
+        run: |
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-srb-coverage --bearer-aware --repeat 3
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-drb-coverage --full-bearer --repeat 3
+          for family in ipv6 ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-${family}-coverage" \
+              --full-bearer --scenario "$family" --repeat 3
+          done
+          set -o pipefail
+          for profile in qos-ipv4 qos-ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
+              --full-bearer --scenario "$profile" --repeat 3 | tee "$profile.log"
+            test "$(grep -c "^RANWEAVE-NR-QOS-MODIFICATION-COMPLETE $profile$" "$profile.log")" = 3
+          done
+          for profile in qos-rate-ipv4 qos-rate-ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-rate-coverage/$profile" \
+              --full-bearer --scenario "$profile" --repeat 3 | tee "$profile.log"
+            test "$(grep -c "^RANWEAVE-NR-RATE-COMPLETE $profile$" "$profile.log")" = 3
+          done
+          for profile in qos-wrong-transaction qos-release-pending; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
+              --full-bearer --scenario "$profile" --repeat 1
+          done
+          for scenario in drb-loss drb-tamper drb-pressure drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-drb-faults/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1
+          done
+          for scenario in barred loss mismatch command-mac unsupported-command protected-mac wrong-key missing-key capability transaction timeout release-pending; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-srb-faults/$scenario" \
+              --bearer-aware --scenario "$scenario" --repeat 1
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-integration-coverage
+          path: |
+            nr-integration-coverage/
+            nr-srb-coverage/
+            nr-srb-faults/
+            nr-drb-coverage/
+            nr-drb-faults/
+      - name: Report
+        run: |
+          # This file can only be emitted by the production gNB process.
+          test -s cmake-build-coverage/src/nr/gnb/CMakeFiles/gnb.dir/rls/udp_task.cpp.gcda
+          test -s cmake-build-coverage/src/platform/qos/CMakeFiles/qos-platform.dir/rate.cpp.gcda
+          # Verify execution of the codec and all entities in the ordinary C++ suite.
+          for file in encoder entity_tm entity_um entity_am func utils; do
+            test -s "cmake-build-coverage/src/lib/CMakeFiles/nr-rlc.dir/rlc/$file.cpp.gcda"
+          done
+          for file in codec tx rx; do
+            test -s "cmake-build-coverage/src/nr/common/CMakeFiles/nr-pdcp.dir/pdcp/$file.cpp.gcda"
+          done
+          for file in key_derivation security_context; do
+            test -s "cmake-build-coverage/src/nr/common/CMakeFiles/nr-security.dir/security/$file.cpp.gcda"
+          done
+          runtime_objects=(
+            src/nr/ue/CMakeFiles/ue.dir/rrc/bearer.cpp
+            src/nr/ue/CMakeFiles/ue.dir/nas/mm/messaging.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/rrc/bearer.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/ngap/context.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/srb.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/rrc_config.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/rrc_security.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/drb.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/drb_config.cpp
+            src/nr/common/CMakeFiles/nr-sdap.dir/sdap/entity.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/rrc/drb.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/ngap/session.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/gtp/task.cpp
+            src/nr/ue/CMakeFiles/ue.dir/rrc/drb.cpp
+            src/nr/ue/CMakeFiles/ue.dir/nas/sm/sap.cpp
+            src/nr/ue/CMakeFiles/ue.dir/tun/task.cpp
+          )
+          for object in "${runtime_objects[@]}"; do
+            test -s "cmake-build-coverage/$object.gcda"
+          done
+          report=cmake-build-coverage/report
+          mkdir -p "$report"
+          gcovr --root . --filter src/ --exclude 'src/(asn|ext)/' \
+                --gcov-ignore-parse-errors=negative_hits.warn \
+                --print-summary \
+                --json-summary "$report/summary.json" \
+                --html-details "$report/index.html" cmake-build-coverage | tee "$report/summary.txt"
+          { echo '```'; cat "$report/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: cmake-build-coverage/report/
+
+  # The production UE Attach -> Detach lifecycle runs in its own job: it starts
+  # two operating-system processes per case and binds real UDP sockets, so it
+  # must not share a runner with the ordinary unit matrix. Every case is blocking
+  # and the job asserts the peer result files, so a skipped or crashed run cannot
+  # be mistaken for a pass.
+  production-ue-lifecycle:
+    name: Production UE EPS lifecycle (two processes)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+      - name: Configure
+        run: cmake -S . -B cmake-build-lifecycle -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: |
+          cmake --build cmake-build-lifecycle --target lte-ue nr-tests --parallel "$(nproc)"
+          test -x cmake-build-lifecycle/lte-ue
+          test -x cmake-build-lifecycle/lte-uu-attach-peer
+      - name: Run the production UE lifecycle acceptance
+        run: |
+          set -euo pipefail
+          export RANWEAVE_RUN_TWO_PROCESS_ATTACH=1
+          cases=(
+            "lte/uu/lifecycle: the production ue attaches and detaches the same session over srb1"
+            "lte/uu/lifecycle: a duplicate attach accept does not repeat the ue attach completion"
+            "lte/uu/lifecycle: a peer that exits during detach leaves the ue without a deregistration"
+            "lte/uu/lifecycle: a corrupted detach accept fails nas integrity and is not acted on"
+            "lte/uu/lifecycle: attach-only keeps the d3 behaviour under the detach-capable peer"
+            "lte/uu/lifecycle: a duplicate detach accept does not repeat the release"
+            "lte/uu/idle: the production ue restores access with a service request from ecm-idle"
+            "lte/uu/idle: a network page wakes the production ue into a service request"
+            "lte/uu/idle: a page for another s-tmsi does not wake the production ue"
+            "lte/uu/idle: no page leaves the ue waiting until its bounded deadline"
+            "lte/uu/idle: a corrupted service request short mac is refused by the mme"
+            "lte/uu/idle: a peer that exits after paging leaves the ue unconnected"
+            "lte/uu/acceptance: a separate production ue process attaches through srb1"
+            "lte/uu/acceptance: an unreachable uu peer fails without using the legacy link"
+          )
+          index=0
+          for tc in "${cases[@]}"; do
+            index=$((index + 1))
+            log="lifecycle-${index}.log"
+            ./cmake-build-lifecycle/nr-tests --no-skip --test-case="$tc" 2>&1 | tee "$log"
+            grep -Eq "test cases: +1 \| +1 passed \| 0 failed" "$log"
+          done
+
+          # The main acceptance really completed an Attach and a Detach in one
+          # session on the same security context.
+          grep -q "result=COMPLETE" /tmp/ranweave-uu-lifecycle/peer.result
+          grep -q "uplink_nas_transports=4" /tmp/ranweave-uu-lifecycle/peer.result
+          grep -q "detach_request=0745010bf664f02000010112345678" /tmp/ranweave-uu-lifecycle/peer.result
+          grep -q "detach_ul_count=2" /tmp/ranweave-uu-lifecycle/peer.result
+          grep -q "detach_dl_count=2" /tmp/ranweave-uu-lifecycle/peer.result
+          grep -q "enb_context_released=1" /tmp/ranweave-uu-lifecycle/peer.result
+          grep -q "EPS Detach accepted; State=EMM_DEREGISTERED" /tmp/ranweave-uu-lifecycle/ue.log
+
+          # ECM-IDLE access restoration: one Attach, one release, one Service
+          # Request, and a second Initial Context Setup.
+          grep -q "result=COMPLETE" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "initial_ue_messages=2" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "release_command_sent=1" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "release_complete=1" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "idle_retained=1" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "service_request_verified=1" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "sr_count=2" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "context_restored=1" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "ecm_connected=1" /tmp/ranweave-uu-idle-sr/peer.result
+          grep -q "EPS Service Request sent in RRCConnectionSetupComplete" /tmp/ranweave-uu-idle-sr/ue.log
+          grep -q "EPS Service Request accepted; AS security restored; ECM-CONNECTED" /tmp/ranweave-uu-idle-sr/ue.log
+
+          # Paging: a real PCCH page that the idle UE matches by S-TMSI.
+          grep -q "paging_sent=1" /tmp/ranweave-uu-idle-paging/peer.result
+          grep -q "service_request_verified=1" /tmp/ranweave-uu-idle-paging/peer.result
+          grep -q "context_restored=1" /tmp/ranweave-uu-idle-paging/peer.result
+          grep -q "PCCH Paging matched the UE identity (MMEC=1 M-TMSI=0x12345678)" /tmp/ranweave-uu-idle-paging/ue.log
+
+          # A page for another identity, an absent page, a corrupted short MAC
+          # and a peer that leaves must all fail the restoration.
+          grep -q "paging_wrong_identity=1" /tmp/ranweave-uu-idle-wrong-page/peer.result
+          grep -q "service_request_verified=0" /tmp/ranweave-uu-idle-wrong-page/peer.result
+          grep -q "paging_sent=0" /tmp/ranweave-uu-idle-no-page/peer.result
+          grep -q "injected_bad_service_mac=1" /tmp/ranweave-uu-idle-bad-mac/peer.result
+          grep -q "context_restored=0" /tmp/ranweave-uu-idle-peer-exit/peer.result
+          test "$(grep -c "EPS Detach accepted" /tmp/ranweave-uu-dup-detach/ue.log)" -eq 1
+
+          # The injected failure really was injected and really was refused.
+          grep -q "injected_corruption=1" /tmp/ranweave-uu-bad-mac/peer.result
+          grep -q "EPS NAS integrity verification failed" /tmp/ranweave-uu-bad-mac/ue.log
+          ! grep -q "EPS Detach accepted" /tmp/ranweave-uu-bad-mac/ue.log
+
+          # No case may leave a child behind.
+          ! pgrep -af "cmake-build-lifecycle/(lte-ue|lte-uu-attach-peer)"
+      - name: Report
+        if: always()
+        run: |
+          for log in lifecycle-*.log; do
+            if [ -f "$log" ]; then
+              { echo "### $log"; echo '```'; cat "$log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+  # The DRB user plane is blocking. The cases drive the production
+  # PDCP/RLC/Uu/S1-U classes over real loopback UDP sockets and real GTP-U
+  # datagrams; they need no TUN and no privilege, so they run in the ordinary
+  # runner rather than behind a skip.
+  production-ue-user-plane:
+    name: Production DRB GTP-U User Plane (deterministic, blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+      - name: Configure
+        run: cmake -S . -B cmake-build-user-plane -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build cmake-build-user-plane --target nr-tests --parallel "$(nproc)"
+      - name: Run the DRB user-plane acceptance
+        run: |
+          set -euo pipefail
+          ./cmake-build-user-plane/nr-tests --no-version --test-case="lte/drb/*" 2>&1 | tee user-plane.log
+          grep -Eq "test cases: +5 \| +5 passed \| 0 failed" user-plane.log
+          # The capability statement is part of the gate: the component-level
+          # user-plane flags are true and the production-UE end-to-end flags are
+          # false on this evidence.
+          ./cmake-build-user-plane/nr-tests --no-version \
+            --test-case="lte/handover/live: the capability model names every missing live prerequisite" 2>&1 | tee live.log
+          grep -Eq "test cases: +1 \| +1 passed \| 0 failed" live.log
+          ! pgrep -af "cmake-build-user-plane/nr-tests"
+      - name: Report
+        if: always()
+        run: |
+          for log in user-plane.log live.log; do
+            if [ -f "$log" ]; then
+              { echo "### $log"; echo '```'; cat "$log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+  # One privileged integration only, in its own job and its own network
+  # namespace, so the ordinary matrix stays unprivileged and this case cannot
+  # silently pass by running in the control-plane-only mode the rest of the
+  # suite deliberately uses. It needs a real kernel TUN device and the root
+  # capability to create one, which is what the runner's kernel provides and
+  # what a non-root suite must never assume.
+  # The production UE process, the production eNB and an independent
+  # deterministic SGW-U/PGW-U run in three OS processes and two isolated
+  # network namespaces. Real TUNs, real GTP-U and real ICMP/UDP/TCP. It is
+  # blocking and never skipped: the case itself is marked skip only so the
+  # unprivileged matrix does not run it; this job forces it with --no-skip and
+  # requires both of its own sentinels.
+  production-ue-tun-user-plane:
+    name: Production UE DRB TUN End-to-End User Plane (multi-process, blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 tcpdump
+      - name: Configure
+        run: cmake -S . -B cmake-build-d7 -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: |
+          cmake --build cmake-build-d7 --target nr-tests lte-ue lte-enb lte-uu-user-plane-peer lte-uu-sgw-peer \
+            lte-uu-traffic-probe --parallel "$(nproc)"
+          for binary in nr-tests lte-ue lte-enb lte-uu-user-plane-peer lte-uu-sgw-peer lte-uu-traffic-probe; do
+            test -x "cmake-build-d7/$binary"
+          done
+      - name: Verify the TUN device node
+        run: |
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+      - name: Run the multi-process TUN user-plane acceptance
+        run: |
+          sudo unshare --net --mount --pid --fork --mount-proc -- bash -euo pipefail -c '
+            ip link set lo up
+            export RANWEAVE_RUN_PRIVILEGED_TUN_TESTS=1
+            export RANWEAVE_SKIP_OPTIONAL_IPERF3=1
+            ./cmake-build-d7/nr-tests --no-skip \
+              --test-case="lte/d7/acceptance: the production ue carries tun ip traffic over drb and gtpu end to end" \
+              2>&1 | tee d7-user-plane.log
+            grep -q "RANWEAVE-PHASE18D7-PRIVILEGED-EXECUTED" d7-user-plane.log
+            grep -q "RANWEAVE-PHASE18D7-PRIVILEGED-COMPLETE" d7-user-plane.log
+            grep -Eq "test cases: +1 \| +1 passed \| 0 failed" d7-user-plane.log
+            test -s reports/evidence/phase-18-f-b6-d7/traffic-summary.json
+            grep -q "\"map_updates\": 2" reports/evidence/phase-18-f-b6-d7/traffic-summary.json
+            grep -q "\"active_generation\": 2" reports/evidence/phase-18-f-b6-d7/traffic-summary.json
+            grep -q "\"retired_teids\": \"1358954497\"" reports/evidence/phase-18-f-b6-d7/traffic-summary.json
+            grep -q "DRB user-plane statistics:" reports/evidence/phase-18-f-b6-d7/ue.log
+            grep -q "DRB user plane ready for LTE UE" reports/evidence/phase-18-f-b6-d7/enb.log
+            grep -q "complete ul=" reports/evidence/phase-18-f-b6-d7/sgw-upgw.log
+            ! pgrep -af "cmake-build-d7/(lte-ue|lte-uu-user-plane-peer|lte-uu-sgw-peer)"
+            ! ip netns list | grep -q "d7ran-"
+          '
+      - name: Run isolated LTE IPv6 and IPv4v6 production acceptance
+        run: |
+          set -o pipefail
+          for family in ipv6 ipv4v6; do
+            sudo python3 tools/lte-dual-stack-integration.py cmake-build-d7 "lte-${family}-evidence" \
+              --scenario "$family" --repeat 3 | tee "lte-${family}.log"
+            test "$(grep -c "^RANWEAVE-LTE-DUAL-STACK-COMPLETE $family$" "lte-${family}.log")" = 3
+          done
+      - name: Run isolated LTE bearer modification acceptance
+        run: |
+          set -o pipefail
+          for family in ipv4 ipv4v6; do
+            sudo python3 tools/lte-dual-stack-integration.py cmake-build-d7 "lte-modify-$family" \
+              --modify --scenario "$family" --repeat 3 | tee "lte-modify-$family.log"
+            test "$(grep -c "^RANWEAVE-LTE-MODIFICATION-COMPLETE $family$" "lte-modify-$family.log")" = 3
+          done
+      - name: Run isolated LTE rate-control acceptance
+        run: |
+          set -o pipefail
+          for family in ipv4 ipv4v6; do
+            sudo python3 tools/lte-dual-stack-integration.py cmake-build-d7 "lte-rate-$family" \
+              --rates --scenario "$family" --repeat 3 | tee "lte-rate-$family.log"
+            test "$(grep -c "^RANWEAVE-LTE-RATE-COMPLETE $family$" "lte-rate-$family.log")" = 3
+          done
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d7-user-plane-evidence
+          path: |
+            d7-user-plane.log
+            lte-ipv6.log
+            lte-ipv4v6.log
+            reports/evidence/phase-18-f-b6-d7/
+
+  privileged-tun:
+    name: Privileged LTE Mobility TUN Integration
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+      - name: Configure
+        run: cmake -S . -B cmake-build-privileged -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build cmake-build-privileged --target nr-tests --parallel "$(nproc)"
+      - name: Verify the TUN device node
+        run: |
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+      - name: Verify root and a private network namespace
+        run: |
+          sudo bash -c 'test "$(id -u)" = "0"'
+          sudo unshare --net -- bash -c 'test "$(id -u)" = "0" && ip link set lo up && ip link show lo'
+      - name: Run the privileged TUN integration
+        run: |
+          sudo unshare --net -- bash -euo pipefail -c '
+            ip link set lo up
+            test "$(id -u)" = "0"
+            test -c /dev/net/tun
+            export RANWEAVE_RUN_PRIVILEGED_TUN_TESTS=1
+            ./cmake-build-privileged/nr-tests \
+              --no-skip \
+              --test-case="lte/ue_mobility_target: real TUN mobility restoration and user-plane round trip" \
+              2>&1 | tee privileged-tun.log
+
+            # A skipped case never reaches its own body, so it prints neither
+            # sentinel and the job must not be able to call that a pass.
+            grep -q "RANWEAVE-PRIVILEGED-TUN-EXECUTED" privileged-tun.log
+            grep -q "RANWEAVE-PRIVILEGED-TUN-COMPLETE" privileged-tun.log
+            grep -Eq "test cases: +1 \| +1 passed \| 0 failed" privileged-tun.log
+
+            # The case must really have built a kernel TUN and moved IPv4
+            # through it in both directions. These come from the production
+            # target eNBs own per-UE user-plane statistics, so a run that fell
+            # back to control-plane-only mode reports zeros and fails here
+            # instead of being mistaken for a success.
+            grep -q "radio-ul=1/" privileged-tun.log
+            grep -q "s1u-ul=1/" privileged-tun.log
+            grep -q "radio-dl=1/" privileged-tun.log
+            grep -q "s1u-dl=1/" privileged-tun.log
+            grep -q "drops(malformed/unknown-teid)=0/1" privileged-tun.log
+            grep -q "UE Context Release Command received" privileged-tun.log
+            grep -q "Released S1 context of LTE UE" privileged-tun.log
+            ! grep -q "control-plane-only" privileged-tun.log
+          '
+      # The multi-round dedicated-bearer restoration is a second skipped case
+      # and is run as its own invocation, with its own log and its own
+      # sentinels, so one case's pass cannot be mistaken for the other's.
+      - name: Run the privileged dedicated-bearer multi-round integration
+        run: |
+          sudo unshare --net -- bash -euo pipefail -c '
+            ip link set lo up
+            test "$(id -u)" = "0"
+            test -c /dev/net/tun
+            export RANWEAVE_RUN_PRIVILEGED_TUN_TESTS=1
+            ./cmake-build-privileged/nr-tests \
+              --no-skip \
+              --test-case="lte/ue_mobility_target: a dedicated bearer with a non-empty TFT survives three paging restorations on a real TUN" \
+              2>&1 | tee privileged-tun-p17.log
+
+            # A skipped case never reaches its own body, so it prints neither
+            # sentinel and the job must not be able to call that a pass.
+            grep -q "RANWEAVE-PHASE17-PRIVILEGED-EXECUTED" privileged-tun-p17.log
+            grep -q "RANWEAVE-PHASE17-PRIVILEGED-COMPLETE" privileged-tun-p17.log
+            grep -Eq "test cases: +1 \| +1 passed \| 0 failed" privileged-tun-p17.log
+
+            # Three complete Paging restorations of one registration: three
+            # matched pages, three Service Requests, three restorations and no
+            # second Attach.
+            grep -q "Paging statistics: indications=3 matched=3 ignored=0" privileged-tun-p17.log
+            grep -q "service-requests=3 restorations=3 restoration-failures=0" privileged-tun-p17.log
+            test "$(grep -c "State=ATTACH_REQUEST_SENT" privileged-tun-p17.log)" -eq 1
+            test "$(grep -c "State=ATTACH_COMPLETE_SENT" privileged-tun-p17.log)" -eq 1
+
+            # The radio answer form: one bearer-inventory declaration to the
+            # fresh cell and two compact Service Requests to the cell that had
+            # since confirmed the roles.
+            test "$(grep -c "bearer-inventory Service Request sent for the network-triggered restoration" privileged-tun-p17.log)" -eq 1
+            test "$(grep -c "compact EPS Service Request sent for the network-triggered restoration" privileged-tun-p17.log)" -eq 2
+            grep -q "bootstrap=DECLARE_REQUIRED" privileged-tun-p17.log
+            grep -q "bootstrap=ROLES_RETAINED" privileged-tun-p17.log
+
+            # Every round restored both bearers at its own access generation.
+            grep -q "confirm-gen=1" privileged-tun-p17.log
+            grep -q "confirm-gen=2" privileged-tun-p17.log
+            grep -q "confirm-gen=3" privileged-tun-p17.log
+
+            # Independent user plane on both bearers: the UE moved one packet
+            # per direction per bearer per round, and the eNB forwarded the
+            # same six each way. A control-plane-only run reports zeros here.
+            grep -q "dedicated-ul=3 dedicated-dl=3" privileged-tun-p17.log
+            grep -q "tun-ul=6/" privileged-tun-p17.log
+            grep -q "tun-dl=6/" privileged-tun-p17.log
+            grep -q "radio-ul=6/" privileged-tun-p17.log
+            grep -q "radio-dl=6/" privileged-tun-p17.log
+            grep -q "s1u-ul=6/" privileged-tun-p17.log
+            grep -q "s1u-dl=6/" privileged-tun-p17.log
+
+            # Previous-round transport stays dead and is classified, not
+            # delivered and not able to disturb the bearer that replaced it.
+            grep -q "Dropped S1-U T-PDU for retired TEID" privileged-tun-p17.log
+            grep -q "GTP-U End Marker for retired tunnel TEID" privileged-tun-p17.log
+            grep -q "drops(malformed/teid/peer/inactive)=0/0/0/0" privileged-tun-p17.log
+            ! grep -q "control-plane-only" privileged-tun-p17.log
+          '
+      # The connected-mode handover acceptance is a third skipped case: two
+      # real eNBs, one running UE and an isolated MME relay. It gets its own
+      # invocation, its own log and its own sentinels, so one case's pass
+      # cannot be mistaken for another's.
+      - name: Run the privileged connected-mode handover acceptance
+        run: |
+          sudo unshare --net -- bash -euo pipefail -c '
+            ip link set lo up
+            test "$(id -u)" = "0"
+            test -c /dev/net/tun
+            export RANWEAVE_RUN_PRIVILEGED_TUN_TESTS=1
+            ./cmake-build-privileged/nr-tests \
+              --no-skip \
+              --test-case="lte/handover/acceptance: a connected-mode handover executes end to end between two real eNBs" \
+              2>&1 | tee privileged-tun-p18d.log
+
+            # A skipped case never reaches its own body, so it prints neither
+            # sentinel and the job must not be able to call that a pass.
+            grep -q "RANWEAVE-PHASE18D-PRIVILEGED-EXECUTED" privileged-tun-p18d.log
+            grep -q "RANWEAVE-PHASE18D-PRIVILEGED-COMPLETE" privileged-tun-p18d.log
+            grep -Eq "test cases: +1 \| +1 passed \| 0 failed" privileged-tun-p18d.log
+
+            # Exactly one Attach: a connected-mode handover is not an Attach
+            # and must not fall back to a Service Request either.
+            test "$(grep -c "State=ATTACH_REQUEST_SENT" privileged-tun-p18d.log)" -eq 1
+            test "$(grep -c "State=ATTACH_COMPLETE_SENT" privileged-tun-p18d.log)" -eq 1
+            ! grep -q "compact EPS Service Request" privileged-tun-p18d.log
+            ! grep -q "bearer-inventory Service Request" privileged-tun-p18d.log
+
+            # The UE consumed the command in its own runtime and moved its
+            # radio transport to the authorized target cell, and the target
+            # verified the arrival in its own production receive path.
+            grep -q "S1 context established (eNB-UE-S1AP-ID=1, MME-UE-S1AP-ID=201)" privileged-tun-p18d.log
+            grep -q "Connected-mode handover command accepted (MME-UE-S1AP-ID=201)" privileged-tun-p18d.log
+            grep -q "SIMULATED_HANDOVER_ACCESS sent to the target cell" privileged-tun-p18d.log
+            grep -q "Verified handover arrival of LTE UE 7 to this cell from eNB 74565" privileged-tun-p18d.log
+
+            # The transaction reached the intentional final state and stopped
+            # there: no source release and no core path update is claimed.
+            grep -q "AWAITING_CORE_PATH_UPDATE" privileged-tun-p18d.log
+
+            # Real IPv4 crossed a kernel TUN in both directions on both bearers
+            # and the dedicated bearer carried its own flow. A run that stayed
+            # control-plane-only reports zeros here.
+            grep -q "tun-ul=2/" privileged-tun-p18d.log
+            grep -q "tun-dl=2/" privileged-tun-p18d.log
+            grep -q "dedicated-ul=1 dedicated-dl=1" privileged-tun-p18d.log
+            grep -q "LTE UE shutdown complete" privileged-tun-p18d.log
+            ! grep -q "control-plane-only" privileged-tun-p18d.log
+          '
+      # The isolated core path migration and source release is a fourth skipped
+      # case: the accepted handover sequence extended past its own boundary
+      # into a real SGW forwarding-map switch and an MME-authorized source
+      # release. It gets its own invocation, its own log and its own sentinels,
+      # so one case's pass cannot be mistaken for another's.
+      - name: Run the privileged core path migration and source release acceptance
+        run: |
+          sudo unshare --net -- bash -euo pipefail -c '
+            ip link set lo up
+            test "$(id -u)" = "0"
+            test -c /dev/net/tun
+            export RANWEAVE_RUN_PRIVILEGED_TUN_TESTS=1
+            ./cmake-build-privileged/nr-tests \
+              --no-skip \
+              --test-case="lte/handover/acceptance: mme-controlled core path migration and source release complete an isolated s1 handover" \
+              2>&1 | tee privileged-tun-p18e.log
+
+            # A skipped case never reaches its own body, so it prints neither
+            # sentinel and the job must not be able to call that a pass.
+            grep -q "RANWEAVE-PHASE18E-PRIVILEGED-EXECUTED" privileged-tun-p18e.log
+            grep -q "RANWEAVE-PHASE18E-PRIVILEGED-COMPLETE" privileged-tun-p18e.log
+            grep -Eq "test cases: +1 \| +1 passed \| 0 failed" privileged-tun-p18e.log
+
+            # The isolated SGW really installed the replacement and the MME
+            # verified it against the map it read back, rather than trusting
+            # the answer it asked for.
+            grep -q "Isolated SGW holds the source downlink path" privileged-tun-p18e.log
+            grep -q "Isolated SGW published downlink path generation 2" privileged-tun-p18e.log
+            grep -q "Isolated MME confirmed downlink path generation 2" privileged-tun-p18e.log
+
+            # The old-path End Marker was classified as a control message and
+            # released nothing.
+            grep -q "Isolated SGW sent an End Marker on the old path" privileged-tun-p18e.log
+            grep -q "GTP-U End Marker for active tunnel TEID" privileged-tun-p18e.log
+
+            # The source was released by an MME decision, through a real
+            # encoded command, and answered with a real encoded Complete. The
+            # source TEIDs are retired and the old-path packet is refused.
+            grep -q "Isolated MME sent a UE Context Release Command (radioNetwork/successful-handover)" privileged-tun-p18e.log
+            grep -q "Released the source S1 context of LTE UE 7 for a completed handover" privileged-tun-p18e.log
+            grep -q "Isolated MME verified the UE Context Release Complete" privileged-tun-p18e.log
+            grep -q "Dropped S1-U T-PDU for retired TEID" privileged-tun-p18e.log
+            grep -q "no idle-release notification was sent" privileged-tun-p18e.log
+
+            # Exactly one Attach: a handover is not an Attach and the release is
+            # not an idle Service Request.
+            test "$(grep -c "State=ATTACH_REQUEST_SENT" privileged-tun-p18e.log)" -eq 1
+            test "$(grep -c "State=ATTACH_COMPLETE_SENT" privileged-tun-p18e.log)" -eq 1
+            ! grep -q "compact EPS Service Request" privileged-tun-p18e.log
+            ! grep -q "bearer-inventory Service Request" privileged-tun-p18e.log
+
+            # Real IPv4 crossed a kernel TUN in both directions before and after
+            # the migration: four uplink datagrams and six downlink ones. A run
+            # that stayed control-plane-only reports zeros here.
+            grep -q "tun-ul=4/" privileged-tun-p18e.log
+            grep -q "tun-dl=6/" privileged-tun-p18e.log
+            grep -q "LTE UE shutdown complete" privileged-tun-p18e.log
+            ! grep -q "control-plane-only" privileged-tun-p18e.log
+          '
+      - name: Report
+        if: always()
+        run: |
+          for log in privileged-tun.log privileged-tun-p17.log privileged-tun-p18d.log privileged-tun-p18e.log; do
+            if [ -f "$log" ]; then
+              { echo "### $log"; echo '```'; cat "$log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "The privileged TUN integration produced no $log at all." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+  harness-resource-tests:
+    name: Harness resource and memory model tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Run harness unit tests
+        run: python3 -m unittest discover -s tools/tests -v
+
+  standalone-rat:
+    name: Standalone ${{ matrix.rat }} closure
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rat: LTE
+            lte: "ON"
+            nr: "OFF"
+            binaries: "lte-enb lte-ue"
+            forbidden: "libgnb.a|libue.a|libnr-*.a|libasn-ngap.a|libasn-rrc.a"
+          - rat: NR
+            lte: "OFF"
+            nr: "ON"
+            binaries: "nr-gnb nr-ue nr-cli"
+            forbidden: "liblte-*.a|libasn-lte-rrc.a"
+    env:
+      BUILD_LTE: ${{ matrix.lte }}
+      BUILD_NR: ${{ matrix.nr }}
+      REQUIRED_BINARIES: ${{ matrix.binaries }}
+      FORBIDDEN_ARCHIVES: ${{ matrix.forbidden }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+      - name: Build standalone production targets
+        run: |
+          cmake -S . -B cmake-build-standalone -DCMAKE_BUILD_TYPE=Release \
+            -DRANWEAVE_BUILD_LTE="$BUILD_LTE" -DRANWEAVE_BUILD_NR="$BUILD_NR"
+          cmake --build cmake-build-standalone --parallel "$(nproc)"
+      - name: Verify executable and archive closure
+        run: |
+          for binary in $REQUIRED_BINARIES; do
+            test -x "cmake-build-standalone/$binary"
+          done
+          IFS='|' read -r -a forbidden <<< "$FORBIDDEN_ARCHIVES|libcommon-lib.a"
+          for archive in "${forbidden[@]}"; do
+            test -z "$(find cmake-build-standalone -name "$archive" -print)"
+          done

@@ -1,0 +1,76 @@
+{
+ "result": "COMPLETE",
+ "files": {
+  "s1-mme-s1u.pcap": {
+   "bytes": 59512,
+   "packets": 48,
+   "interface": "d10e0",
+   "ns": "d10epc",
+   "filter": null
+  },
+  "pdn-inner.pcap": {
+   "bytes": 56664,
+   "packets": 40,
+   "interface": "d10tun",
+   "ns": "d10epc",
+   "filter": null
+  },
+  "s1u-veth.pcap": {
+   "bytes": 59512,
+   "packets": 48,
+   "interface": "d10e1",
+   "ns": "d10ue",
+   "filter": null
+  },
+  "uu-loopback.pcap": {
+   "bytes": 726760,
+   "packets": 9437,
+   "interface": "lo",
+   "ns": "d10ue",
+   "filter": [
+    "udp",
+    "port",
+    "47100"
+   ]
+  },
+  "ue-tun.pcap": {
+   "bytes": 7104,
+   "packets": 5,
+   "interface": "d10u0010",
+   "ns": "d10ue",
+   "filter": null
+  }
+ },
+ "indices": {
+  "1": {
+   "ip": "10.80.0.2",
+   "probe_ok": false
+  },
+  "2": {
+   "ip": "10.80.0.3",
+   "probe_ok": false
+  },
+  "64": {
+   "ip": "10.80.0.64",
+   "probe_ok": false
+  },
+  "128": {
+   "ip": "10.80.0.128",
+   "probe_ok": true
+  },
+  "256": {
+   "ip": "10.80.1.1",
+   "probe_ok": true
+  },
+  "384": {
+   "ip": "10.80.1.129",
+   "probe_ok": true
+  },
+  "512": {
+   "ip": "10.80.2.1",
+   "probe_ok": true
+  }
+ },
+ "preflight": {},
+ "ue_tun": "d10u0010"
+}

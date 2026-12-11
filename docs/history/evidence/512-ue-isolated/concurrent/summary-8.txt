@@ -1,0 +1,1 @@
+level=8 size=36 count=200000 duration=180s ok=0 fail=8 sent=1600000 received=2464 total_loss=1597536 total_corrupt=0

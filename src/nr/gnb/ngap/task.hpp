@@ -1,0 +1,205 @@
+#pragma once
+
+#include <deque>
+#include <optional>
+#include <unordered_map>
+
+#include <nr/gnb/nts.hpp>
+#include <nr/gnb/types.hpp>
+#include <lib/app/monitor.hpp>
+#include <utils/logger.hpp>
+#include <utils/nts.hpp>
+
+extern "C"
+{
+    struct ASN_NGAP_NGAP_PDU;
+    struct ASN_NGAP_NGSetupResponse;
+    struct ASN_NGAP_NGSetupFailure;
+    struct ASN_NGAP_ErrorIndication;
+    struct ASN_NGAP_DownlinkNASTransport;
+    struct ASN_NGAP_RerouteNASRequest;
+    struct ASN_NGAP_PDUSessionResourceSetupRequest;
+    struct ASN_NGAP_PDUSessionResourceModifyRequest;
+    struct ASN_NGAP_PDUSessionResourceSetupItemSURes;
+    struct ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes;
+    struct ASN_NGAP_InitialContextSetupRequest;
+    struct ASN_NGAP_UEContextReleaseCommand;
+    struct ASN_NGAP_UEContextModificationRequest;
+    struct ASN_NGAP_AMFConfigurationUpdate;
+    struct ASN_NGAP_OverloadStart;
+    struct ASN_NGAP_OverloadStop;
+    struct ASN_NGAP_PDUSessionResourceReleaseCommand;
+    struct ASN_NGAP_Paging;
+}
+
+namespace nr::gnb
+{
+
+class SctpTask;
+class GnbRrcTask;
+class GtpTask;
+class GnbAppTask;
+
+int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu, Logger &logger);
+
+class NgapTask : public NtsTask
+{
+  private:
+    TaskBase *m_base;
+    std::unique_ptr<Logger> m_logger;
+
+    std::unordered_map<int, NgapAmfContext *> m_amfCtx;
+    std::unordered_map<int, NgapUeContext *> m_ueCtx;
+    struct PendingContext
+    {
+        uint64_t token;
+        asn::Unique<ASN_NGAP_InitialContextSetupRequest> request;
+        std::deque<OctetString> downlink;
+    };
+    struct StagedSession
+    {
+        int psi;
+        std::unique_ptr<PduSessionResource> resource;
+        OctetString responseTransfer;
+        bearer::Binding binding{};
+    };
+    struct FlowModification
+    {
+        bearer::Binding previous;
+        bearer::Binding candidate;
+        uint8_t confirmedQfi{};
+        std::optional<QosFlowAttributes> attributes;
+    };
+    struct DeferredRelease
+    {
+        std::set<int> sessions;
+        OctetString nas;
+    };
+    struct PendingData
+    {
+        uint64_t token{};
+        uint64_t epoch{};
+        std::vector<StagedSession> additions;
+        std::vector<std::pair<int, NgapCause>> failures;
+        std::set<int> releases;
+        bool awaitingGtp{};
+        std::optional<FlowModification> modification{};
+        int ratePsi{};
+        OctetString rateNas;
+        std::optional<DeferredRelease> releaseAfterRate;
+    };
+    std::unordered_map<int, PendingData> m_pendingData;
+    uint64_t m_nextDataToken{};
+    enum class UeRateProcedure
+    {
+        ContextModification,
+        SessionSetup,
+    };
+
+    struct PendingUeRate
+    {
+        uint64_t token;
+        uint64_t epoch;
+        qos::RatePair rate;
+        std::optional<int64_t> newAmfId;
+        UeRateProcedure procedure;
+    };
+    std::unordered_map<int, PendingUeRate> m_pendingUeRate;
+
+    std::unordered_map<int, PendingContext> m_pendingContext;
+    uint64_t m_nextSecurityTransaction{};
+
+    int64_t m_ueNgapIdCounter;
+    uint32_t m_downlinkTeidCounter;
+    bool m_isInitialized;
+
+    friend class GnbCmdHandler;
+
+  public:
+    explicit NgapTask(TaskBase *base);
+    ~NgapTask() override = default;
+
+  protected:
+    void onStart() override;
+    void onLoop() override;
+    void onQuit() override;
+
+  private:
+    /* Utility functions */
+    void createAmfContext(const GnbAmfConfig &config);
+    NgapAmfContext *findAmfContext(int ctxId);
+    void createUeContext(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
+    NgapUeContext *findUeContext(int ctxId);
+    NgapUeContext *findUeByRanId(int64_t ranUeNgapId);
+    NgapUeContext *findUeByAmfId(int64_t amfUeNgapId);
+    NgapUeContext *findUeByNgapIdPair(int amfCtxId, const NgapIdPair &idPair);
+    void deleteUeContext(int ueId);
+    void deleteAmfContext(int amfId);
+
+    /* Interface management */
+    void handleAssociationSetup(int amfId, int ascId, int inCount, int outCount);
+    void handleAssociationShutdown(int amfId);
+    void sendNgSetupRequest(int amfId);
+    void sendErrorIndication(int amfId, NgapCause cause = NgapCause::Protocol_unspecified, int ueId = 0);
+    void receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg);
+    void receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg);
+    void receiveErrorIndication(int amfId, ASN_NGAP_ErrorIndication *msg);
+    void receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfigurationUpdate *msg);
+    void receiveOverloadStart(int amfId, ASN_NGAP_OverloadStart *msg);
+    void receiveOverloadStop(int amfId, ASN_NGAP_OverloadStop *msg);
+
+    /* Message transport */
+    void sendNgapNonUe(int amfId, ASN_NGAP_NGAP_PDU *pdu);
+    void sendNgapUeAssociated(int ueId, ASN_NGAP_NGAP_PDU *pdu);
+    void handleSctpMessage(int amfId, uint16_t stream, const UniqueBuffer &buffer);
+    bool handleSctpStreamId(int amfId, int stream, const ASN_NGAP_NGAP_PDU &pdu);
+
+    /* NAS transport */
+    void handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t rrcEstablishmentCause,
+                                   const std::optional<GutiMobileIdentity> &sTmsi, uint64_t epoch = 0);
+    void handleUplinkNasTransport(int ueId, const OctetString &nasPdu);
+    void receiveDownlinkNasTransport(int amfId, ASN_NGAP_DownlinkNASTransport *msg);
+    void deliverDownlinkNas(int ueId, OctetString &&nasPdu);
+    void sendNasNonDeliveryIndication(int ueId, const OctetString &nasPdu, NgapCause cause);
+    void receiveRerouteNasRequest(int amfId, ASN_NGAP_RerouteNASRequest *msg);
+
+    /* PDU session management */
+    void receiveSessionResourceModifyRequest(int amfId, ASN_NGAP_PDUSessionResourceModifyRequest *msg);
+    void sendSessionModifyResponse(int ueId, int psi, uint8_t confirmedQfi, std::optional<NgapCause> failure);
+    void applyFlowModification(NgapUeContext &ue, PendingData &pending);
+    void receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSessionResourceSetupRequest *msg);
+    void receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessionResourceReleaseCommand *msg);
+    std::optional<NgapCause> preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource);
+    void commitPduSessionResource(NgapUeContext *ue, std::unique_ptr<PduSessionResource> resource);
+
+    void completeData(const NmGnbRrcToNgap &result);
+    void completeDataTransport(const NmGnbGtpToNgap &result);
+    void sendDataSetup(NgapUeContext *ue, PendingData &pending, bool accepted);
+    void startSessionRelease(NgapUeContext &ue, std::set<int> sessions, OctetString nas);
+    void releaseSessions(NgapUeContext *ue, const std::set<int> &psIds, bool transportReleased = false);
+    void sendSessionSetupResponse(int id, const std::vector<ASN_NGAP_PDUSessionResourceSetupItemSURes *> &success,
+                                  const std::vector<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *> &failed);
+
+    /* UE context management */
+    void receiveInitialContextSetup(int amfId, ASN_NGAP_InitialContextSetupRequest *msg);
+    void completeInitialContext(NgapUeContext *ue, ASN_NGAP_InitialContextSetupRequest *msg);
+    void securityResult(const NmGnbRrcToNgap &result);
+    void failInitialSecurity(NgapUeContext *ue, bool incompatibleAlgorithms);
+    void receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand *msg);
+    void receiveContextModification(int amfId, ASN_NGAP_UEContextModificationRequest *msg);
+    void queueUeRate(NgapUeContext &ue, qos::RatePair rate, UeRateProcedure procedure,
+                     std::optional<int64_t> newAmfId = {});
+    bool completeUeRate(const NmGnbGtpToNgap &result);
+    void sendContextModificationOutcome(int ueId, std::optional<NgapCause> failure);
+    void sendContextRelease(int ueId, NgapCause cause);
+
+    /* NAS Node Selection */
+    NgapAmfContext *selectAmf(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
+    NgapAmfContext *selectNewAmfForReAllocation(int ueId, int initiatedAmfId, int amfSetId);
+
+    /* Radio resource control */
+    void handleRadioLinkFailure(int ueId);
+    void receivePaging(int amfId, ASN_NGAP_Paging *msg);
+};
+
+} // namespace nr::gnb

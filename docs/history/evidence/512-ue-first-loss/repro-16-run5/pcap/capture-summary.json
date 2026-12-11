@@ -1,0 +1,83 @@
+{
+ "captures": [
+  {
+   "ns": "d10ue",
+   "iface": "lo",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/uu.pcap",
+   "filter": "udp port 47100"
+  },
+  {
+   "ns": "d10ue",
+   "iface": "d10e1",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/s1u-ue.pcap",
+   "filter": "udp port 2152"
+  },
+  {
+   "ns": "d10epc",
+   "iface": "d10e0",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/s1u-epc.pcap",
+   "filter": "udp port 2152"
+  },
+  {
+   "ns": "d10epc",
+   "iface": "d10tun",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/echo-tun.pcap",
+   "filter": "udp"
+  },
+  {
+   "ns": "d10ue",
+   "iface": "d10u0010",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/ue1-tun.pcap",
+   "filter": "udp"
+  },
+  {
+   "ns": "d10ue",
+   "iface": "d10u0020",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/ue2-tun.pcap",
+   "filter": "udp"
+  },
+  {
+   "ns": "d10ue",
+   "iface": "d10u0160",
+   "file": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/ue16-tun.pcap",
+   "filter": "udp"
+  }
+ ],
+ "files": {
+  "uu.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/uu.pcap",
+   "bytes": 38752454,
+   "packets": 247549
+  },
+  "s1u-ue.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/s1u-ue.pcap",
+   "bytes": 28288024,
+   "packets": 104000
+  },
+  "s1u-epc.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/s1u-epc.pcap",
+   "bytes": 28288024,
+   "packets": 104000
+  },
+  "echo-tun.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/echo-tun.pcap",
+   "bytes": 28288024,
+   "packets": 104000
+  },
+  "ue1-tun.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/ue1-tun.pcap",
+   "bytes": 1768024,
+   "packets": 6500
+  },
+  "ue2-tun.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/ue2-tun.pcap",
+   "bytes": 1768024,
+   "packets": 6500
+  },
+  "ue16-tun.pcap": {
+   "path": "docs/history/evidence/512-ue-first-loss/repro-16-run5/pcap/ue16-tun.pcap",
+   "bytes": 1768024,
+   "packets": 6500
+  }
+ }
+}

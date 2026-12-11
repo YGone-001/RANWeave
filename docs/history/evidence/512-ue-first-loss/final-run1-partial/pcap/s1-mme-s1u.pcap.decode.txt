@@ -1,0 +1,2 @@
+12:17:39.129004 IP (tos 0x2,ECT(0), ttl 64, id 1665, offset 0, flags [DF], proto SCTP (132), length 92)
+12:17:39.129084 IP (tos 0x2,ECT(0), ttl 64, id 3670, offset 0, flags [DF], proto SCTP (132), length 92)

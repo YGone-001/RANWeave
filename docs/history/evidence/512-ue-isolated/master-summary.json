@@ -1,0 +1,123 @@
+{
+  "started": "2026-11-25T19:42:12",
+  "phases": {
+    "reset": {
+      "result": "OK",
+      "detail": {
+        "ues": 0,
+        "epc_ns": 0
+      },
+      "seconds": 9.4
+    },
+    "start_epc": {
+      "result": "OK",
+      "detail": {
+        "sessions": 0
+      },
+      "seconds": 3.5
+    },
+    "start_enb": {
+      "result": "OK",
+      "detail": "S1_SETUP_ESTABLISHED",
+      "seconds": 1.0
+    },
+    "fleet": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "last_stage": "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=4018MB SwapUsed=2751MB estimate=3.0MB/UE",
+        "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+        "sessions": 512,
+        "ue_processes": 512,
+        "stages": [
+          "STAGE 1: active=1 probe_ok=2 probe_fail=0 mme_session=1 MemAvailable=4964MB SwapUsed=2757MB estimate=3.0MB/UE",
+          "STAGE 2: active=2 probe_ok=4 probe_fail=0 mme_session=2 MemAvailable=5080MB SwapUsed=2757MB estimate=3.0MB/UE",
+          "STAGE 4: active=4 probe_ok=8 probe_fail=0 mme_session=4 MemAvailable=5084MB SwapUsed=2757MB estimate=3.0MB/UE",
+          "STAGE 8: active=8 probe_ok=16 probe_fail=0 mme_session=8 MemAvailable=5078MB SwapUsed=2757MB estimate=3.0MB/UE",
+          "STAGE 16: active=16 probe_ok=32 probe_fail=0 mme_session=16 MemAvailable=5072MB SwapUsed=2757MB estimate=3.0MB/UE",
+          "STAGE 32: active=32 probe_ok=64 probe_fail=0 mme_session=32 MemAvailable=5031MB SwapUsed=2757MB estimate=3.0MB/UE",
+          "STAGE 64: active=64 probe_ok=128 probe_fail=0 mme_session=64 MemAvailable=4976MB SwapUsed=2756MB estimate=3.0MB/UE",
+          "STAGE 128: active=128 probe_ok=256 probe_fail=0 mme_session=128 MemAvailable=4842MB SwapUsed=2756MB estimate=3.0MB/UE",
+          "STAGE 256: active=256 probe_ok=512 probe_fail=0 mme_session=256 MemAvailable=4580MB SwapUsed=2755MB estimate=3.0MB/UE",
+          "STAGE 320: active=320 probe_ok=640 probe_fail=0 mme_session=320 MemAvailable=4444MB SwapUsed=2755MB estimate=3.0MB/UE",
+          "STAGE 384: active=384 probe_ok=768 probe_fail=0 mme_session=384 MemAvailable=4303MB SwapUsed=2754MB estimate=3.0MB/UE",
+          "STAGE 448: active=448 probe_ok=896 probe_fail=0 mme_session=448 MemAvailable=4163MB SwapUsed=2752MB estimate=3.0MB/UE",
+          "STAGE 512: active=512 probe_ok=1024 probe_fail=0 mme_session=512 MemAvailable=4018MB SwapUsed=2751MB estimate=3.0MB/UE"
+        ],
+        "stability": "HARNESS_600S"
+      },
+      "seconds": 2961.5
+    },
+    "final_probes": {
+      "result": "OK",
+      "detail": [
+        "mapped 512 UEs",
+        "probes_ok=1024 probes_fail=0 loss_total=0 corrupt_total=0"
+      ],
+      "seconds": 473.3
+    },
+    "concurrency": {
+      "result": "OK",
+      "detail": {
+        "8": "level=8 size=36 count=200000 duration=180s ok=0 fail=8 sent=1600000 received=2464 total_loss=1597536 total_corrupt=0",
+        "16": "level=16 size=36 count=200000 duration=181s ok=0 fail=16 sent=3200000 received=2157 total_loss=3197843 total_corrupt=0",
+        "32": "level=32 size=36 count=200000 duration=180s ok=0 fail=32 sent=6400000 received=1967 total_loss=6398033 total_corrupt=0",
+        "64": "level=64 size=36 count=200000 duration=180s ok=0 fail=64 sent=12800000 received=224 total_loss=12799776 total_corrupt=0"
+      },
+      "seconds": 769.1
+    },
+    "pcap": {
+      "result": "OK",
+      "detail": {
+        "probe_ok": false,
+        "capture_bytes": {
+          "s1u-gtpu.pcap": 0,
+          "pdn-inner.pcap": 0,
+          "s1u-veth.pcap": 0
+        }
+      },
+      "seconds": 6.2
+    },
+    "failure": {
+      "result": "OK",
+      "detail": {
+        "ips": {
+          "299": "10.80.1.44",
+          "300": "10.80.1.45",
+          "301": "10.80.1.47"
+        },
+        "victim_pid": 2614151,
+        "neighbor_299": true,
+        "neighbor_301": true,
+        "reattach": "FAILED"
+      },
+      "seconds": 21.7
+    },
+    "detach": {
+      "result": "OK",
+      "detail": {
+        "rc": 0,
+        "result": "RESULT stop_reason=None online=512 estimate=3.00MB/UE",
+        "drained": true,
+        "sessions": 0,
+        "ue_processes": 0
+      },
+      "seconds": 995.6
+    },
+    "cleanup": {
+      "result": "OK",
+      "detail": {
+        "isolated_ues": 0,
+        "isolated_epc_ns": false,
+        "shared_epc": {
+          "mmed_processes": 0,
+          "mme_metrics": "",
+          "sctp_36412": 0
+        }
+      },
+      "seconds": 10.7
+    }
+  },
+  "finished": "2026-11-25T21:09:44",
+  "elapsed_seconds": 5252.1
+}

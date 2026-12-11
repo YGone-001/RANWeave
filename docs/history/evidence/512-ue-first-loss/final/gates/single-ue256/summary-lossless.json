@@ -1,0 +1,103 @@
+{
+ "mode": "lossless",
+ "lossless": true,
+ "levels": [
+  {
+   "level": 1,
+   "per_ue_pps": 50.0,
+   "aggregate_offered_pps": 50.0,
+   "aggregate_offered_mbps": 0.5488,
+   "sent": 3000,
+   "received": 3000,
+   "loss": 0,
+   "duplicate": 0,
+   "corrupt": 0,
+   "out_of_order": 0,
+   "ul_goodput_mbps": 0.549,
+   "dl_goodput_mbps": 0.549,
+   "rtt_p95_us_max": 19973,
+   "lossless": true,
+   "senders": [
+    {
+     "mode": "send",
+     "result": "COMPLETE",
+     "failure": "",
+     "tag": 1,
+     "bind": "10.80.1.1",
+     "to": "10.98.0.1",
+     "port": 5704,
+     "pps": 50.0,
+     "size": 1372,
+     "warmup_packets": 250,
+     "measured_packets": 3000,
+     "sent": 3000,
+     "received": 3000,
+     "loss": 0,
+     "duplicate": 0,
+     "out_of_order": 0,
+     "corrupt": 0,
+     "rtt_p50_us": 19925,
+     "rtt_p95_us": 19973,
+     "rtt_p99_us": 20072,
+     "rtt_samples": 3000,
+     "schedule_drift_max_ms": 0.003,
+     "catch_up_skipped": 0,
+     "duration_ms": 60000,
+     "sock": {
+      "local": "10.80.1.1:42349",
+      "peer": "10.98.0.1:5704",
+      "inode": 66441881,
+      "rcvbuf": 212992,
+      "sndbuf": 212992,
+      "rxq_ovfl": true,
+      "rxq_ovfl_drops": 0,
+      "proc_drops": 0,
+      "send_errors": 0,
+      "send_eagain": 0,
+      "recv_errors": 0,
+      "last_errno": null
+     },
+     "timeline": {
+      "start_ns": 1449142017428374,
+      "send_complete_ns": 1449206997647259,
+      "drain_start_ns": 1449206997647486,
+      "drain_complete_ns": 1449207001929249,
+      "first_response_ns": 1449147037544535,
+      "last_response_ns": 1449207001885971
+     },
+     "missing": {
+      "count": 0,
+      "first_seq": null,
+      "first_scheduled_ns": null,
+      "ranges": [],
+      "ranges_truncated": false
+     }
+    }
+   ],
+   "kind": "lossless",
+   "server": {
+    "bytes": 4459000,
+    "text": "received=3250\nbytes=4459000\nmalformed=0\nsent=3250\nsend_errors=0\nrecv_errors=0\nrxq_ovfl=1\nrxq_ovfl_drops=0\nqueue_peak=0\nrcvbuf=212992\nsndbuf=212992\ninode=66475863\npid=3915023\nfirst_recv_ns=1449142024143249\nlast_recv_ns=1449207000125659\nproc_drops=2"
+   },
+   "tun_before": {
+    "1": {
+     "device": "d10u2560",
+     "raw": [
+      "    TX:  bytes packets errors dropped carrier collsns           ",
+      "         37032      59      0       0       0       0"
+     ]
+    }
+   },
+   "tun_after": {
+    "1": {
+     "device": "d10u2560",
+     "raw": [
+      "    TX:  bytes packets errors dropped carrier collsns           ",
+      "       4587032    3309      0       0       0       0"
+     ]
+    }
+   },
+   "mem_available_mb": 3463.4375
+  }
+ ]
+}

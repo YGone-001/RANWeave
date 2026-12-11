@@ -1,0 +1,12 @@
+D10 isolated Open5GS multi-UE scale (host: 6 cores, 7.7 GiB)
+1 UE:  attach + DRB + 10.80.0.2 + 1372B UDP bidirectional 20/20 / 50/50
+2 UE:  10.80.0.6 / .7, per-UE 20/20; kill UE2 -> UE1 10/10; reattach PARTIAL
+4 UE:  total 4, MME 4, probes 2/2
+8 UE:  total 8, MME 8, probes 6/6
+16 UE: total 16, MME 16, probes 14/14
+32 UE: total 32, MME 32, probes 30/30
+64 UE: total 64, MME 64, probes 62/62, MemAvailable 3678 MB
+128 UE: total 128, MME 128, probes 64/64, MemAvailable 3419 MB
+256 UE: total 256, MME 256, probes 128/128, MemAvailable 3053 MB
+512 UE: BLOCKED_RESOURCE_LIMIT: estimated 5120 MB > available 2926 MB; not started
+Every probe: 5 x 1372-byte UDP payload (1400-byte IP), per-UE echo, 0 loss/corrupt.

@@ -1,0 +1,37 @@
+== preflight 2026-11-30T08:18:54Z ==
+-- netns
+d10ue (id: 0)
+-- d10ue addr
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+d10h1@if7136     UP             10.99.0.2/24 fe80::68f4:4dff:fe8f:6e59/64 
+-- d10ue rules
+0:	from all lookup local
+10001:	from 10.80.0.2 lookup 10001
+10002:	from 10.80.0.3 lookup 10002
+10003:	from 10.80.0.4 lookup 10003
+10004:	from 10.80.0.5 lookup 10004
+10005:	from 10.80.0.6 lookup 10005
+10006:	from 10.80.0.7 lookup 10006
+10007:	from 10.80.0.8 lookup 10007
+10008:	from 10.80.0.9 lookup 10008
+32766:	from all lookup main
+32767:	from all lookup default
+-- tun links host
+3: ogstun: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel sta
+4: ogstun1: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel st
+-- sim procs
+none
+-- d10epc exists?
+0
+-- d10tun in d10epc?
+absent
+-- shared s1u/s1ap
+UNCONN 0      0                  127.0.0.7:2152       0.0.0.0:*          
+UNCONN 0      0                10.10.0.139:2152       0.0.0.0:*          
+-- hashes
+4fa5748141c0f2c7096b82779b7beb790331cc193795998d5c52eb1c273b9ae3  build/lte-enb
+6ab9ec946c92bb3a9e69adfe7b37b6d6aa03deb8b0c8a37aa73cc937afae7afc  build/lte-ue
+-- disk/mem
+/dev/sda2       116G   89G   22G  81% /
+               total        used        free      shared  buff/cache   available
+Mem:            7732        3125         523         313        4711        4607

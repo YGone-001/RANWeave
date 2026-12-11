@@ -1,0 +1,15 @@
+{
+  "timestamp": 1796019001.917947,
+  "mem_total_mb": 7732.59375,
+  "mem_available_mb": 4433.73046875,
+  "swap_total_mb": 4095.99609375,
+  "swap_free_mb": 693.15625,
+  "swap_used_mb": 3402.83984375,
+  "psi_some_avg10": 0.16,
+  "psi_full_avg10": 0.16,
+  "target": 8,
+  "host_increment_mb_per_ue": 3.0,
+  "process_rss_mib_per_ue": 8.6,
+  "min_available_mb": 512,
+  "memory_estimate_source": "D10_MEASURED_INCREMENT"
+}

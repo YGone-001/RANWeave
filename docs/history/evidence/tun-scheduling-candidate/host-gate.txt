@@ -1,0 +1,12 @@
+window_s=30
+cpu  16.5% qoderclicn (3948500)
+cpu   3.9% plymouthd (226)
+cpu   2.6% node (4124258)
+cpu   1.2% mongod (1602)
+MemAvailable:    4203632 kB
+SwapTotal:       4194300 kB
+SwapFree:        1704884 kB
+psi_cpu avg10=0.00
+psi_memory avg10=0.00
+psi_io avg10=0.07
+load 0.86

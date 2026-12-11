@@ -1,0 +1,56 @@
+=== ICMP UL
+4 packets transmitted, 4 received, 0% packet loss, time 3003ms
+rtt min/avg/max/mdev = 2.322/2.674/3.086/0.271 ms
+=== ICMP DL
+4 packets transmitted, 4 received, 0% packet loss, time 3004ms
+rtt min/avg/max/mdev = 1.645/2.154/2.595/0.439 ms
+=== ICMP 1400 UL
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+rtt min/avg/max/mdev = 4.539/4.903/5.319/0.320 ms
+=== ICMP 1400 DL
+3 packets transmitted, 3 received, 0% packet loss, time 2003ms
+rtt min/avg/max/mdev = 2.545/3.755/4.715/0.903 ms
+=== udp-ul-64
+result=COMPLETE
+sent=100
+received=100
+loss=0
+duplicate=0
+out_of_order=0
+corrupt=0
+=== udp-ul-1372
+result=COMPLETE
+sent=100
+received=100
+loss=0
+duplicate=0
+out_of_order=0
+corrupt=0
+=== udp-dl-64
+result=COMPLETE
+sent=100
+received=100
+loss=0
+duplicate=0
+out_of_order=0
+corrupt=0
+=== udp-dl-1372
+result=COMPLETE
+sent=100
+received=100
+loss=0
+duplicate=0
+out_of_order=0
+corrupt=0
+=== tcp-ul
+result=COMPLETE
+sent_bytes=262144
+received_bytes=262144
+expected_hash=3965492677
+actual_hash=3965492677
+=== tcp-dl
+result=COMPLETE
+sent_bytes=262144
+received_bytes=262144
+expected_hash=3965492677
+actual_hash=3965492677

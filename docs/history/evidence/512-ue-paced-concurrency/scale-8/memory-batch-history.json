@@ -1,0 +1,162 @@
+[
+  {
+    "timestamp": 1795661723.6969004,
+    "batch": [
+      1
+    ],
+    "started": [
+      1
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4308.109375,
+    "mem_available_before_samples": [
+      4308.10546875,
+      4308.109375,
+      4308.109375
+    ],
+    "mem_available_after_mb": 4295.15234375,
+    "mem_available_after_samples": [
+      4295.15234375,
+      4294.8359375,
+      4368.44140625
+    ],
+    "swap_used_mb": 2661.1328125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 12.95703125,
+    "background_confounded": true,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 8.24609375,
+    "ue_pss_mb": 4.513671875,
+    "ue_rss_before_mb": 0.0,
+    "epc_rss_before_mb": 339.875,
+    "epc_rss_after_mb": 342.30078125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795661731.170188,
+    "batch": [
+      2
+    ],
+    "started": [
+      2
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4398.390625,
+    "mem_available_before_samples": [
+      4393.890625,
+      4398.390625,
+      4398.68359375
+    ],
+    "mem_available_after_mb": 4438.38671875,
+    "mem_available_after_samples": [
+      4438.38671875,
+      4438.2421875,
+      4440.03125
+    ],
+    "swap_used_mb": 2661.1328125,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 16.5859375,
+    "ue_pss_mb": 6.55078125,
+    "ue_rss_before_mb": 8.24609375,
+    "epc_rss_before_mb": 342.48828125,
+    "epc_rss_after_mb": 342.70703125,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795661738.6791918,
+    "batch": [
+      3,
+      4
+    ],
+    "started": [
+      3,
+      4
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4439.30078125,
+    "mem_available_before_samples": [
+      4440.11328125,
+      4439.30078125,
+      4439.0546875
+    ],
+    "mem_available_after_mb": 4434.0859375,
+    "mem_available_after_samples": [
+      4434.109375,
+      4434.0859375,
+      4434.0859375
+    ],
+    "swap_used_mb": 2661.12109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 2.607421875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 33.125,
+    "ue_pss_mb": 10.2666015625,
+    "ue_rss_before_mb": 16.5859375,
+    "epc_rss_before_mb": 342.70703125,
+    "epc_rss_after_mb": 343.09765625,
+    "swap_in_delta_mb": 0.015625,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  },
+  {
+    "timestamp": 1795661746.2526274,
+    "batch": [
+      5,
+      6,
+      7,
+      8
+    ],
+    "started": [
+      5,
+      6,
+      7,
+      8
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4433.02734375,
+    "mem_available_before_samples": [
+      4432.91015625,
+      4433.02734375,
+      4433.3203125
+    ],
+    "mem_available_after_mb": 4430.85546875,
+    "mem_available_after_samples": [
+      4430.85546875,
+      4430.85546875,
+      4432.05078125
+    ],
+    "swap_used_mb": 2661.12109375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.54296875,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 66.1484375,
+    "ue_pss_mb": 17.5380859375,
+    "ue_rss_before_mb": 33.125,
+    "epc_rss_before_mb": 343.09765625,
+    "epc_rss_after_mb": 343.44140625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  }
+]

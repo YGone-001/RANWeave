@@ -1,0 +1,33 @@
+[
+  {
+    "decision": "ALLOW",
+    "target": 1,
+    "current": 0,
+    "remaining": 1,
+    "estimate_mb_per_ue": 3.0,
+    "estimated_ue_memory_mb": 3.0,
+    "reserve_mb": 512,
+    "available_mb": 4660.5390625,
+    "projected_after_mb": 4657.5390625,
+    "reason": "the target fits the host estimate with the reserve"
+  },
+  {
+    "decision": "ALLOW",
+    "reason": "the batch fits the floor and the remaining fleet forecast",
+    "current": 0,
+    "target": 1,
+    "batch": 1,
+    "remaining_after_batch": 0,
+    "available_mb": 4664.328125,
+    "estimate_mb_per_ue": 3.0,
+    "projected_after_batch_mb": 4661.328125,
+    "projected_after_fleet_mb": 4661.328125,
+    "reserve_mb": 512,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "timestamp": 1795599439.634311
+  }
+]

@@ -1,0 +1,15 @@
+{
+ "packets": 168905,
+ "tun_to_uu": {
+  "lag_ms": 7,
+  "pearson": 0.3728
+ },
+ "uu_to_s1u": {
+  "lag_ms": 4,
+  "pearson": 0.9044
+ },
+ "tun_to_s1u": {
+  "lag_ms": 6,
+  "pearson": 0.403
+ }
+}

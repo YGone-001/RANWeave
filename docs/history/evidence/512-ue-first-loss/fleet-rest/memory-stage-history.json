@@ -1,0 +1,34 @@
+[
+  {
+    "timestamp": 1796006120.7083123,
+    "stage": 448,
+    "started_total": 448,
+    "active": 16,
+    "mem_available_mb": 3684.578125,
+    "fleet_baseline_mb": 3849.39453125,
+    "baseline_samples": [
+      3849.359375,
+      3849.39453125,
+      3858.80078125
+    ],
+    "cumulative_mb_per_ue": 0.36789376395089285,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796006363.3890576,
+    "stage": 512,
+    "started_total": 512,
+    "active": 80,
+    "mem_available_mb": 3428.609375,
+    "fleet_baseline_mb": 3849.39453125,
+    "baseline_samples": [
+      3849.359375,
+      3849.39453125,
+      3858.80078125
+    ],
+    "cumulative_mb_per_ue": 0.8218460083007812,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  }
+]

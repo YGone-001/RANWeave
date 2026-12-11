@@ -1,0 +1,6 @@
+16:12:34.488992 IP (tos 0x2,ECT(0), ttl 64, id 28129, offset 0, flags [DF], proto SCTP (132), length 92)
+16:12:34.489089 IP (tos 0x2,ECT(0), ttl 64, id 3420, offset 0, flags [DF], proto SCTP (132), length 92)
+16:12:41.145990 IP (tos 0x2,ECT(0), ttl 64, id 28130, offset 0, flags [DF], proto SCTP (132), length 92)
+16:12:41.146074 IP (tos 0x2,ECT(0), ttl 64, id 3421, offset 0, flags [DF], proto SCTP (132), length 92)
+16:12:46.777990 IP (tos 0x2,ECT(0), ttl 64, id 28131, offset 0, flags [DF], proto SCTP (132), length 92)
+16:12:46.778083 IP (tos 0x2,ECT(0), ttl 64, id 3422, offset 0, flags [DF], proto SCTP (132), length 92)

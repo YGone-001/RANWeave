@@ -1,0 +1,146 @@
+[
+  {
+    "timestamp": 1796005138.415804,
+    "stage": 4,
+    "started_total": 4,
+    "active": 4,
+    "mem_available_mb": 4449.05859375,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 0.0,
+    "adopted": false,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005146.071378,
+    "stage": 8,
+    "started_total": 8,
+    "active": 8,
+    "mem_available_mb": 4440.45703125,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 0.0,
+    "adopted": false,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005161.354748,
+    "stage": 16,
+    "started_total": 16,
+    "active": 16,
+    "mem_available_mb": 4124.546875,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 17.0732421875,
+    "adopted": false,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005191.9700737,
+    "stage": 32,
+    "started_total": 32,
+    "active": 32,
+    "mem_available_mb": 4229.046875,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 5.27099609375,
+    "adopted": false,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005253.2568383,
+    "stage": 64,
+    "started_total": 64,
+    "active": 64,
+    "mem_available_mb": 4279.046875,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 1.854248046875,
+    "adopted": false,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005376.3236887,
+    "stage": 128,
+    "started_total": 128,
+    "active": 128,
+    "mem_available_mb": 4043.36328125,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 2.768402099609375,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005623.8441403,
+    "stage": 256,
+    "started_total": 256,
+    "active": 256,
+    "mem_available_mb": 3966.60546875,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 1.6840362548828125,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005752.024693,
+    "stage": 320,
+    "started_total": 320,
+    "active": 320,
+    "mem_available_mb": 3834.8828125,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 1.7588623046875,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  },
+  {
+    "timestamp": 1796005880.9375813,
+    "stage": 384,
+    "started_total": 384,
+    "active": 384,
+    "mem_available_mb": 3559.640625,
+    "fleet_baseline_mb": 4397.71875,
+    "baseline_samples": [
+      4396.9609375,
+      4397.71875,
+      4422.93359375
+    ],
+    "cumulative_mb_per_ue": 2.1824951171875,
+    "adopted": true,
+    "estimate_mb_per_ue_next": 3.0
+  }
+]

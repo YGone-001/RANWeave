@@ -1,0 +1,8 @@
+The c25519 implementation is by Daniel Beer <dlbeer@gmail.com> and is in the
+public domain (see the file headers). The compact25519 wrappers and c25519
+sources are distributed under the same public-domain terms; no warranty is
+provided.
+
+Sources:
+- https://github.com/danielbeer/c25519
+- compact25519 wrapper sources in this directory

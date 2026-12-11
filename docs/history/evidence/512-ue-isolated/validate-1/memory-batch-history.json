@@ -1,0 +1,39 @@
+[
+  {
+    "timestamp": 1795599446.4781647,
+    "batch": [
+      1
+    ],
+    "started": [
+      1
+    ],
+    "failed": [],
+    "mem_available_before_mb": 4664.328125,
+    "mem_available_before_samples": [
+      4663.953125,
+      4664.79296875,
+      4664.328125
+    ],
+    "mem_available_after_mb": 4681.734375,
+    "mem_available_after_samples": [
+      4678.43359375,
+      4681.734375,
+      4681.734375
+    ],
+    "swap_used_mb": 2228.52734375,
+    "psi_some_avg10": 0.0,
+    "psi_full_avg10": 0.0,
+    "measured_mb_per_ue": 0.0,
+    "background_confounded": false,
+    "estimate_mb_per_ue_next": 3.0,
+    "ue_rss_mb": 8.28125,
+    "ue_rss_before_mb": 0.0,
+    "epc_rss_before_mb": 338.9453125,
+    "epc_rss_after_mb": 340.34765625,
+    "swap_in_delta_mb": 0.0,
+    "swap_out_delta_mb": 0.0,
+    "swap_used_delta_mb": 0.0,
+    "gate_decision": "ALLOW",
+    "gate_reason": "the batch fits the floor and the remaining fleet forecast"
+  }
+]

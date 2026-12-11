@@ -1,0 +1,8 @@
+The following files are public domain as stated in their headers:
+
+- sha256.c / sha256.h: Copyright 2010-06-11 Igor Pavlov, public domain;
+  based on public-domain code from Wei Dai's Crypto++ library.
+- x963kdf.c / x963kdf.h: 2023-03-22 Stephane G., public domain.
+- rotate-bits.h: public-domain rotate helpers.
+
+No copyright license conditions are imposed by these files.

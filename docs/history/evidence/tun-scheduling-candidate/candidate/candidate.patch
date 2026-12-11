@@ -1,0 +1,140 @@
+diff --git a/src/lte/ue/app.cpp b/src/lte/ue/app.cpp
+index 3610b71..f95a895 100644
+--- a/src/lte/ue/app.cpp
++++ b/src/lte/ue/app.cpp
+@@ -18,6 +18,7 @@
+ #include "security.hpp"
+ #include "trigger.hpp"
+ #include "tun.hpp"
++#include "tun_scheduling.hpp"
+ #include "uu_transport.hpp"
+ 
+ #include <algorithm>
+@@ -49,8 +50,10 @@ namespace
+ // application-level watermark keeps the simulated Uu receive queue (about 140
+ // frames at the default Linux receive buffer) from being overrun by a burst.
+ // The UE pauses its TUN reader at the high mark and resumes at the low mark.
+-constexpr uint16_t DrbUplinkHighWatermark = 64;
+-constexpr uint16_t DrbUplinkLowWatermark = 16;
++using scheduling::DrbHighWatermark;
++using scheduling::DrbLowWatermark;
++constexpr uint16_t DrbUplinkHighWatermark = DrbHighWatermark;
++constexpr uint16_t DrbUplinkLowWatermark = DrbLowWatermark;
+ 
+ void Log(const char *level, const std::string &message)
+ {
+@@ -1005,7 +1008,12 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
+             const bool uuBusy = uuTunCongested || rlcTimerDue || now < uuRecentUplinkUntil ||
+                                 mobility.pending != PendingProcedure::NONE ||
+                                 uuTransport->State() != rrc::RrcState::RRC_CONNECTED;
+-            uuTransport->Pump(uuBusy ? 1 : 10);
++            // A readable TUN means uplink work is queued. Blocking on an idle Uu
++            // socket for the whole busy wait would delay it into the next turn,
++            // so the pump only polls in that case. A backpressured UE keeps the
++            // normal policy: it has nothing safe to read anyway.
++            const bool tunPending = tun != nullptr && !uuTunCongested && tun->readable();
++            uuTransport->Pump(tunPending ? 0 : (uuBusy ? 1 : 10));
+             const auto tickNow = std::chrono::steady_clock::now();
+             const auto elapsedTicks = static_cast<int64_t>(
+                 std::chrono::duration_cast<std::chrono::milliseconds>(tickNow - uuRlcTickLast).count());
+@@ -1562,9 +1570,13 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
+         if (tun && !skipTunRead)
+         {
+             // Bound each turn so continuous application traffic cannot starve
+-            // downlink radio-link processing.
+-            for (int packetBudget = 0; packetBudget < 16; ++packetBudget)
++            // downlink radio-link processing. Admission is re-checked before
++            // every read: one SDU is one PDU, so stopping at the high watermark
++            // is exact and no read packet is ever dropped for admission.
++            for (int packetBudget = 0; packetBudget < scheduling::TunReadBudget; ++packetBudget)
+             {
++                if (uuDrbs != nullptr && !scheduling::TunReadAdmitted(uuDrbs->MaxOutstandingPdus()))
++                    break;
+                 std::vector<uint8_t> packet;
+                 if (!tun->readPacket(packet))
+                     break;
+diff --git a/src/lte/ue/tun.cpp b/src/lte/ue/tun.cpp
+index e3080a4..040e474 100644
+--- a/src/lte/ue/tun.cpp
++++ b/src/lte/ue/tun.cpp
+@@ -11,6 +11,7 @@
+ #include <cerrno>
+ #include <cstring>
+ #include <fcntl.h>
++#include <poll.h>
+ #include <stdexcept>
+ #include <sys/wait.h>
+ #include <unistd.h>
+@@ -131,6 +132,14 @@ bool TunDevice::WriteToFd(int fd, const uint8_t *packet, size_t size)
+     return true;
+ }
+ 
++bool TunDevice::readable() const
++{
++    if (m_fd < 0)
++        return false;
++    pollfd descriptor{m_fd, POLLIN, 0};
++    return ::poll(&descriptor, 1, 0) > 0 && (descriptor.revents & POLLIN) != 0;
++}
++
+ bool TunDevice::readPacket(std::vector<uint8_t> &packet)
+ {
+     return ReadFromFd(m_fd, packet);
+diff --git a/src/lte/ue/tun.hpp b/src/lte/ue/tun.hpp
+index 9a15843..5e555c3 100644
+--- a/src/lte/ue/tun.hpp
++++ b/src/lte/ue/tun.hpp
+@@ -31,6 +31,9 @@ class TunDevice
+     [[nodiscard]] const std::string &name() const { return m_name; }
+     bool readPacket(std::vector<uint8_t> &packet);
+     bool writePacket(const uint8_t *packet, size_t size);
++    // True when at least one packet can be read without blocking. The main loop
++    // uses it to skip a blocking Uu wait while uplink work is queued.
++    [[nodiscard]] bool readable() const;
+ 
+     // Testable descriptor helpers; production passes the non-blocking TUN fd.
+     static bool ReadFromFd(int fd, std::vector<uint8_t> &packet);
+diff --git a/test/lte/drb_user_plane.cpp b/test/lte/drb_user_plane.cpp
+index cfdd286..076dd5a 100644
+--- a/test/lte/drb_user_plane.cpp
++++ b/test/lte/drb_user_plane.cpp
+@@ -22,6 +22,7 @@
+ #include <lte/rrc-runtime/drb_runtime.hpp>
+ #include <lte/rrc-runtime/rrc_drb_config.hpp>
+ #include <lte/rrc-runtime/uu_transport.hpp>
++#include <lte/ue/tun_scheduling.hpp>
+ #include <lib/udp/server.hpp>
+ 
+ #include <algorithm>
+@@ -634,3 +635,31 @@ TEST_CASE("lte/drb/ecm-idle: a released DRB and its old TEID carry no traffic an
+     CHECK(lab.downlinkAtUe.size() == 1);
+     CHECK(lab.s1u.counters().retiredTeidDrops == 2);
+ }
++
++TEST_CASE("lte/drb/scheduling: admission against a real DrbRuntime stops exactly at the watermark")
++{
++    DrbPair pair;
++    pair.AddBearer(5);
++    DrbReady ready;
++    ready.ebi = 5;
++    ready.generation = 0;
++    ready.ipv4 = {10, 45, 0, 2};
++    REQUIRE(pair.ue->SendReady(ready));
++    pair.Settle();
++
++    // A full-size production packet (1400-byte IP packet) is one RLC PDU.
++    const auto packet = Ipv4({10, 45, 0, 2}, {10, 45, 0, 1}, 1400 - 28, 0x5a);
++    for (uint16_t i = 0; i < lte::ue::scheduling::DrbHighWatermark; ++i)
++    {
++        REQUIRE(lte::ue::scheduling::TunReadAdmitted(pair.ue->MaxOutstandingPdus()));
++        REQUIRE(pair.ue->SubmitIp(5, packet.data(), packet.size()));
++        CHECK(pair.ue->MaxOutstandingPdus() == i + 1);
++    }
++    CHECK(pair.ue->MaxOutstandingPdus() == lte::ue::scheduling::DrbHighWatermark);
++    CHECK_FALSE(lte::ue::scheduling::TunReadAdmitted(pair.ue->MaxOutstandingPdus()));
++
++    // The peer acknowledges the window; admission reopens as the watermark drops.
++    pair.Settle(6);
++    CHECK(pair.ue->MaxOutstandingPdus() < lte::ue::scheduling::DrbHighWatermark);
++    CHECK(lte::ue::scheduling::TunReadAdmitted(pair.ue->MaxOutstandingPdus()));
++}

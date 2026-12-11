@@ -1,0 +1,104 @@
+{
+ "mode": "send",
+ "result": "DEGRADED",
+ "failure": "",
+ "tag": 34,
+ "bind": "10.80.0.35",
+ "to": "10.98.0.1",
+ "port": 5620,
+ "pps": 50.0,
+ "size": 1372,
+ "warmup_packets": 250,
+ "measured_packets": 3000,
+ "sent": 3000,
+ "received": 2981,
+ "loss": 19,
+ "duplicate": 0,
+ "out_of_order": 0,
+ "corrupt": 0,
+ "rtt_p50_us": 19361,
+ "rtt_p95_us": 19903,
+ "rtt_p99_us": 38774,
+ "rtt_samples": 2981,
+ "schedule_drift_max_ms": 0.802,
+ "catch_up_skipped": 0,
+ "duration_ms": 60000,
+ "sock": {
+  "local": "10.80.0.35:42837",
+  "peer": "10.98.0.1:5620",
+  "inode": 65132956,
+  "rcvbuf": 212992,
+  "sndbuf": 212992,
+  "rxq_ovfl": true,
+  "rxq_ovfl_drops": 0,
+  "proc_drops": 0,
+  "send_errors": 0,
+  "send_eagain": 0,
+  "recv_errors": 0,
+  "last_errno": null
+ },
+ "timeline": {
+  "start_ns": 1440035615759239,
+  "send_complete_ns": 1440100596357839,
+  "drain_start_ns": 1440100596357990,
+  "drain_complete_ns": 1440103597111051,
+  "first_response_ns": 1440040635846964,
+  "last_response_ns": 1440100598380763
+ },
+ "missing": {
+  "count": 19,
+  "first_seq": 436,
+  "first_scheduled_ns": 1440044335759239,
+  "ranges": [
+   [
+    436,
+    437
+   ],
+   [
+    443,
+    444
+   ],
+   [
+    510,
+    511
+   ],
+   [
+    514,
+    514
+   ],
+   [
+    736,
+    736
+   ],
+   [
+    738,
+    738
+   ],
+   [
+    740,
+    740
+   ],
+   [
+    742,
+    742
+   ],
+   [
+    986,
+    986
+   ],
+   [
+    2126,
+    2126
+   ],
+   [
+    2564,
+    2565
+   ],
+   [
+    2568,
+    2571
+   ]
+  ],
+  "ranges_truncated": false
+ }
+}

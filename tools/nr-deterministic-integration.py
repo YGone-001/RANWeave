@@ -1,0 +1,924 @@
+#!/usr/bin/env python3
+"""Run the production NR acceptance scenario in fresh anonymous Linux namespaces."""
+
+import argparse
+import contextlib
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
+from dual_stack_fixture import (Tunnel, process_sample, rate_window, record_wire, require, soak_windows,
+                                tun_for, udp_packet, v6_packet, verify_rate_window)
+
+GNB = """mcc: '999'
+mnc: '70'
+nci: '0x000000010'
+idLength: 32
+tac: 1
+linkIp: 127.0.0.2
+ngapIp: 127.0.0.2
+gtpIp: 127.0.0.2
+amfConfigs:
+  - address: 127.0.0.3
+    port: 38412
+slices:
+  - sst: 1
+ignoreStreamIds: false
+"""
+UE = """supi: 'imsi-999700000070001'
+mcc: '999'
+mnc: '70'
+protectionScheme: 0
+routingIndicator: '0000'
+key: '00112233445566778899aabbccddeeff'
+op: 'ffeeddccbbaa99887766554433221100'
+opType: 'OPC'
+amf: '8000'
+imei: '356938035643803'
+imeiSv: '4370816125816151'
+tunName: nrtest
+tunNetmask: '255.255.255.0'
+useNamespace: false
+gnbSearchList: [127.0.0.2]
+uacAic: {mps: false, mcs: false}
+uacAcc: {normalClass: 0, class11: false, class12: false, class13: false, class14: false, class15: false}
+sessions:
+  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}
+  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}
+configured-nssai: [{sst: 1}]
+default-nssai: [{sst: 1}]
+integrity: {IA1: false, IA2: true, IA3: false}
+ciphering: {EA1: false, EA2: true, EA3: false}
+integrityMaxRate: {uplink: 'full', downlink: 'full'}
+"""
+
+DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
+DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
+IP_SCENARIOS = ("ipv6", "ipv4v6")
+SAME_RATE_SCENARIOS = ("qos-rate-qfi-128", "qos-rate-dual-128", "qos-rate-dual-rebuild")
+RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6") + SAME_RATE_SCENARIOS
+QOS_SCENARIOS = ("qos-ipv4", "qos-ipv4v6", "qos-wrong-transaction", "qos-release-pending") + RATE_SCENARIOS
+BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
+
+
+def read_log(path):
+    return path.read_text(errors="replace")
+
+
+def wait_for(producer, path, marker, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if marker in read_log(path):
+            return
+        if producer.poll() is not None:
+            raise RuntimeError(f"{path.name} exited while waiting for {marker}")
+        time.sleep(0.02)
+    raise TimeoutError(f"{path.name} did not emit {marker}")
+
+
+def stop(child):
+    if child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=5)
+            raise
+    if child.returncode:
+        raise RuntimeError(f"{Path(child.args[0]).name} exited {child.returncode}")
+
+
+def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
+    if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
+        raise RuntimeError("requires root in a new network namespace")
+    if socket.if_nameindex() != [(1, "lo")]:
+        raise RuntimeError("expected only loopback in the acceptance namespace")
+    if not stat.S_ISCHR(os.stat("/dev/net/tun").st_mode):
+        raise RuntimeError("/dev/net/tun is not a character device")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_SCTP):
+        pass
+    subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=5)
+    print(f"RANWEAVE-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
+    ipv6_case = scenario in (*IP_SCENARIOS, *QOS_SCENARIOS)
+    establish_via_cli = full and (scenario == "success" or ipv6_case)
+    if establish_via_cli:
+        # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
+        table = Path("/tmp/RANWEAVE.proc-table")
+        table.mkdir(exist_ok=True)
+        if table.is_symlink():
+            raise RuntimeError("CLI process table must be a directory")
+        private_table = runtime / "proc-table"
+        private_table.mkdir(mode=0o700)
+        subprocess.run(["mount", "--bind", private_table, table], check=True, timeout=5)
+    for kind, config in (("gnb", GNB), ("ue", UE)):
+        if establish_via_cli and kind == "ue":
+            config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
+        if ipv6_case and kind == "ue":
+            config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
+        path = runtime / f"{kind}.yaml"
+        if bearer_aware and kind == "ue":
+            config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
+        enabled = bearer_aware and not (kind == "ue" and scenario == "mismatch")
+        profile = "rlsFullBearer" if full else "rlsBearerAware"
+        if kind == "ue" and scenario == "drb-profile-mismatch":
+            profile = "rlsBearerAware"
+        path.write_text(config + (f"{profile}: true\n" if enabled else ""))
+        path.chmod(0o600)
+    children = []
+
+    def start(binary, log, *args, input_pipe=False):
+        environment = os.environ.copy()
+        environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
+        environment.pop("RANWEAVE_NR_FIXTURE_DATA_SCENARIO", None)
+        if binary == "nr-integration-peer" and bearer_aware:
+            environment["RANWEAVE_NR_FIXTURE_PROFILE"] = "success" if scenario in (
+                "success", "loss", "release-pending", "mismatch") else scenario
+            if full:
+                environment["RANWEAVE_NR_FIXTURE_PROFILE"] = "full"
+                environment["RANWEAVE_NR_FIXTURE_DATA_SCENARIO"] = scenario
+        with (output / log).open("xb") as stream:
+            child = subprocess.Popen(
+                [build / binary, *args], cwd=runtime, stdout=stream,
+                stderr=subprocess.STDOUT, stdin=subprocess.PIPE if input_pipe else subprocess.DEVNULL,
+                env=environment,
+            )
+        children.append(child)
+        return child
+
+    with contextlib.ExitStack() as cleanup:
+        cleanup.callback(cleanup_children, children)
+        relay = cleanup.enter_context(Relay(output, scenario, full, runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
+        ip_socket = None
+        if ipv6_case:
+            ip_socket = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            ip_socket.bind(("127.0.0.3", 2152))
+        peer_log = output / "peer.log"
+        peer = start("nr-integration-peer", peer_log.name, input_pipe=True)
+        wait_for(peer, peer_log, "NR-CORE-PEER-READY", 4)
+        gnb_log = output / "gnb.log"
+        gnb = start("nr-gnb", gnb_log.name, "-l", "-c", "gnb.yaml")
+        if scenario == "barred":
+            wait_for(peer, peer_log, "NG-SETUP-HELD", 8)
+            result = verify_barred()
+            (output / "rrc-reject.json").write_text(json.dumps(result) + "\n")
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=5):
+                raise RuntimeError("barred fixture cleanup failed")
+            print("RANWEAVE-NR-BEARER-NEGATIVE-COMPLETE barred", flush=True)
+            return
+        wait_for(peer, peer_log, "NG-SETUP", 8)
+        ue_log = output / "ue.log"
+        ue_args = ("-r", "-c", "ue.yaml")
+        ue = start("nr-ue", ue_log.name, *(ue_args if establish_via_cli else ("-l", *ue_args)))
+
+        def establish_beta_from_cli():
+            subprocess.run(
+                [build / "nr-cli", "imsi-999700000070001", "-e", "ps-establish IPv4 --dnn beta --sst 1"],
+                cwd=runtime, check=True, timeout=6,
+            )
+
+        if scenario in QOS_SCENARIOS:
+            verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
+            return
+        if ipv6_case:
+            verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
+            return
+
+        if establish_via_cli:
+            wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+            establish_beta_from_cli()
+            wait_for(peer, peer_log, "NR-PDU-SESSION psi=2 dnn=beta", 8)
+        if scenario in DATA_CONTROL_FAULTS:
+            wait_for(peer, peer_log, "NR-DRB-FAILED-SETUP-CLEANED", 15)
+            if scenario == "drb-release-config":
+                wait_for(gnb, gnb_log, "UE Context Release Command received", 5)
+                # The same RLC delivery can reach NAS as configuration followed by release.
+                # The UE application drains its queue independently of NGAP completion.
+                wait_for(ue, ue_log, "NR UE session release applied PSI=1", 5)
+                for line in read_log(ue_log).splitlines():
+                    if ("Connection setup for PDU session[1] is successful" in line and
+                            ", 10.70.1.2]" not in line):
+                        raise RuntimeError("released PSI used an address other than its accepted NAS address")
+            else:
+                wait_for(gnb, gnb_log, "NR DRB RRCReconfiguration timed out", 5)
+            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+            if scenario == "drb-transaction":
+                wait_for(gnb, gnb_log, "NR DRB RRCReconfigurationComplete transaction mismatch", 5)
+            if scenario in RRC_CONFIG_FAULTS:
+                wait_for(ue, ue_log, "NR UE refused unsupported DRB configuration", 5)
+            if scenario == "drb-nas-qfi":
+                wait_for(ue, ue_log, "NR NAS rejected PDU session/DRB QFI mismatch", 5)
+            if ("NR-PDU-SESSION psi=" in read_log(peer_log) or
+                    any(event[0] == "drb-amd" for event in relay.events) or
+                    (scenario != "drb-nas-qfi" and not any(event[0] == scenario for event in relay.events)) or
+                    socket.if_nameindex() != [(1, "lo")]):
+                raise RuntimeError("failed DRB negotiation committed forwarding or leaked a TUN")
+            stop(ue)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=5):
+                raise RuntimeError("DRB control-fault peer cleanup failed")
+            print(f"RANWEAVE-NR-DRB-NEGATIVE-COMPLETE {scenario}", flush=True)
+            return
+        if scenario == "drb-profile-mismatch":
+            verify_negative("mismatch", relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
+            return
+        if bearer_aware and not full and scenario not in ("success", "loss", "release-pending"):
+            verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
+            return
+        if establish_via_cli:
+            wait_for(peer, peer_log, "NR-TUN-REMOVED psi=2", 30)
+            establish_beta_from_cli()
+        wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 35)
+        if gnb.poll() is not None or ue.poll() is not None:
+            raise RuntimeError("a production process exited before shutdown")
+        wait_for(ue, ue_log, "RRC Release received", 3)
+        if "Paging received" not in read_log(gnb_log):
+            raise RuntimeError("NGAP Paging did not reach the production gNB")
+        if bearer_aware:
+            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 4)
+        stop(ue)
+        stop(gnb)
+        peer.stdin.write(b"q")
+        peer.stdin.close()
+        if peer.wait(timeout=5):
+            raise RuntimeError("core peer cleanup acknowledgement failed")
+        evidence = read_log(peer_log)
+        for marker in ("NR-N3-ECHO", "NR-NAS-AUTHENTICATION-SECURITY", "NR-PRODUCTION-REGISTRATION",
+                       "NR-PDU-SESSION psi=1", "NR-PDU-SESSION psi=2",
+                       "NR-N3-UPLINK psi=1", "NR-N3-UPLINK psi=2", "NR-N3-DOWNLINK psi=1",
+                       "NR-N3-DOWNLINK psi=2", "NR-MULTI-SESSION-ISOLATION",
+                       "NR-TUN-REMOVED psi=1", "NR-TUN-REMOVED psi=2"):
+            if marker not in evidence:
+                raise RuntimeError(f"incomplete peer evidence: {marker}")
+        for line in evidence.splitlines():
+            if line.startswith("NR-PDU-SESSION "):
+                teid = line.split("dl-teid=", 1)[1].split()[0]
+                if f"TEID {teid} not found on GTP-U Downlink" not in read_log(gnb_log):
+                    raise RuntimeError(f"gNB did not observe retired TEID {teid}")
+        if "MM-REGISTERED/NORMAL-SERVICE" not in read_log(ue_log):
+            raise RuntimeError("production UE did not log registered service")
+        if bearer_aware:
+            relay.verify_success(runtime / "as-reference.key")
+            if scenario in ("success", "loss"):
+                for marker in ("NR RLS rejected invalid bearer frame", "NR RLS rejected stale or misbound SRB1 frame",
+                               "NR RLS dedicated frame rejected for configured radio profile"):
+                    if marker not in read_log(gnb_log):
+                        raise RuntimeError(f"missing production ingress refusal: {marker}")
+            for log, markers in (
+                (ue_log, ("NR SRB0 TM received CCCH", "NR SRB1 configured from RRCSetup",
+                          "NR AS uplink Complete sealed", "NR SRB1 DL DCCH delivered protected=1")),
+                (gnb_log, ("NR SRB0 TM received CCCH", "NR SRB1 PDCP12 AM12 SetupComplete accepted",
+                           "NR AS downlink Command sealed", "NR AS active", "protected=1",
+                           "NR signalling bearer resources cleared")),
+                (peer_log, ("NR-INITIAL-CONTEXT-CONFIRMED UL-NAS-SMC-COUNT=0",)),
+            ):
+                for marker in markers:
+                    if marker not in read_log(log):
+                        raise RuntimeError(f"missing bearer-aware evidence in {log.name}: {marker}")
+            print("RANWEAVE-NR-BEARER-SECURITY-COMPLETE", flush=True)
+        if full:
+            relay.data.verify(runtime / "as-reference.key", evidence)
+            if scenario == "drb-pressure" and ("NR UE DRB admission refused PSI=1" not in read_log(ue_log) or
+                                               "NR-DRB-ADMISSION-RECOVERED" not in evidence):
+                raise RuntimeError("production DRB admission refusal and recovery were not both observed")
+            for marker in ("NR full bearer profile refused raw user DATA", "NR full profile refused inconsistent N3 QFI",
+                           "NR gNB refused unbound DRB frame"):
+                if marker not in read_log(gnb_log):
+                    raise RuntimeError(f"missing DRB production refusal: {marker}")
+            print("RANWEAVE-NR-PROTECTED-USER-PLANE-COMPLETE", flush=True)
+        if socket.if_nameindex() != [(1, "lo")]:
+            raise RuntimeError("a virtual interface was left behind")
+    print("RANWEAVE-NR-INTEGRATION-COMPLETE: both sessions, UE context, processes and TUNs cleaned", flush=True)
+
+
+def establish_session(build, runtime, dnn, packet_type):
+    subprocess.run(
+        [build / "nr-cli", "imsi-999700000070001", "-e",
+         f"ps-establish {packet_type} --dnn {dnn} --sst 1"],
+        cwd=runtime, check=True, timeout=6,
+    )
+
+
+def mapped_tunnel(sock, peer, peer_log, psi, count=1):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and peer.poll() is None:
+        prefix = f"NR-PDU-SESSION psi={psi} "
+        lines = [line[len(prefix):] for line in read_log(peer_log).splitlines() if line.startswith(prefix)]
+        if len(lines) >= count:
+            fields = dict(field.split("=", 1) for field in lines[count - 1].split())
+            return Tunnel(sock, ("127.0.0.2", 2152), int(fields["ul-teid"]), int(fields["dl-teid"]),
+                          int(fields["qfi"]))
+        time.sleep(.02)
+    raise RuntimeError(f"NGAP tunnel map {psi}/{count} was not committed")
+
+
+def captured_ra_shape(destination, network, *, flow_label=1, hop_limit=255):
+    """IPv6, unicast ICMPv6 RA, autonomous /64 PIO and MTU as seen on xCloud N3."""
+    prefix = ipaddress.IPv6Network(network).network_address.packed
+    ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 64800, 0, 0)
+    pio = struct.pack("!BBBBIII16s", 3, 4, 64, 0xc0, 0xffffffff, 0xffffffff, 0, prefix)
+    mtu = struct.pack("!BBHI", 5, 1, 0, 1400)
+    ip = v6_packet("fe80::1", destination, 58, ra + pio + mtu, hop_limit)
+    # Use different flow labels to identify each negative packet in the DRB oracle.
+    return struct.pack("!I", (6 << 28) | flow_label) + ip[4:]
+
+
+def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    def release():
+        peer.stdin.write(b"r")
+        peer.stdin.flush()
+
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+    establish_session(build, runtime, "alpha", scenario)
+    first = mapped_tunnel(sock, peer, peer_log, 1, 1)
+    establish_session(build, runtime, "beta", "IPv4")
+    sibling = mapped_tunnel(sock, peer, peer_log, 2, 1)
+    local, assigned, remote = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::9"
+    network = "2001:db8:400:1::/64"
+    require(first.qfi == sibling.qfi and first.dl != sibling.dl, "RA fixture did not establish two independent tunnels with the same QFI")
+    missing_container = Tunnel(sock, first.peer, first.ul, first.dl)
+    unowned_qfi = Tunnel(sock, first.peer, first.ul, first.dl, 63)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wrong_socket:
+        wrong_socket.bind(("127.0.0.5", 2152))
+        wrong_peer = Tunnel(wrong_socket, first.peer, first.ul, first.dl, first.qfi)
+        ingress_cases = [
+            ("missing-container", missing_container, None),
+            ("wrong-qfi", unowned_qfi, None),
+            ("unknown-teid", first, 0x7fffffff),
+            ("wrong-upf-peer", wrong_peer, None),
+            ("same-qfi-wrong-family", sibling, None),
+        ]
+        rejected_ra = []
+
+        def check_ingress():
+            for label, (name, tunnel, teid) in enumerate(ingress_cases, start=2):
+                ip = captured_ra_shape(local, network, flow_label=label)
+                rejected_ra.append(ip)
+                tunnel.send(ip, teid, evidence=False)
+                if name == "missing-container":
+                    wait_for(gnb, output / "gnb.log", "refused N3 peer or PDU Session Container", 4)
+                if name == "wrong-qfi":
+                    wait_for(gnb, output / "gnb.log", "refused inconsistent N3 QFI", 4)
+                tun_for(assigned, present=False)
+            first.send(captured_ra_shape(local, network, flow_label=7, hop_limit=64), evidence=False)
+            time.sleep(.15)
+            tun_for(assigned, present=False)
+
+        first_tun = first.discover(local, assigned, network, output / "initial-ipv6-tun.json",
+                                   before_advertisement=check_ingress, packet=captured_ra_shape(local, network))
+    first.send(captured_ra_shape(local, "2001:db8:400:9::/64", flow_label=8), evidence=False)
+    time.sleep(.15)
+    tun_for("2001:db8:400:9::1234", present=False)
+    require(tun_for(assigned) == first_tun, "conflicting RA displaced the session prefix")
+    flows = [(assigned, remote, "initial-ipv6")]
+    if scenario == "ipv4v6":
+        require(tun_for("10.70.1.2") == first_tun, "IPv4v6 did not share a single TUN")
+        flows.append(("10.70.1.2", "10.70.1.9", "initial-ipv4"))
+    else:
+        tun_for("10.70.1.2", present=False)
+    first.probe_flows(first_tun, flows)
+    sibling_name = tun_for("10.70.2.2")
+    wrong_v6 = udp_packet(remote, assigned, 42009, 49152, b"wrong-family-ipv6")
+    sibling.send(wrong_v6, evidence=False)
+    rejected = [(sibling.qfi, wrong_v6)]
+    if scenario == "ipv6":
+        wrong_v4 = udp_packet("10.70.2.9", "10.70.2.2", 42009, 49152, b"wrong-family-ipv4")
+        first.send(wrong_v4, evidence=False)
+        rejected.append((first.qfi, wrong_v4))
+    sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-initial", wrong_tunnel=first)
+    soak = int(os.environ.get("RANWEAVE_SOAK_SECONDS", "0"))
+    if soak:
+        samples = []
+        for _ in soak_windows(soak, int(os.environ.get("RANWEAVE_SOAK_INTERVAL", "20"))):
+            first.probe_flows(first_tun, flows)
+            sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-soak")
+            samples.append({"timestamp_ns": time.monotonic_ns(),
+                            "gnb": process_sample(gnb.pid), "ue": process_sample(ue.pid),
+                            "interfaces": [name for _, name in socket.if_nameindex()]})
+        (output / "nr-soak.json").write_text(json.dumps(samples, indent=2) + "\n")
+
+    release()
+    wait_for(peer, peer_log, "NR-IP-ALPHA-RELEASED", 8)
+    tun_for(assigned, present=False)
+    tun_for(local, present=False)
+    sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-after-release")
+    establish_session(build, runtime, "alpha", scenario)
+    second = mapped_tunnel(sock, peer, peer_log, 1, 2)
+    stale_ra = captured_ra_shape(local, network, flow_label=9)
+
+    def check_retired_tunnel():
+        first.send(stale_ra, evidence=False)
+        rejected_ra.append(stale_ra)
+        tun_for(assigned, present=False)
+
+    second_tun = second.discover(local, assigned, network, output / "recreated-ipv6-tun.json",
+                                 before_advertisement=check_retired_tunnel, packet=captured_ra_shape(local, network))
+    second.probe(second_tun, assigned, remote, "recreated-ipv6", old_teid=first.dl)
+    if scenario == "ipv4v6":
+        require(tun_for("10.70.1.2") == second_tun, "recreated IPv4v6 did not share a single TUN")
+        second.probe(second_tun, "10.70.1.2", "10.70.1.9", "recreated-ipv4")
+    release()
+    wait_for(peer, peer_log, "NR-IP-ALPHA-RECREATED-RELEASED", 8)
+    tun_for(local, present=False)
+    establish_session(build, runtime, "alpha", scenario)
+    pending = mapped_tunnel(sock, peer, peer_log, 1, 3)
+    require(len({first.dl, second.dl, pending.dl}) == 3, "an IPv6 release reused a downlink TEID")
+    tun_for(local)
+    rs = pending.receive(lambda ip: len(ip) >= 48 and ip[6:8] == bytes((58, 255))
+                         and ip[40:42] == b"\x85\x00")
+    require(rs[8:24] == socket.inet_pton(socket.AF_INET6, local), "pending RS used a different IID")
+    tun_for(assigned, present=False)
+    release()
+    wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 9)
+    wait_for(ue, output / "ue.log", "RRC Release received", 4)
+    tun_for(assigned, present=False)
+    tun_for("10.70.2.2", present=False)
+    require(socket.if_nameindex() == [(1, "lo")], "an NR TUN survived context cleanup")
+
+    reference = runtime / "as-reference.key"
+    relay.verify_success(reference)
+    decoded = relay.data.decode_packets(reference)
+    require(all(item not in decoded.values() for item in rejected), "wrong-family N3 payload reached a DRB")
+    require(all(ip not in rejected_ra for _, ip in decoded.values()), "rejected N3 RA reached a protected DRB")
+    for ra in (captured_ra_shape(local, network, flow_label=7, hop_limit=64),
+               captured_ra_shape(local, "2001:db8:400:9::/64", flow_label=8)):
+        require((first.qfi, ra) in decoded.values(), "UE-local RA rejection was not exercised over the protected DRB")
+    require(relay.data.probes_sent and relay.data.replayed, "the RS did not exercise stale bearer generation fencing")
+    for item in record_wire(output, first, sibling, second, pending):
+        direction, qfi, packet = item["direction"], item["qfi"], bytes.fromhex(item["ip"])
+        matching = [key for key, value in decoded.items() if key[0] == direction and value == (qfi, packet)]
+        require(bool(matching), "exact N3 packet did not match independent DRB decryption")
+        if len(packet) > 48:
+            require(any(event[0] == "drb-amd" and event[1] == direction and event[2] == matching[0][1]
+                        and event[6] == matching[0][2] and event[7] == 1 for event in relay.events),
+                    "IPv6 data did not exercise AM segmentation")
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    require(peer.wait(timeout=6) == 0, "IP fixture peer failed")
+    print(f"RANWEAVE-NR-DUAL-STACK-COMPLETE {scenario}", flush=True)
+
+
+def verify_same_rate_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    def operation(op, accepted=True):
+        expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
+        marker = f"{expected} {op}\n"
+        count = read_log(peer_log).count(marker)
+        peer.stdin.write(op.encode())
+        peer.stdin.flush()
+        deadline = time.monotonic() + 8
+        while read_log(peer_log).count(marker) <= count:
+            require(peer.poll() is None and time.monotonic() < deadline, f"peer did not confirm {marker.strip()}")
+            time.sleep(.02)
+
+    def release_and_continue():
+        peer.stdin.write(b"r")
+        peer.stdin.flush()
+        wait_for(peer, peer_log, "NR-RATE-ALPHA-RELEASED", 10)
+
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+    establish_session(build, runtime, "alpha", "IPv4")
+    default = mapped_tunnel(sock, peer, peer_log, 1)
+    establish_session(build, runtime, "beta", "IPv4")
+    sibling = mapped_tunnel(sock, peer, peer_log, 2)
+    t1 = tun_for("10.70.1.2")
+    t2 = tun_for("10.70.2.2")
+    windows = []
+    result = {"scenario": scenario, "windows": windows, "continuity": {}}
+    flow_default = (default, t1, "10.70.1.2", "10.70.1.10")
+    flow_sibling = (sibling, t2, "10.70.2.2", "10.70.2.9")
+    if scenario == "qos-rate-qfi-128":
+        for op in "xugp":
+            operation(op, accepted=False)
+        operation("a")
+        additional = Tunnel(sock, default.peer, default.ul, default.dl, sibling.qfi)
+        flow_additional = (additional, t1, "10.70.1.2", "10.70.1.9")
+        for name, flows, limited in (("qfi-alone-default", [flow_default], False),
+                                     ("qfi-alone-additional", [flow_additional], False),
+                                     ("qfi-combined", [flow_default, flow_additional], True)):
+            window = rate_window(f"same-rate/{name}", flows, rounds=65, interval=.025)
+            verify_rate_window(window, list(range(len(flows))), 128000, limited=limited)
+            windows.append(window)
+        release_and_continue()
+        remaining = rate_window("same-rate/qfi-sibling-remaining", [flow_sibling], rounds=8, interval=.1)
+        verify_rate_window(remaining, [0], 128000, limited=False)
+        windows.append(remaining)
+    else:
+        for name, flows in (("dual-alone-alpha", [flow_default]), ("dual-alone-beta", [flow_sibling])):
+            window = rate_window(f"same-rate/{name}", flows, rounds=65, interval=.025)
+            verify_rate_window(window, [0], 64000, limited=True)
+            windows.append(window)
+        combined = rate_window("same-rate/dual-combined", [flow_default, flow_sibling], rounds=65, interval=.025)
+        verify_rate_window(combined, [0, 1], 64000, limited=True)
+        windows.append(combined)
+        bound_alpha = max(combined["flows"][0][f"delivered_{d}"] for d in ("ul", "dl"))
+        bound_beta = max(combined["flows"][1][f"delivered_{d}"] for d in ("ul", "dl"))
+        result["continuity"]["combined_both_sessions_delivered"] = bound_alpha > 0 and bound_beta > 0
+        release_and_continue()
+        remaining = rate_window("same-rate/dual-beta-remaining", [flow_sibling], rounds=8, interval=.1)
+        verify_rate_window(remaining, [0], 64000, limited=False)
+        windows.append(remaining)
+        if scenario == "qos-rate-dual-rebuild":
+            establish_session(build, runtime, "alpha", "IPv4")
+            wait_for(peer, peer_log, "NR-RATE-ALPHA-REBUILT", 10)
+            rebuilt = mapped_tunnel(sock, peer, peer_log, 1, count=2)
+            rebuilt_tun = tun_for("10.70.1.2")
+            flow_rebuilt = (rebuilt, rebuilt_tun, "10.70.1.2", "10.70.1.10")
+            after = rate_window("same-rate/dual-rebuilt-combined", [flow_sibling, flow_rebuilt],
+                                rounds=65, interval=.025)
+            verify_rate_window(after, [0, 1], 64000, limited=True)
+            windows.append(after)
+            result["continuity"]["rebuilt_and_sibling_delivered"] = all(
+                after["flows"][i][f"delivered_{d}"] > 0 for i in (0, 1) for d in ("ul", "dl"))
+    peer.stdin.write(b"r")
+    peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 12)
+    wait_for(ue, output / "ue.log", "RRC Release received", 4)
+    tun_for("10.70.1.2", present=False)
+    tun_for("10.70.2.2", present=False)
+    require(socket.if_nameindex() == [(1, "lo")], "same-rate scenario leaked a TUN")
+    stop(ue)
+    stop(gnb)
+    log = read_log(output / "gnb.log")
+    import re
+    ue_lines = re.findall(r"NR AMBR owner=ue ue=1 psi=0 direction=\w+ rate=(\d+) burst=(\d+) "
+                          r"generation=(\d+).*?rate-rejected=(\d+)/(\d+)", log)
+    session_lines = re.findall(r"NR AMBR owner=session ue=1 psi=\d+ direction=\w+ rate=(\d+) "
+                               r"burst=(\d+) generation=(\d+).*?rate-rejected=(\d+)/(\d+)", log)
+    require(ue_lines and session_lines, "missing AMBR owner summaries")
+    expected_ue_rate = "1000000000" if scenario == "qos-rate-qfi-128" else "64000"
+    require({line[0] for line in ue_lines} == {expected_ue_rate}, "UE-AMBR rate differs from the scenario")
+    require({line[0] for line in session_lines} == {"128000"}, "session AMBR rate differs from the scenario")
+    result["ue_owners"] = {"rate": sorted({line[0] for line in ue_lines}),
+                           "generations": sorted({line[2] for line in ue_lines}),
+                           "rejected": sum(int(line[4]) for line in ue_lines)}
+    result["session_owners"] = {"rate": sorted({line[0] for line in session_lines}),
+                                "rejected": sum(int(line[4]) for line in session_lines)}
+    if scenario == "qos-rate-qfi-128":
+        require(result["session_owners"]["rejected"] > 0, "session bucket recorded no rate rejection")
+    else:
+        require(result["ue_owners"]["rejected"] > 0, "UE bucket recorded no rate rejection")
+        require(len(result["ue_owners"]["generations"]) == 1,
+                "session release/rebuild reset the shared UE bucket generation")
+    (output / "same-rate.json").write_text(json.dumps(result, indent=2) + "\n")
+    (output / "same-rate-windows.json").write_text(json.dumps(windows, indent=2) + "\n")
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    require(peer.wait(timeout=6) == 0, "same-rate fixture peer cleanup failed")
+    print(f"RANWEAVE-NR-SAME-RATE-COMPLETE {scenario}", flush=True)
+
+
+def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    if scenario in SAME_RATE_SCENARIOS:
+        verify_same_rate_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock)
+        return
+    def operation(op, accepted=True):
+        expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
+        marker = f"{expected} {op}\n"
+        count = read_log(peer_log).count(marker)
+        peer.stdin.write(op.encode())
+        peer.stdin.flush()
+        deadline = time.monotonic() + 8
+        while read_log(peer_log).count(marker) <= count:
+            require(peer.poll() is None and time.monotonic() < deadline, f"peer did not confirm {marker.strip()}")
+            time.sleep(.02)
+
+    dual = scenario in ("qos-ipv4v6", "qos-rate-ipv4v6")
+    local_v6, ue_v6, peer_v6 = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::"
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+    establish_session(build, runtime, "alpha", "IPv4v6" if dual else "IPv4")
+    default = mapped_tunnel(sock, peer, peer_log, 1)
+    establish_session(build, runtime, "beta", "IPv4")
+    sibling = mapped_tunnel(sock, peer, peer_log, 2)
+    additional = Tunnel(sock, default.peer, default.ul, default.dl, sibling.qfi)
+    rejected = Tunnel(sock, default.peer, default.ul, default.dl, 18)
+    replacement = None
+
+    t1 = tun_for("10.70.1.2")
+    t2 = tun_for("10.70.2.2")
+    if dual:
+        network = "2001:db8:400:1::/64"
+        before_mapping = captured_ra_shape(local_v6, network, flow_label=11)
+
+        def unowned_additional_ra():
+            additional.send(before_mapping, evidence=False)
+            wait_for(gnb, output / "gnb.log", "refused inconsistent N3 QFI", 4)
+            tun_for(ue_v6, present=False)
+
+        require(t1 == default.discover(local_v6, ue_v6, network, output / "qos-ipv6-tun.json",
+                                       before_advertisement=unowned_additional_ra, packet=captured_ra_shape(local_v6, network)),
+                "IPv4v6 addresses do not share the modified session TUN")
+    original = socket.if_nametoindex(t1)
+
+    def probe(tunnel, host, tag, wrong=None):
+        flows = [("10.70.1.2", f"10.70.1.{host}", tag + "-v4")]
+        if dual:
+            flows.append((ue_v6, peer_v6 + f"{host:x}", tag + "-v6"))
+        tunnel.probe_flows(t1, flows, wrong_tunnel=wrong)
+        require(socket.if_nametoindex(t1) == original, "QoS-only procedure recreated the TUN")
+
+    probe(default, 9, "default-before", wrong=additional)
+    sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-before")
+    for op in "xugp":
+        operation(op, accepted=False)
+    operation("a")
+    if dual:
+        additional.send(captured_ra_shape(local_v6, network, flow_label=12))
+    probe(additional, 9, "added")
+    probe(default, 10, "fallback")
+    if scenario in RATE_SCENARIOS:
+        default_flow = (default, t1, "10.70.1.2", "10.70.1.10")
+        additional_flow = (additional, t1, ue_v6 if dual else "10.70.1.2",
+                           peer_v6 + "9" if dual else "10.70.1.9")
+        sibling_flow = (sibling, t2, "10.70.2.2", "10.70.2.9")
+        alpha = [default_flow, additional_flow]
+        control = rate_window("nr-control", alpha + [sibling_flow], rounds=6, interval=.14)
+        verify_rate_window(control, [0, 1], 64000, limited=False)
+        verify_rate_window(control, [2], 256000, limited=False)
+        operation("I", accepted=False)
+        session = rate_window("nr-session", alpha + [sibling_flow], rounds=65, interval=.025)
+        verify_rate_window(session, [0, 1], 64000, initial_bytes=8999, limited=True)
+        verify_rate_window(session, [2], 192000, limited=False)
+        elapsed = session["finish_ns"] - session["start_ns"]
+        ue_envelope = 24000 + elapsed * 192000 // 8_000_000_000
+        for direction in ("ul", "dl"):
+            total = sum(flow[f"offered_{direction}"] for flow in session["flows"])
+            require(total > ue_envelope, "the combined offer would not exhaust a sequentially charged UE bucket")
+        operation("S")
+        operation("L")
+        operation("L")
+        aggregate = rate_window("nr-aggregate", [additional_flow, sibling_flow], rounds=65, interval=.025)
+        verify_rate_window(aggregate, [0, 1], 64000, initial_bytes=8999, limited=True)
+        operation("H")
+        recovered = rate_window("nr-recovered", alpha + [sibling_flow], rounds=16, interval=.075)
+        verify_rate_window(recovered, [0, 1, 2], 256000, limited=False)
+        active = rate_window("nr-active-update", alpha, rounds=8, interval=.14,
+                             mid_window=lambda: operation("T"))
+        verify_rate_window(active, [0, 1], 64000, limited=False)
+        require(socket.if_nametoindex(t1) == original, "AMBR changes recreated the owning TUN")
+        (output / "rate-windows.json").write_text(json.dumps([control, session, aggregate, recovered, active], indent=2) + "\n")
+    operation("m")
+    probe(default, 9, "old-filter")
+    probe(additional, 10, "new-filter")
+    sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-shared-qfi")
+    operation("d")
+    if dual:
+        after_removal = captured_ra_shape(local_v6, network, flow_label=13)
+        additional.send(after_removal, evidence=False)
+    probe(default, 10, "retired", wrong=additional)
+    if scenario in ("qos-wrong-transaction", "qos-release-pending"):
+        (runtime / "qos-transaction.pending").touch(exist_ok=False)
+        operation("t" if scenario == "qos-wrong-transaction" else "c", accepted=False)
+        require(relay.qos_stale_frame is not None, "no protected RRC completion was exercised")
+        wait_for(gnb, output / "gnb.log", "NR DRB RRCReconfigurationComplete transaction mismatch", 5)
+        if scenario == "qos-wrong-transaction":
+            wait_for(gnb, output / "gnb.log", "NR DRB RRCReconfiguration timed out", 4)
+            probe(default, 10, "timed-out", wrong=rejected)
+        else:
+            tun_for("10.70.1.2", present=False)
+            sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-during-release")
+            establish_session(build, runtime, "alpha", "IPv4")
+            replacement = mapped_tunnel(sock, peer, peer_log, 1, 2)
+            require(replacement.dl != default.dl, "released QoS session reused a downlink TEID")
+            replacement_tun = tun_for("10.70.1.2")
+            relay.socket.sendto(relay.qos_stale_frame, (default.peer[0], 4997))
+            old_flow = Tunnel(sock, replacement.peer, replacement.ul, replacement.dl, 18)
+            replacement.probe(replacement_tun, "10.70.1.2", "10.70.1.9", "replacement-default", wrong_tunnel=old_flow)
+    elif scenario not in RATE_SCENARIOS:
+        operation("b", accepted=False)
+        probe(default, 9, "malformed-refused", wrong=rejected)
+    sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-after")
+
+    peer.stdin.write(b"r")
+    peer.stdin.flush()
+    if scenario in RATE_SCENARIOS:
+        wait_for(peer, peer_log, "NR-RATE-ALPHA-RELEASED", 10)
+        require("NR-RATE-MODIFIED-BEFORE-RELEASE psi=1" in read_log(peer_log),
+                "overlapping rate update did not complete before session release")
+        tun_for("10.70.1.2", present=False)
+        sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-after-alpha-release", wrong_tunnel=default)
+        peer.stdin.write(b"r")
+        peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 12)
+    wait_for(ue, output / "ue.log", "RRC Release received", 4)
+    tun_for("10.70.1.2", present=False)
+    tun_for("10.70.2.2", present=False)
+    if dual:
+        tun_for(ue_v6, present=False)
+    require(socket.if_nameindex() == [(1, "lo")], "a modified session leaked a TUN")
+
+    reference = runtime / "as-reference.key"
+    relay.verify_success(reference)
+    decoded = relay.data.decode_packets(reference)
+    by_payload = {(direction, qfi, packet): (drb, count)
+                  for (direction, drb, count), (qfi, packet) in decoded.items()}
+    if dual:
+        require(all(packet not in (before_mapping, after_removal) for _, _, packet in by_payload),
+                "RA for an unowned additional QFI reached a DRB")
+    tunnels = [default, additional, sibling]
+    if replacement:
+        tunnels.append(replacement)
+    for item in record_wire(output, *tunnels):
+        key = item["direction"], item["qfi"], bytes.fromhex(item["ip"])
+        require(key in by_payload, "exact N3 QoS packet was absent from the authenticated DRB")
+        drb, count = by_payload[key]
+        item["drb"], item["count"] = drb, count
+    def alpha_address(item):
+        direction, _, packet = item
+        if packet[0] >> 4 == 4:
+            offset = 12 if direction == 0 else 16
+            return packet[offset:offset + 4] == socket.inet_aton("10.70.1.2")
+        offset = 8 if direction == 0 else 24
+        return packet[offset:offset + 16] in (socket.inet_pton(socket.AF_INET6, ue_v6),
+                                              socket.inet_pton(socket.AF_INET6, local_v6))
+
+    alpha = [item for item in by_payload if item[1] in (default.qfi, additional.qfi)
+             and alpha_address(item) and b"replacement-default" not in item[2]]
+    alpha_drbs = {by_payload[item][0] for item in alpha}
+    require(len(alpha_drbs) == 1 and {item[1] for item in alpha} == {default.qfi, additional.qfi},
+            "the two QFIs did not share the same DRB")
+    markers = [(drb, count, qfi) for drb, count, qfi in relay.data.end_markers if drb in alpha_drbs]
+    initial_counts = [count for (direction, drb, count), (_, payload) in decoded.items()
+                      if direction == 0 and drb in alpha_drbs and b"default-before" in payload]
+    added_counts = [count for (direction, drb, count), (_, payload) in decoded.items()
+                    if direction == 0 and drb in alpha_drbs and b"added-" in payload]
+    first_markers = [count for _, count, qfi in markers if qfi == additional.qfi]
+    require(len(first_markers) == 1 and max(initial_counts) < first_markers[0] < min(added_counts),
+            "SDAP End-Marker was not protected before opening the added QoS flow")
+    if replacement:
+        replacement_drbs = {binding[0] for key, binding in by_payload.items() if b"replacement-default" in key[2]}
+        require(len(replacement_drbs) == 1 and not alpha_drbs.intersection(replacement_drbs),
+                "stale modification completion was not fenced by a fresh DRB")
+    for direction in (0, 1):
+        values = [[count for (lane, drb, count), (_, packet) in decoded.items()
+                   if lane == direction and drb in alpha_drbs and tag in packet]
+                  for tag in (b"default-before", b"added", b"new-filter", b"retired")]
+        require(all(values) and all(max(a) < min(b) for a, b in zip(values, values[1:])),
+                "PDCP COUNT failed to progress across all modifications")
+    if scenario in RATE_SCENARIOS:
+        for window in (control, session, aggregate, recovered, active):
+            for flow in window["flows"]:
+                qfi = flow["qfi"]
+                ul = bytes.fromhex(flow["sample_gtpu_ul"])[16:]
+                dl = bytes.fromhex(flow["sample_application_dl"])
+                require((0, qfi, ul) in by_payload and any(
+                    direction == 1 and candidate_qfi == qfi and payload.endswith(dl)
+                    for direction, candidate_qfi, payload in by_payload),
+                    "a sampled rate window packet did not match the independent protected DRB oracle")
+    (output / "qos-wire-oracle.json").write_text(json.dumps([
+        {"direction": direction, "qfi": qfi, "drb": drb, "count": count, "payload": packet.hex()}
+        for (direction, qfi, packet), (drb, count) in by_payload.items()], indent=2) + "\n")
+    stop(ue)
+    stop(gnb)
+    if scenario in RATE_SCENARIOS:
+        import re
+        log = read_log(output / "gnb.log")
+        for owner, psi in (("ue", 0), ("session", 1)):
+            for direction in ("ul", "dl"):
+                matches = re.findall(rf"NR AMBR owner={owner} ue=1 psi={psi} direction={direction} rate=64000 "
+                                     r"burst=8999 generation=([0-9]+).*?rate-rejected=([0-9]+)/([0-9]+)", log)
+                require(any(int(rejected) for _, _, rejected in matches), f"{owner} {direction} recorded no rate rejection")
+                if owner == "ue":
+                    expected = "3" if scenario == "qos-rate-ipv4" else "2"
+                    require({generation for generation, _, _ in matches} == {expected},
+                            "the duplicate UE-AMBR update changed its policy generation")
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    require(peer.wait(timeout=6) == 0, "QoS fixture peer cleanup failed")
+    if scenario in RATE_SCENARIOS:
+        print(f"RANWEAVE-NR-RATE-COMPLETE {scenario}", flush=True)
+    print(f"RANWEAVE-NR-QOS-MODIFICATION-COMPLETE {scenario}", flush=True)
+
+
+def cleanup_children(children):
+    for child in reversed(children):
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=5)
+        if child.stdin and not child.stdin.closed:
+            child.stdin.close()
+
+
+def verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log):
+    if scenario == "mismatch":
+        wait_for(ue, ue_log, "NR RLS profile mismatch", 5)
+        wait_for(gnb, gnb_log, "NR RLS profile mismatch", 5)
+    elif scenario == "protected-mac":
+        wait_for(gnb, gnb_log, "NR AS active", 12)
+        wait_for(ue, ue_log, "NR SRB1 downlink integrity check failed", 5)
+        wait_for(peer, peer_log, "NR-PROTECTED-REGISTRATION-REJECTED", 5)
+        wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+    else:
+        wait_for(peer, peer_log, "NR-INITIAL-CONTEXT-SECURITY-FAILURE", 12)
+        wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+        if scenario in ("command-mac", "unsupported-command", "wrong-key"):
+            wait_for(ue, ue_log, "NR SecurityModeCommand refused before activation", 5)
+        if scenario == "unsupported-command":
+            wait_for(ue, ue_log, "reason=unsupported-algorithms", 5)
+        if scenario in ("timeout", "transaction"):
+            wait_for(gnb, gnb_log, "NR AS security procedure timed out", 5)
+        if scenario == "transaction":
+            wait_for(gnb, gnb_log, "NR AS security response transaction mismatch", 5)
+    if scenario == "command-mac":
+        wait_for(gnb, gnb_log, "RRC Setup for UE[2]", 2)
+        relay.probe_neighbor()
+        wait_for(gnb, gnb_log, "NR RLS ignored duplicate SRB0 with existing SRB1 UE[2]", 2)
+        wait_for(gnb, gnb_log, "NR signalling bearer resources cleared UE[2]", 5)
+        relay.probe_neighbor()
+        wait_for(gnb, gnb_log, "NR RLS rejected stale SRB0 epoch UE[2]", 2)
+        relay.probe_neighbor(epoch=2)
+        deadline = time.monotonic() + 2
+        while read_log(gnb_log).count("RRC Setup for UE[2]") < 2:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("neighbor did not establish a newer radio epoch after cleanup")
+            time.sleep(0.02)
+    if ((scenario != "protected-mac" and "NR AS active" in read_log(gnb_log)) or
+            "NR-PRODUCTION-REGISTRATION" in read_log(peer_log) or
+            "protected=1" in read_log(gnb_log) or socket.if_nameindex() != [(1, "lo")]):
+        raise RuntimeError(f"unauthorized protected signaling or leaked TUN in {scenario}")
+    stop(ue)
+    stop(gnb)
+    if scenario != "mismatch":
+        peer.stdin.write(b"q")
+        peer.stdin.close()
+        if peer.wait(timeout=5):
+            raise RuntimeError("negative fixture cleanup failed")
+    print(f"RANWEAVE-NR-BEARER-NEGATIVE-COMPLETE {scenario}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--repeat", type=int, choices=tuple(range(1, 21)), default=3)
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--bearer-aware", action="store_true")
+    profiles.add_argument("--full-bearer", action="store_true")
+    parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
+                        "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IP_SCENARIOS + QOS_SCENARIOS)
+    parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
+    parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--soak-interval", type=int, default=20, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
+        parser.error("this scenario belongs to the SRB-aware profile")
+    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
+        parser.error("DRB faults require the full bearer profile")
+    if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
+        parser.error("fault scenarios require bearer-aware profile")
+    build, output = args.build.resolve(), args.output.resolve()
+    os.environ["RANWEAVE_SOAK_SECONDS"] = str(args.soak_seconds)
+    os.environ["RANWEAVE_SOAK_INTERVAL"] = str(args.soak_interval)
+    if args.isolated_from:
+        if args.runtime_dir is None:
+            parser.error("isolated run requires its parent-owned runtime directory")
+        run_isolated(build, output, args.isolated_from, args.runtime_dir,
+                     args.bearer_aware or args.full_bearer, args.scenario, args.full_bearer)
+        return
+
+    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario in ("success", *IP_SCENARIOS, *QOS_SCENARIOS) else BINARIES
+    for name in binaries:
+        binary = build / name
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            parser.error(f"required production or fixture binary unavailable: {binary}")
+    output.mkdir(parents=True, exist_ok=False)
+    with (output / "binaries.sha256").open("w") as evidence:
+        for name in binaries:
+            evidence.write(f"{hashlib.sha256((build / name).read_bytes()).hexdigest()}  {name}\n")
+
+    for i in range(1, args.repeat + 1):
+        run = output / f"run-{i}"
+        run.mkdir()
+        print(f"NR deterministic integration {i}/{args.repeat}", flush=True)
+        with tempfile.TemporaryDirectory(prefix="ranweave-nr-") as runtime:
+            command = ["unshare", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--",
+                       sys.executable, Path(__file__).resolve(), build, run, "--runtime-dir", runtime,
+                       "--isolated-from", os.readlink("/proc/self/ns/net"),
+                       "--soak-seconds", str(args.soak_seconds), "--soak-interval", str(args.soak_interval)]
+            if args.full_bearer:
+                command += ["--full-bearer", "--scenario", args.scenario]
+            elif args.bearer_aware:
+                command += ["--bearer-aware", "--scenario", args.scenario]
+            subprocess.run(command, check=True, timeout=120 + args.soak_seconds + 60)
+
+
+if __name__ == "__main__":
+    main()
