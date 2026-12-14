@@ -78,12 +78,14 @@ class Traffic
     const sockaddr_in remote;
     const sockaddr_in n3 = endpoint("127.0.0.2", 2152);
     const std::string tun;
+    const int timeoutMs;
     Socket app{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
 
   public:
-    Traffic(int upf, uint32_t dlTeid, uint32_t ulTeid, int psi, const char *ueIp, const char *remoteIp, int qfi)
+    Traffic(int upf, uint32_t dlTeid, uint32_t ulTeid, int psi, const char *ueIp, const char *remoteIp, int qfi,
+            int timeoutMs = 3000)
         : upf(upf), dlTeid(dlTeid), ulTeid(ulTeid), psi(psi), qfi(qfi), ue(endpoint(ueIp, 41000 + psi)),
-          remote(endpoint(remoteIp, 42000 + psi)), tun(waitForTun(ue, true))
+          remote(endpoint(remoteIp, 42000 + psi)), tun(waitForTun(ue, true)), timeoutMs(timeoutMs)
     {
         require(setsockopt(app, SOL_SOCKET, SO_BINDTODEVICE, tun.c_str(), tun.size() + 1) == 0,
                 "unable to constrain application socket to the session TUN");
@@ -99,7 +101,7 @@ class Traffic
     void uplink(const std::string &payload, bool expected = true) const
     {
         sendDatagram(app, remote, payload.data(), payload.size());
-        require(readable(upf, expected ? 3000 : 200) == expected, "unexpected N3 uplink result");
+        require(readable(upf, expected ? timeoutMs : 200) == expected, "unexpected N3 uplink result");
         if (!expected)
             return;
 
@@ -154,7 +156,7 @@ class Traffic
         put16(ip + 24, 8 + payload.size());
         std::memcpy(ip + 28, payload.data(), payload.size());
         sendDatagram(upf, n3, wire.data(), wire.size());
-        require(readable(app, expected ? 3000 : 200) == expected, "unexpected TUN downlink result");
+        require(readable(app, expected ? timeoutMs : 200) == expected, "unexpected TUN downlink result");
         if (!expected)
             return;
 

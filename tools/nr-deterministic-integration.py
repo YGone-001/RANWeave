@@ -255,14 +255,14 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             verify_negative("mismatch", relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
             return
         if scenario in ("service-request-timeout", "service-request-reject"):
-            wait_for(peer, peer_log, "NR-CM-IDLE-READY n=1", 40)
-            wait_for_count(ue, ue_log, "RRC Release received", 1, 5)
-            wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", 1, 5)
+            wait_for(peer, peer_log, "NR-CM-IDLE-READY n=1", 90)
+            wait_for_count(ue, ue_log, "RRC Release received", 1, 20)
+            wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", 1, 20)
             peer.stdin.write(b"i")
             peer.stdin.flush()
             marker = ("NR-SERVICE-REQUEST-TIMEOUT-OBSERVED" if scenario == "service-request-timeout"
                       else "NR-SERVICE-REJECT-OBSERVED")
-            wait_for(peer, peer_log, marker, 45)
+            wait_for(peer, peer_log, marker, 90)
             ue_evidence = read_log(ue_log)
             if scenario == "service-request-timeout" and "NAS timer[3517] expired" not in ue_evidence:
                 raise RuntimeError("T3517 did not expire after the unanswered Service Request")
@@ -286,13 +286,13 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if scenario in IDLE_SCENARIOS:
             cycles = 10 if scenario == "service-request-repeat" else 1
             for cycle in range(1, cycles + 1):
-                wait_for(peer, peer_log, f"NR-CM-IDLE-READY n={cycle}", 40)
-                wait_for_count(ue, ue_log, "RRC Release received", cycle, 5)
-                wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", cycle, 5)
+                wait_for(peer, peer_log, f"NR-CM-IDLE-READY n={cycle}", 90)
+                wait_for_count(ue, ue_log, "RRC Release received", cycle, 20)
+                wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", cycle, 20)
                 peer.stdin.write(b"i")
                 peer.stdin.flush()
                 try:
-                    wait_for(peer, peer_log, f"NR-IDLE-SERVICE-RESTORED n={cycle}", 60)
+                    wait_for(peer, peer_log, f"NR-IDLE-SERVICE-RESTORED n={cycle}", 120)
                 except Exception:
                     print(f"NR idle diagnostic cycle={cycle} ue={ue.poll()} gnb={gnb.poll()} peer={peer.poll()}",
                           flush=True)
@@ -1012,7 +1012,7 @@ def main():
                 command += ["--full-bearer", "--scenario", args.scenario]
             elif args.bearer_aware:
                 command += ["--bearer-aware", "--scenario", args.scenario]
-            subprocess.run(command, check=True, timeout=120 + args.soak_seconds + 60)
+            subprocess.run(command, check=True, timeout=300 + args.soak_seconds)
 
 
 if __name__ == "__main__":

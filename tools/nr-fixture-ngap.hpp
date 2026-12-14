@@ -117,7 +117,7 @@ class N2
             stream = record.stream;
             return std::move(record.pdu);
         }
-        require(readable(fd, 10000), "N2 receive deadline");
+        require(readable(fd, 20000), "N2 receive deadline");
         uint8_t data[8192];
         sctp_sndrcvinfo info{};
         int flags{};

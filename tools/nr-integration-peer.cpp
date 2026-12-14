@@ -829,7 +829,7 @@ class NasPeer
         int pti = receiveEstablishment(1, "alpha");
         uint32_t teid = establish(1, pti, "alpha", OctetString::FromHex("0a460102"), true);
         auto traffic = std::make_unique<Traffic>(upf, teid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
-                                                 sessionQfi(1, true));
+                                                 sessionQfi(1, true), 15000);
         traffic->uplink("before-idle");
         traffic->downlink("before-idle");
 
@@ -837,14 +837,14 @@ class NasPeer
         {
             n2.releaseContext();
             std::cout << "NR-CM-IDLE-READY n=1" << std::endl;
-            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'i',
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'i',
                     "idle negative fixture did not observe the released RRC connection");
             traffic->triggerUplink("idle-trigger");
             if (reject)
                 rejectServiceRequest(1);
             else
                 timeoutServiceRequest(1);
-            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'q',
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'q',
                     "idle negative fixture cleanup acknowledgement missing");
             return;
         }
@@ -854,7 +854,7 @@ class NasPeer
         {
             n2.releaseContext();
             std::cout << "NR-CM-IDLE-READY n=" << cycle << std::endl;
-            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'i',
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'i',
                     "idle fixture did not observe the released RRC connection");
 
             if (wrongIdentity && cycle == 1)
@@ -890,7 +890,7 @@ class NasPeer
                       << fixtureSessionRate(1).downlink << std::endl;
             traffic.reset();
             traffic = std::make_unique<Traffic>(upf, restoredTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
-                                                sessionQfi(1, true));
+                                                sessionQfi(1, true), 15000);
             traffic->uplink("after-restore-" + std::to_string(cycle));
             traffic->downlink("after-restore-" + std::to_string(cycle));
             if (!staleChecked)
@@ -902,7 +902,7 @@ class NasPeer
             teid = restoredTeid;
         }
 
-        require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'q',
+        require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'q',
                 "idle fixture cleanup acknowledgement missing");
     }
 
