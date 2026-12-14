@@ -419,6 +419,25 @@ TEST_CASE("ue/nas/mm/registration: T3346 from a congestion reject blocks updates
              nas::ERegistrationType::MOBILITY_REGISTRATION_UPDATING);
 }
 
+TEST_CASE("ue/nas/mm/registration: a permanent area reject leaves registered service and does not retry immediately")
+{
+    UeNasHarness ue;
+    Peer peer;
+    Register(ue, peer, {1});
+
+    ue.selectCell(ECellCategory::SUITABLE_CELL, 2);
+    TakeProtectedRegistration(ue, peer);
+
+    nas::RegistrationReject reject;
+    reject.mmCause.value = nas::EMmCause::TA_NOT_ALLOWED;
+    ue.receive(reject);
+
+    CHECK(ue.mmSubState().find("LIMITED-SERVICE") != std::string::npos);
+    CHECK(ue.takeUplinkNas().empty());
+    ue.advance(5'000);
+    CHECK(ue.takeUplinkNas().empty());
+}
+
 TEST_CASE("ue/nas/mm/registration: a deactivated T3512 after a valid value stops periodic updates")
 {
     UeNasHarness ue;
