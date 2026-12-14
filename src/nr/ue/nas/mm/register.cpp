@@ -321,16 +321,19 @@ void NasMm::receiveInitialRegistrationAccept(const nas::RegistrationAccept &msg)
     if (nas::utils::TaiListContains(m_storage->taiList->get(), nas::VTrackingAreaIdentity{currentTai}))
         m_storage->lastVisitedRegisteredTai->set(currentTai);
 
-    // Store the service area list
-    m_storage->serviceAreaList->set(msg.serviceAreaList.value_or(nas::IEServiceAreaList{}));
+    // Store the service area list when provided; an absent IE keeps the stored list.
+    if (msg.serviceAreaList.has_value())
+        m_storage->serviceAreaList->set(*msg.serviceAreaList);
 
     updateForbiddenTaiListsForAllowedIndications();
 
-    // Store the E-PLMN list and ..
-    m_storage->equivalentPlmnList->clear();
+    // Store the E-PLMN list when provided and otherwise keep the stored list.
     if (msg.equivalentPLMNs.has_value())
+    {
+        m_storage->equivalentPlmnList->clear();
         for (auto &item : msg.equivalentPLMNs->plmns)
             m_storage->equivalentPlmnList->add(nas::utils::PlmnFrom(item));
+    }
     // .. if the initial registration procedure is not for emergency services, the UE shall remove from the list any
     // PLMN code that is already in the list of "forbidden PLMNs". ..
     if (!hasEmergency())
@@ -394,8 +397,9 @@ void NasMm::receiveInitialRegistrationAccept(const nas::RegistrationAccept &msg)
         sendComplete = true;
     }
 
-    // Store the allowed NSSAI
-    m_storage->allowedNssai->set(nas::utils::NssaiTo(msg.allowedNSSAI.value_or(nas::IENssai{})));
+    // Store the allowed NSSAI when provided; an absent IE keeps the stored NSSAI.
+    if (msg.allowedNSSAI.has_value())
+        m_storage->allowedNssai->set(nas::utils::NssaiTo(*msg.allowedNSSAI));
 
     // Process configured NSSAI IE
     if (msg.configuredNSSAI.has_value())
@@ -468,12 +472,14 @@ void NasMm::receiveMobilityRegistrationAccept(const nas::RegistrationAccept &msg
     if (nas::utils::TaiListContains(m_storage->taiList->get(), nas::VTrackingAreaIdentity{currentTai}))
         m_storage->lastVisitedRegisteredTai->set(currentTai);
 
-    // Store the E-PLMN list and ..
-    m_storage->equivalentPlmnList->clear();
+    // Store the E-PLMN list when provided and otherwise keep the stored list.
     if (msg.equivalentPLMNs.has_value())
+    {
+        m_storage->equivalentPlmnList->clear();
         for (auto &item : msg.equivalentPLMNs->plmns)
             m_storage->equivalentPlmnList->add(nas::utils::PlmnFrom(item));
-    // .. if the initial registration procedure is not for emergency services, the UE shall remove from the list any
+    }
+    // .. if the registration procedure is not for emergency services, the UE shall remove from the list any
     // PLMN code that is already in the list of "forbidden PLMNs". ..
     if (!hasEmergency())
     {
@@ -483,8 +489,9 @@ void NasMm::receiveMobilityRegistrationAccept(const nas::RegistrationAccept &msg
     // .. in addition, the UE shall add to the stored list the PLMN code of the registered PLMN that sent the list
     m_storage->equivalentPlmnList->add(currentPlmn);
 
-    // Store the service area list
-    m_storage->serviceAreaList->set(msg.serviceAreaList.value_or(nas::IEServiceAreaList{}));
+    // Store the service area list when provided; an absent IE keeps the stored list.
+    if (msg.serviceAreaList.has_value())
+        m_storage->serviceAreaList->set(*msg.serviceAreaList);
     updateForbiddenTaiListsForAllowedIndications();
 
     // "Upon receipt of the REGISTRATION ACCEPT message, the UE shall reset the registration attempt counter and service
@@ -544,8 +551,9 @@ void NasMm::receiveMobilityRegistrationAccept(const nas::RegistrationAccept &msg
         sendComplete = true;
     }
 
-    // Store the allowed NSSAI
-    m_storage->allowedNssai->set(nas::utils::NssaiTo(msg.allowedNSSAI.value_or(nas::IENssai{})));
+    // Store the allowed NSSAI when provided; an absent IE keeps the stored NSSAI.
+    if (msg.allowedNSSAI.has_value())
+        m_storage->allowedNssai->set(nas::utils::NssaiTo(*msg.allowedNSSAI));
 
     // Process configured NSSAI IE
     if (msg.configuredNSSAI.has_value())
