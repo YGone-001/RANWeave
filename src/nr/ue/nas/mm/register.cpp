@@ -279,14 +279,17 @@ void NasMm::receiveRegistrationAccept(const nas::RegistrationAccept &msg)
         return;
     }
 
-    m_timers->t3510.stop();
-
     auto regType = m_lastRegistrationRequest->registrationType.registrationType;
     if (regType == nas::ERegistrationType::INITIAL_REGISTRATION ||
         regType == nas::ERegistrationType::EMERGENCY_REGISTRATION)
         receiveInitialRegistrationAccept(msg);
     else
         receiveMobilityRegistrationAccept(msg);
+
+    // A malformed Accept that leaves the procedure initiated must keep T3510
+    // running so the normal timeout path still retries.
+    if (m_mmState != EMmState::MM_REGISTERED_INITIATED)
+        m_timers->t3510.stop();
 
     // The RAND and RES* values stored in the ME shall be deleted and timer T3516, if running, shall be stopped
     m_usim->m_rand = {};
