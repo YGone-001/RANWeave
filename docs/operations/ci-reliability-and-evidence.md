@@ -86,17 +86,20 @@ weakened.
   time and the log tail on failure; failures still propagate to the job.
 - No unconditional retry and no sleep-based success path.
 
-## drb-timeout root cause
+## DRB access-failure root cause
 
-`drb-timeout` delivers the NAS PDU Session Establishment Accept, and the UE
-successfully establishes the logical PDU session and TUN. The access DRB
-RRCReconfiguration then times out; the gNB releases the access context and the
-UE enters CM-IDLE. The old fixture expected the TUN to be deleted. That is a
-`FIXTURE_SEMANTIC_MISMATCH` with the corrected CM-IDLE model: a failed **access**
-transaction rolls back, while the established logical session/TUN is retained
-for Service Request restoration. The fixture now asserts both facts and still
-checks TUN removal after the production process stops. Release,
-Debug+coverage and ASan+UBSan each passed `drb-timeout` 5/5 after the fix.
+`drb-timeout`, `drb-transaction` and `drb-release-config` deliver the NAS PDU
+Session Establishment Accept, and the UE successfully establishes the logical
+PDU session and TUN. The access DRB RRCReconfiguration then fails or times out;
+the gNB releases the access context and the UE enters CM-IDLE. The old fixture
+expected the TUN to be deleted. That is a `FIXTURE_SEMANTIC_MISMATCH` with the
+corrected CM-IDLE model: a failed **access** transaction rolls back, while the
+established logical session/TUN is retained for Service Request restoration.
+The fixture now asserts both facts and still checks TUN removal after the
+production process stops. If a NAS release was actually applied in
+`drb-release-config`, the fixture requires TUN removal instead. Release,
+Debug+coverage and ASan+UBSan each pass all three scenarios 5/5 after the fix
+(coverage: full 11-scenario DRB fault matrix PASS).
 
 ## Evidence and privacy
 

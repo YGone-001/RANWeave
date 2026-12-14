@@ -1239,11 +1239,14 @@ int main(int argc, char **argv)
         {
             n2.waitForContextReleaseRequest();
             n2.releaseContext();
-            // drb-timeout delivers the NAS PDU Session Establishment Accept
-            // before the access DRB setup fails. The logical session/TUN is
-            // retained in CM-IDLE; the other control faults fail before the
-            // session is established and must leave no TUN.
-            const bool sessionRetained = scenario == "drb-timeout";
+            // drb-timeout, drb-transaction and drb-release-config deliver the
+            // NAS PDU Session Establishment Accept before the access DRB setup
+            // fails. The logical session/TUN is retained in CM-IDLE; the other
+            // control faults fail before the session is established and must
+            // leave no TUN.
+            const bool sessionRetained = scenario == "drb-timeout" ||
+                                         scenario == "drb-transaction" ||
+                                         scenario == "drb-release-config";
             waitForTun(endpoint("10.70.1.2", 0), sessionRetained);
             require(tunFor(endpoint("10.70.2.2", 0)).empty(), "unconfigured sibling received a TUN");
             std::cout << (sessionRetained ? "NR-DRB-ACCESS-FAILURE-SESSION-RETAINED"

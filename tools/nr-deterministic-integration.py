@@ -232,18 +232,21 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             establish_beta_from_cli()
             wait_for(peer, peer_log, "NR-PDU-SESSION psi=2 dnn=beta", 8)
         if scenario in DATA_CONTROL_FAULTS:
-            expected = ("NR-DRB-ACCESS-FAILURE-SESSION-RETAINED" if scenario == "drb-timeout"
+            retained = scenario in ("drb-timeout", "drb-transaction", "drb-release-config")
+            expected = ("NR-DRB-ACCESS-FAILURE-SESSION-RETAINED" if retained
                         else "NR-DRB-FAILED-SETUP-CLEANED")
             wait_for(peer, peer_log, expected, 20)
             if scenario == "drb-release-config":
                 wait_for(gnb, gnb_log, "UE Context Release Command received", 5)
-                # The same RLC delivery can reach NAS as configuration followed by release.
-                # The UE application drains its queue independently of NGAP completion.
-                wait_for(ue, ue_log, "NR UE session release applied PSI=1", 5)
                 for line in read_log(ue_log).splitlines():
                     if ("Connection setup for PDU session[1] is successful" in line and
                             ", 10.70.1.2]" not in line):
                         raise RuntimeError("released PSI used an address other than its accepted NAS address")
+                if "NR UE session release applied PSI=1" in read_log(ue_log):
+                    tun_for("10.70.1.2", present=False)
+                else:
+                    tun_for("10.70.1.2", present=True)
+                    wait_for(ue, ue_log, "UE switches to state [CM-IDLE]", 15)
             else:
                 wait_for(gnb, gnb_log, "NR DRB RRCReconfiguration timed out", 15)
             wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 15)
@@ -256,14 +259,14 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             if ("NR-PDU-SESSION psi=" in read_log(peer_log) or
                     any(event[0] == "drb-amd" for event in relay.events) or
                     (scenario != "drb-nas-qfi" and not any(event[0] == scenario for event in relay.events)) or
-                    (scenario != "drb-timeout" and socket.if_nameindex() != [(1, "lo")])):
+                    (not retained and socket.if_nameindex() != [(1, "lo")])):
                 raise RuntimeError("failed DRB negotiation committed forwarding or leaked a TUN")
-            if scenario == "drb-timeout":
+            if retained:
                 tun_for("10.70.1.2", present=True)
                 wait_for(ue, ue_log, "UE switches to state [CM-IDLE]", 15)
             stop(ue)
             stop(gnb)
-            if scenario == "drb-timeout" and socket.if_nameindex() != [(1, "lo")]:
+            if retained and socket.if_nameindex() != [(1, "lo")]:
                 raise RuntimeError("retained-session TUN survived production process cleanup")
             peer.stdin.write(b"q")
             peer.stdin.close()
