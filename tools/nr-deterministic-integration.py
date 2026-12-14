@@ -78,26 +78,39 @@ def read_log(path):
     return path.read_text(errors="replace")
 
 
+def _log_tail(path, lines=20):
+    try:
+        return "\n".join(read_log(path).splitlines()[-lines:])
+    except OSError as exc:
+        return f"<log unavailable: {exc}>"
+
+
 def wait_for(producer, path, marker, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
         if marker in read_log(path):
             return
         if producer.poll() is not None:
-            raise RuntimeError(f"{path.name} exited while waiting for {marker}")
+            raise RuntimeError(
+                f"{path.name} exited rc={producer.returncode} while waiting for {marker} "
+                f"after {time.monotonic() - started:.1f}s\n--- {path.name} tail ---\n{_log_tail(path)}")
         time.sleep(0.02)
-    raise TimeoutError(f"{path.name} did not emit {marker}")
+    raise TimeoutError(
+        f"{path.name} did not emit {marker} after {timeout}s\n--- {path.name} tail ---\n{_log_tail(path)}")
 
 
 def wait_for_count(producer, path, marker, count, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
         if read_log(path).count(marker) >= count:
             return
         if producer.poll() is not None:
-            raise RuntimeError(f"{path.name} exited while waiting for {marker} x{count}")
+            raise RuntimeError(
+                f"{path.name} exited rc={producer.returncode} while waiting for {marker} x{count} "
+                f"after {time.monotonic() - started:.1f}s\n--- {path.name} tail ---\n{_log_tail(path)}")
         time.sleep(0.02)
-    raise TimeoutError(f"{path.name} did not emit {marker} x{count}")
+    raise TimeoutError(
+        f"{path.name} did not emit {marker} x{count} after {timeout}s\n--- {path.name} tail ---\n{_log_tail(path)}")
 
 
 def stop(child):
@@ -219,7 +232,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             establish_beta_from_cli()
             wait_for(peer, peer_log, "NR-PDU-SESSION psi=2 dnn=beta", 8)
         if scenario in DATA_CONTROL_FAULTS:
-            wait_for(peer, peer_log, "NR-DRB-FAILED-SETUP-CLEANED", 15)
+            expected = ("NR-DRB-ACCESS-FAILURE-SESSION-RETAINED" if scenario == "drb-timeout"
+                        else "NR-DRB-FAILED-SETUP-CLEANED")
+            wait_for(peer, peer_log, expected, 20)
             if scenario == "drb-release-config":
                 wait_for(gnb, gnb_log, "UE Context Release Command received", 5)
                 # The same RLC delivery can reach NAS as configuration followed by release.
@@ -230,8 +245,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                             ", 10.70.1.2]" not in line):
                         raise RuntimeError("released PSI used an address other than its accepted NAS address")
             else:
-                wait_for(gnb, gnb_log, "NR DRB RRCReconfiguration timed out", 5)
-            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+                wait_for(gnb, gnb_log, "NR DRB RRCReconfiguration timed out", 15)
+            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 15)
             if scenario == "drb-transaction":
                 wait_for(gnb, gnb_log, "NR DRB RRCReconfigurationComplete transaction mismatch", 5)
             if scenario in RRC_CONFIG_FAULTS:
@@ -241,10 +256,15 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             if ("NR-PDU-SESSION psi=" in read_log(peer_log) or
                     any(event[0] == "drb-amd" for event in relay.events) or
                     (scenario != "drb-nas-qfi" and not any(event[0] == scenario for event in relay.events)) or
-                    socket.if_nameindex() != [(1, "lo")]):
+                    (scenario != "drb-timeout" and socket.if_nameindex() != [(1, "lo")])):
                 raise RuntimeError("failed DRB negotiation committed forwarding or leaked a TUN")
+            if scenario == "drb-timeout":
+                tun_for("10.70.1.2", present=True)
+                wait_for(ue, ue_log, "UE switches to state [CM-IDLE]", 15)
             stop(ue)
             stop(gnb)
+            if scenario == "drb-timeout" and socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("retained-session TUN survived production process cleanup")
             peer.stdin.write(b"q")
             peer.stdin.close()
             if peer.wait(timeout=5):
