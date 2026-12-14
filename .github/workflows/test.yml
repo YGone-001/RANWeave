@@ -795,7 +795,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Build standalone production targets
         run: |
           cmake -S . -B cmake-build-standalone -DCMAKE_BUILD_TYPE=Release \
