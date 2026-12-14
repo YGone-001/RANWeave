@@ -446,16 +446,16 @@ void N2::modifyUeRate(uint64_t rate) const
     checkIds(response->choice.successfulOutcome->value.choice.UEContextModificationResponse);
 }
 
-void N2::paging() const
+void N2::paging(uint32_t tmsiValue, uint16_t amfSetId, uint8_t amfPointer) const
 {
     auto pdu = makePdu<ASN_NGAP_Paging>();
     addIe<ASN_NGAP_UEPagingIdentity_t>(*pdu, asn_DEF_ASN_NGAP_UEPagingIdentity,
-        ASN_NGAP_ProtocolIE_ID_id_UEPagingIdentity, ASN_NGAP_Criticality_ignore, [](auto &identity) {
+        ASN_NGAP_ProtocolIE_ID_id_UEPagingIdentity, ASN_NGAP_Criticality_ignore, [&](auto &identity) {
             identity.present = ASN_NGAP_UEPagingIdentity_PR_fiveG_S_TMSI;
             auto *tmsi = identity.choice.fiveG_S_TMSI = asn::New<ASN_NGAP_FiveG_S_TMSI>();
-            asn::SetBitStringInt<10>(0x143, tmsi->aMFSetID);
-            asn::SetBitStringInt<6>(0x2b, tmsi->aMFPointer);
-            asn::SetOctetString4(tmsi->fiveG_TMSI, octet4{0x11223345});
+            asn::SetBitStringInt<10>(amfSetId, tmsi->aMFSetID);
+            asn::SetBitStringInt<6>(amfPointer, tmsi->aMFPointer);
+            asn::SetOctetString4(tmsi->fiveG_TMSI, octet4{tmsiValue});
         });
     addIe<ASN_NGAP_TAIListForPaging_t>(*pdu, asn_DEF_ASN_NGAP_TAIListForPaging,
         ASN_NGAP_ProtocolIE_ID_id_TAIListForPaging, ASN_NGAP_Criticality_ignore, [](auto &list) {
@@ -465,6 +465,11 @@ void N2::paging() const
             asn::SequenceAdd(list, item);
         });
     send(pdu, 0);
+}
+
+void N2::paging() const
+{
+    paging(0x11223345, 0x143, 0x2b);
 }
 
 void N2::waitForContextReleaseRequest() const
@@ -530,6 +535,8 @@ class NasPeer
     nr::ue::NasSecurityContext securityContext{};
     uint8_t dlCount{};
     uint8_t ulCount{};
+    uint8_t m_lastUplinkCount{};
+    int m_restoredKeyCount{};
 
     OctetString protectedDownlink(const nas::PlainMmMessage &msg, bool newContext = false)
     {
@@ -643,6 +650,13 @@ class NasPeer
         accept.mobileIdentity->gutiOrTmsi = GutiMobileIdentity{plmn, 1, 1, 1, octet4{0x11223344}};
         accept.allowedNSSAI.emplace();
         accept.allowedNSSAI->sNssais.emplace_back(1, std::nullopt, std::nullopt, std::nullopt);
+        accept.taiList.emplace();
+        {
+            nas::VPartialTrackingAreaIdentityList partial;
+            partial.present = 0;
+            partial.list00.emplace(nas::VPlmn{999, 70, false}, std::vector<octet3>{octet3{0, 0, 1}});
+            accept.taiList->list.push_back(std::move(partial));
+        }
         auto registrationAccept = protectedDownlink(accept);
         n2.initialContext(gnbKey, scenario.empty() ? OctetString{} : registrationAccept.copy(), scenario);
         if (scenario == "protected-mac")
@@ -708,6 +722,177 @@ class NasPeer
                   << "/" << ueRates.downlink << " session-ambr-bps-ul-dl=" << rates.uplink << "/" << rates.downlink
                   << std::endl;
         return teid;
+    }
+
+    template <typename T> std::unique_ptr<T> protectedUplinkInitial()
+    {
+        auto envelope = expectNas<nas::SecuredMmMessage>(n2.initial());
+        require(envelope->sht == nas::ESecurityHeaderType::INTEGRITY_PROTECTED,
+                "initial Service Request is not integrity protected without ciphering");
+        nr::ue::NasCount count{};
+        count.sqn = ulCount++;
+        require(envelope->sequenceNumber == count.sqn, "unexpected Service Request NAS COUNT");
+        auto mac = security::ComputeMac(nia2, count, true, true, securityContext.keys.kNasInt,
+                                        envelope->plainNasMessage);
+        require(mac == static_cast<uint32_t>(envelope->messageAuthenticationCode),
+                "Service Request NAS integrity check failed");
+        m_lastUplinkCount = count.sqn;
+        return expectNas<T>(envelope->plainNasMessage);
+    }
+
+    OctetString deriveGnbKey(uint8_t count) const
+    {
+        OctetString s = OctetString::FromHex("6e000000000004010001");
+        s.data()[4] = count;
+        return crypto::HmacSha256(securityContext.keys.kAmf, s);
+    }
+
+    std::unique_ptr<nas::ServiceRequest> receiveServiceRequestMessage(bool mobileTerminated, int psi)
+    {
+        auto request = protectedUplinkInitial<nas::ServiceRequest>();
+        if ((!request->pduSessionStatus || !request->uplinkDataStatus) && request->nasMessageContainer)
+        {
+            nr::ue::NasCount count{};
+            count.sqn = m_lastUplinkCount;
+            auto inner = request->nasMessageContainer->data.copy();
+            crypto::DecryptEea2(static_cast<uint32_t>(count.toOctet4()), 1, 0, inner,
+                                securityContext.keys.kNasEnc);
+            request = expectNas<nas::ServiceRequest>(inner);
+        }
+        const auto &identity = request->tmsi;
+        require(identity.type == nas::EIdentityType::TMSI && identity.gutiOrTmsi.amfSetId == 1 &&
+                    identity.gutiOrTmsi.amfPointer == 1 && identity.gutiOrTmsi.tmsi == octet4{0x11223344},
+                "Service Request 5G-S-TMSI does not match the registered UE");
+        require(request->ngKSI.ksi == 1, "Service Request ngKSI mismatch");
+        require(request->pduSessionStatus && request->pduSessionStatus->psi.test(psi),
+                "Service Request PDU session status lost the established session");
+        if (mobileTerminated)
+            require(request->serviceType.serviceType == nas::EServiceType::MOBILE_TERMINATED_SERVICES,
+                    "paging response used the wrong Service type");
+        else
+        {
+            require(request->serviceType.serviceType == nas::EServiceType::DATA,
+                    "uplink data used the wrong Service type");
+            require(request->uplinkDataStatus && request->uplinkDataStatus->psi.test(psi),
+                    "Service Request uplink data status lost the pending session");
+        }
+        return request;
+    }
+
+    void receiveServiceRequest(bool mobileTerminated, int psi)
+    {
+        receiveServiceRequestMessage(mobileTerminated, psi);
+        const auto key = deriveGnbKey(m_lastUplinkCount);
+        char keyName[64];
+        std::snprintf(keyName, sizeof(keyName), "as-reference-restored-%03d.key", ++m_restoredKeyCount);
+        std::ofstream reference(keyName, std::ios::binary);
+        reference.write(reinterpret_cast<const char *>(key.data()), key.length());
+        require(reference.good(), "unable to save synthetic restored AS key");
+        reference.close();
+        nas::ServiceAccept accept;
+        auto acceptPdu = protectedDownlink(accept);
+        n2.initialContext(key, acceptPdu, "success");
+        std::cout << "NR-SERVICE-ACCEPT-CONFIRMED psi=" << psi << std::endl;
+    }
+
+    void rejectServiceRequest(int psi)
+    {
+        receiveServiceRequestMessage(false, psi);
+        const auto key = deriveGnbKey(m_lastUplinkCount);
+        nas::ServiceReject reject;
+        reject.mmCause.value = nas::EMmCause::CONGESTION;
+        auto rejectPdu = protectedDownlink(reject);
+        n2.initialContext(key, rejectPdu, "success");
+        std::this_thread::sleep_for(1s);
+        std::cout << "NR-SERVICE-REJECT-OBSERVED psi=" << psi << std::endl;
+    }
+
+    void timeoutServiceRequest(int psi)
+    {
+        receiveServiceRequestMessage(false, psi);
+        std::this_thread::sleep_for(16s);
+        std::cout << "NR-SERVICE-REQUEST-TIMEOUT-OBSERVED psi=" << psi << std::endl;
+    }
+
+    void runIdleScenario(const char *scenario, bool full, int upf)
+    {
+        require(full, "idle restoration requires profile 2");
+        const bool paging = std::strcmp(scenario, "service-request-paging") == 0 ||
+                            std::strcmp(scenario, "service-request-wrong-identity") == 0;
+        const bool wrongIdentity = std::strcmp(scenario, "service-request-wrong-identity") == 0;
+        const bool repeat = std::strcmp(scenario, "service-request-repeat") == 0;
+        const bool timeout = std::strcmp(scenario, "service-request-timeout") == 0;
+        const bool reject = std::strcmp(scenario, "service-request-reject") == 0;
+        const int cycles = repeat ? 10 : 1;
+
+        int pti = receiveEstablishment(1, "alpha");
+        uint32_t teid = establish(1, pti, "alpha", OctetString::FromHex("0a460102"), true);
+        auto traffic = std::make_unique<Traffic>(upf, teid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
+                                                 sessionQfi(1, true));
+        traffic->uplink("before-idle");
+        traffic->downlink("before-idle");
+
+        if (timeout || reject)
+        {
+            n2.releaseContext();
+            std::cout << "NR-CM-IDLE-READY n=1" << std::endl;
+            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'i',
+                    "idle negative fixture did not observe the released RRC connection");
+            traffic->triggerUplink("idle-trigger");
+            if (reject)
+                rejectServiceRequest(1);
+            else
+                timeoutServiceRequest(1);
+            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'q',
+                    "idle negative fixture cleanup acknowledgement missing");
+            return;
+        }
+        bool staleChecked = false;
+
+        for (int cycle = 1; cycle <= cycles; ++cycle)
+        {
+            n2.releaseContext();
+            std::cout << "NR-CM-IDLE-READY n=" << cycle << std::endl;
+            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'i',
+                    "idle fixture did not observe the released RRC connection");
+
+            if (wrongIdentity && cycle == 1)
+            {
+                n2.paging(0x11223344u + 1, 1, 1);
+                require(!n2.waitForInitial(700), "wrong paging identity triggered access");
+                std::cout << "NR-PAGING-WRONG-IDENTITY-IGNORED" << std::endl;
+            }
+
+            const bool mobileTerminated = repeat ? (cycle % 2 == 0) : paging;
+            if (mobileTerminated)
+                n2.paging(0x11223344, 1, 1);
+            else
+                traffic->triggerUplink("idle-trigger");
+
+            receiveServiceRequest(mobileTerminated, 1);
+            uint32_t restoredTeid = n2.sessionSetup(1, OctetString{}, false, true, true);
+            require(restoredTeid != teid, "restored session reused the old downlink TEID");
+            std::cout << "NR-PDU-SESSION-RESTORED psi=1 dnn=alpha sst=1 ul-teid=" << ulTeid(1)
+                      << " dl-teid=" << restoredTeid << " qfi=" << sessionQfi(1, true)
+                      << " ue-ambr-bps-ul-dl=" << fixtureUeRate().uplink << "/" << fixtureUeRate().downlink
+                      << " session-ambr-bps-ul-dl=" << fixtureSessionRate(1).uplink << "/"
+                      << fixtureSessionRate(1).downlink << std::endl;
+            traffic.reset();
+            traffic = std::make_unique<Traffic>(upf, restoredTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
+                                                sessionQfi(1, true));
+            traffic->uplink("after-restore-" + std::to_string(cycle));
+            traffic->downlink("after-restore-" + std::to_string(cycle));
+            if (!staleChecked)
+            {
+                traffic->downlink("stale-old-teid", false, teid);
+                staleChecked = true;
+            }
+            std::cout << "NR-IDLE-SERVICE-RESTORED n=" << cycle << " psi=1" << std::endl;
+            teid = restoredTeid;
+        }
+
+        require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'q',
+                "idle fixture cleanup acknowledgement missing");
     }
 
     void modifyRate(char operation)
@@ -941,6 +1126,11 @@ int main(int argc, char **argv)
 
         const bool full = profile && std::strcmp(profile, "full") == 0;
         const char *dataScenario = std::getenv("RANWEAVE_NR_FIXTURE_DATA_SCENARIO");
+        if (full && dataScenario && std::strncmp(dataScenario, "service-request-", 16) == 0)
+        {
+            nas.runIdleScenario(dataScenario, full, upf);
+            return 0;
+        }
         if (ipFixture())
         {
             require(full, "IPv6 fixture requires profile 2");
@@ -1120,7 +1310,8 @@ int main(int argc, char **argv)
         n2.releaseContext();
         if (recreated)
         {
-            recreated->released();
+            // Access release must preserve the established PDU session and TUN
+            // in CM-IDLE; only the access-side tunnel is retired.
             recreated->downlink("retired-context-teid", false);
         }
         std::cout << "NR-UE-CONTEXT-RELEASE" << std::endl;

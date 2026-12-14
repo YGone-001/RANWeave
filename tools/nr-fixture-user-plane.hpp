@@ -91,6 +91,11 @@ class Traffic
         std::cout << "NR-TUN-CONFIGURED psi=" << psi << " tun=" << tun << " ip=" << ueIp << std::endl;
     }
 
+    void triggerUplink(const std::string &payload) const
+    {
+        sendDatagram(app, remote, payload.data(), payload.size());
+    }
+
     void uplink(const std::string &payload, bool expected = true) const
     {
         sendDatagram(app, remote, payload.data(), payload.size());

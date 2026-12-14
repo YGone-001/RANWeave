@@ -136,6 +136,14 @@ void UeNasHarness::requestSessionRelease(int psi)
     runNas();
 }
 
+bool UeNasHarness::sessionActive(int psi) const
+{
+    if (psi < 0 || psi >= static_cast<int>(m_nasTask->sm->m_pduSessions.size()))
+        return false;
+    const auto *session = m_nasTask->sm->m_pduSessions[psi];
+    return session != nullptr && session->psState == nr::ue::EPsState::ACTIVE;
+}
+
 void UeNasHarness::advance(int64_t ms)
 {
     // From one timer of the NAS task to the next, so that each falls due when, and in the order, it would. A timer is

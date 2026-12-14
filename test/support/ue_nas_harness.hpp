@@ -49,6 +49,7 @@ class UeNasHarness : private app::INodeListener
     void installNasSecurity(nr::ue::NasSecurityContext context);
     void configureDrbs(nr::ue::NmUeRrcToNas message);
     void requestSessionRelease(int psi);
+    [[nodiscard]] bool sessionActive(int psi) const;
 
     // Moves time on by ms, and lets NAS handle what falls due on the way.
     void advance(int64_t ms);

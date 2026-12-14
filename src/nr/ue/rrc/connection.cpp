@@ -79,7 +79,9 @@ void UeRrcTask::startConnectionEstablishment(OctetString &&nasPdu)
         ConstructSetupRequest(m_initialId, static_cast<ASN_RRC_EstablishmentCause_t>(m_establishmentCause));
     if (m_base->config->rlsBearerAware)
     {
+        auto stagedAsKey = std::move(m_initialAsKey);
         resetBearers();
+        m_initialAsKey = std::move(stagedAsKey);
         m_radioCell = activeCell;
         m_srb0 = std::make_unique<bearer::Srb>(rls::SignallingBearer::Srb0, rls::BearerDirection::Uplink,
                                               ++m_nextRadioEpoch);

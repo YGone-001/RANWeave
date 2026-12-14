@@ -43,7 +43,7 @@ void UeRrcTask::handleNasSapMessage(NmUeNasToRrc &msg)
             break;
         if (msg.initialAsKey.get())
         {
-            if (!m_srb1 || m_asActive || m_initialAsKey.get())
+            if (m_asActive || m_initialAsKey.get())
                 break;
             m_initialAsKey = std::move(msg.initialAsKey);
             m_radioDeadline = bearer::Now() + 3000;

@@ -113,7 +113,11 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
         {
             int ueId = m_stiToUe[msg->sti];
             if (m_bearerProfile && m_ueMap[ueId].address != addr)
+            {
+                m_logger->warn("NR RLS heartbeat address mismatch expected=%s got=%s",
+                               m_ueMap[ueId].address.toString().c_str(), addr.toString().c_str());
                 return;
+            }
             m_ueMap[ueId].address = addr;
             m_ueMap[ueId].lastSeen = utils::CurrentTimeMillis();
         }

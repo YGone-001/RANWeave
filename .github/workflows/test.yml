@@ -64,6 +64,10 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-integration-asan --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-srb-asan --bearer-aware --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-drb-asan --full-bearer --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/ul \
+            --full-bearer --scenario service-request-ul --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/paging \
+            --full-bearer --scenario service-request-paging --repeat 1
           for family in ipv6 ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-${family}-asan" \
               --full-bearer --scenario "$family" --repeat 1
@@ -106,6 +110,11 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-srb-coverage --bearer-aware --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-drb-coverage --full-bearer --repeat 3
+          for scenario in service-request-ul service-request-paging service-request-repeat \
+                          service-request-wrong-identity service-request-timeout service-request-reject; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-idle-coverage/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1
+          done
           for family in ipv6 ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-${family}-coverage" \
               --full-bearer --scenario "$family" --repeat 3

@@ -261,6 +261,7 @@ class N2
     }
 
     bool waitForUplink(int timeout) const { return readable(fd, timeout); }
+    bool waitForInitial(int timeout) const { return readable(fd, timeout); }
 
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
@@ -272,6 +273,7 @@ class N2
     void sendSessionRelease(int psi, const OctetString &nas = {}) const;
     void receiveSessionRelease(int psi) const;
     void paging() const;
+    void paging(uint32_t tmsi, uint16_t amfSetId, uint8_t amfPointer) const;
     void waitForContextReleaseRequest() const;
     void releaseContext() const;
 };

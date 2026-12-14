@@ -69,14 +69,30 @@ void NasSm::handleUplinkDataRequest(int psi, OctetString &&data)
         if (m_base->config->rlsFullBearer)
         {
             const auto binding = m_drbBindings.find(psi);
-            if (binding == m_drbBindings.end() || binding->second.epoch != m_mm->m_connectedRadioEpoch)
+            if (binding == m_drbBindings.end())
+            {
+                m_logger->debug("NR uplink PSI[%d] has no DRB binding", psi);
                 return;
+            }
+            if (binding->second.epoch != m_mm->m_connectedRadioEpoch)
+            {
+                m_logger->debug("NR uplink PSI[%d] binding epoch %llu != connected epoch %llu", psi,
+                                static_cast<unsigned long long>(binding->second.epoch),
+                                static_cast<unsigned long long>(m_mm->m_connectedRadioEpoch));
+                return;
+            }
             const auto policy = m_qosPolicies.find(psi);
             if (policy == m_qosPolicies.end())
+            {
+                m_logger->debug("NR uplink PSI[%d] has no QoS policy", psi);
                 return;
+            }
             const auto qfi = policy->second.rules.classify(*packet, data, true);
             if (!binding->second.map.contains(qfi))
+            {
+                m_logger->debug("NR uplink PSI[%d] QFI[%d] is not in the restored DRB mapping", psi, qfi);
                 return;
+            }
             auto delivery = std::make_unique<NmUeNasToRrc>(NmUeNasToRrc::DRB_UPLINK);
             delivery->drb = binding->second;
             delivery->qfi = qfi;

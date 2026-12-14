@@ -51,6 +51,24 @@ void NasSm::localReleaseAllSessions()
             localReleaseSession(session->psi);
 }
 
+void NasSm::releaseAccess()
+{
+    m_drbBindings.clear();
+    m_drbProposals.clear();
+    m_stagedAccepts.clear();
+    m_drbReleases.clear();
+    m_stagedReleases.clear();
+    m_stagedModification.reset();
+    m_modificationProposal.reset();
+
+    // An unfinished establishment cannot survive a lost access; established
+    // PDU sessions, their addresses, QoS policies and TUNs are retained for
+    // CM-IDLE restoration.
+    for (auto &session : m_pduSessions)
+        if (session->psState == EPsState::ACTIVE_PENDING)
+            localReleaseSession(session->psi);
+}
+
 bool NasSm::anyEmergencySession()
 {
     // ACTIVE_PENDING etc. are also included

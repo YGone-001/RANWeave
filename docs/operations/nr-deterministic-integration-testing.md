@@ -116,7 +116,44 @@ sequence and exact post-recovery TUN/N3 delivery. The oversized probes fail
 the fixture session's AMBR and do not reach N3. The controlled burst is
 an admission case with no performance measurement.
 
-Real Open5GS qualification is a separate [operations procedure](nr-open5gs-interoperability.md)
+## CM-IDLE and Service Request restoration
+
+Profile 2 can release the access context while preserving an established PDU
+session, then restore the protected user plane:
+
+```bash
+for scenario in service-request-ul service-request-paging service-request-repeat; do
+  sudo python3 tools/nr-deterministic-integration.py <build-dir> "nr-idle/$scenario" \
+    --full-bearer --scenario "$scenario" --repeat 1
+done
+for scenario in service-request-wrong-identity service-request-timeout service-request-reject; do
+  sudo python3 tools/nr-deterministic-integration.py <build-dir> "nr-idle/$scenario" \
+    --full-bearer --scenario "$scenario" --repeat 1
+done
+```
+
+The peer sends a real NGAP UE Context Release Command, verifies RRC Release and
+UE Context Release Complete, retains the PDU session, and either triggers
+uplink data or sends an NGAP Paging with the registered 5G-S-TMSI. The UE must
+send a Service Request, stage a fresh K_gNB from its uplink NAS COUNT, complete
+RRC/AS security, accept the restored DRB without a new NAS Accept, and carry
+exact TUN/N3 payloads on the same PSI/address. `service-request-repeat` runs
+ten CM-IDLE -> restoration cycles on one registration and one PDU session.
+
+`service-request-wrong-identity` requires the wrong 5G-S-TMSI to be ignored
+before the correct Paging restores traffic. `service-request-timeout` requires
+T3517 expiry without restoration. `service-request-reject` requires a protected
+Service Reject to leave the UE registered without destroying the session.
+
+Each restored K_gNB is written to the fixture runtime directory so the
+independent OpenSSL oracle verifies the new DRB epoch and matches every
+protected packet to its exact N3/TUN counterpart. The positive runs require
+`RANWEAVE-NR-IDLE-SERVICE-COMPLETE`; the negative runs require
+`RANWEAVE-NR-IDLE-SERVICE-NEGATIVE-COMPLETE`. The coverage job runs all six
+scenarios and the sanitizer job runs the two positive triggers. See
+[the NR CM-IDLE record](../protocols/nr-cm-idle-service-restoration.md).
+
+## Real Open5GS qualification is a separate [operations procedure](nr-open5gs-interoperability.md)
 with its own authorized topology and wire evidence.
 
 ## Production QoS-flow and LTE bearer modification

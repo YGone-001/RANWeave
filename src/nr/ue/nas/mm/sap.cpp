@@ -48,16 +48,44 @@ void NasMm::configureDrbs(const NmUeRrcToNas &msg)
     else if (!msg.drbAdd.empty())
     {
         for (auto binding : msg.drbAdd)
-            m_sm->m_drbProposals.emplace(binding.map.session, binding);
+            m_sm->m_drbProposals[binding.map.session] = binding;
         for (const auto &pdu : msg.dedicatedNas)
             receiveRadioNas(pdu, msg.radioEpoch);
-        result->dataAccepted = m_sm->m_drbProposals.size() == m_sm->m_stagedAccepts.size() &&
+
+        bool accepted = true;
+        std::size_t restoredCount = 0;
+        for (const auto &[psi, binding] : m_sm->m_drbProposals)
+        {
+            if (m_sm->m_stagedAccepts.count(psi))
+                continue;
+            auto *session = psi >= PduSession::MIN_ID && psi <= PduSession::MAX_ID
+                                ? m_sm->m_pduSessions[psi]
+                                : nullptr;
+            const auto policy = m_sm->m_qosPolicies.find(psi);
+            const bool existing = m_sm->m_drbBindings.count(psi) != 0;
+            if (!session || session->psState != EPsState::ACTIVE || existing ||
+                policy == m_sm->m_qosPolicies.end() ||
+                binding.map.flow != policy->second.rules.defaultQfi() ||
+                (binding.map.additionalFlow != 0 &&
+                 binding.map.additionalFlow != policy->second.additional5Qi.value_or(0)))
+            {
+                m_logger->warn("NR NAS refused restored DRB for PSI[%d]", psi);
+                accepted = false;
+                continue;
+            }
+            ++restoredCount;
+        }
+        result->dataAccepted = accepted &&
+                               m_sm->m_drbProposals.size() ==
+                                   m_sm->m_stagedAccepts.size() + restoredCount &&
                                msg.dedicatedNas.size() == m_sm->m_stagedAccepts.size();
         if (result->dataAccepted)
         {
             m_sm->m_drbBindings.merge(m_sm->m_drbProposals);
             for (const auto &[psi, message] : m_sm->m_stagedAccepts)
                 m_sm->finishEstablishment(static_cast<const nas::PduSessionEstablishmentAccept &>(*message));
+            if (restoredCount)
+                m_logger->info("NR restored %zu PDU session DRB binding(s) after CM-IDLE", restoredCount);
         }
         m_sm->m_drbProposals.clear();
         m_sm->m_stagedAccepts.clear();
@@ -134,20 +162,14 @@ void NasMm::handleRrcEvent(const NmUeRrcToNas &msg)
         break;
     case NmUeRrcToNas::RRC_CONNECTION_RELEASE: {
         if (m_base->config->rlsFullBearer)
-        {
-            for (const auto &[psi, binding] : std::exchange(m_sm->m_drbBindings, {}))
-                m_sm->localReleaseSession(psi);
-        }
+            m_sm->releaseAccess();
         m_connectedRadioEpoch = 0;
         handleRrcConnectionRelease();
         break;
     }
     case NmUeRrcToNas::RADIO_LINK_FAILURE: {
         if (m_base->config->rlsFullBearer)
-        {
-            for (const auto &[psi, binding] : std::exchange(m_sm->m_drbBindings, {}))
-                m_sm->localReleaseSession(psi);
-        }
+            m_sm->releaseAccess();
         m_connectedRadioEpoch = 0;
         handleRadioLinkFailure();
         break;
@@ -166,10 +188,7 @@ void NasMm::handleRrcEvent(const NmUeRrcToNas &msg)
     }
     case NmUeRrcToNas::RRC_ESTABLISHMENT_FAILURE: {
         if (m_base->config->rlsFullBearer)
-        {
-            for (const auto &[psi, binding] : std::exchange(m_sm->m_drbBindings, {}))
-                m_sm->localReleaseSession(psi);
-        }
+            m_sm->releaseAccess();
         m_connectedRadioEpoch = 0;
         handleRrcEstablishmentFailure();
         break;

@@ -14,7 +14,11 @@ class DataOracle:
         self.loss = scenario == "drb-loss"
         self.tamper = scenario == "drb-tamper"
         self.pressure = scenario == "drb-pressure"
+        self.idle = scenario.startswith("service-request-")
         self.runtime = runtime
+        self.initial_epoch = None
+        self.epoch_keys = {}
+        self.next_key = 0
         self.pressure_started = False
         self.pressure_acked = False
         self.pressure_status_dropped = False
@@ -42,9 +46,20 @@ class DataOracle:
         if (direction not in (0, 1) or not 1 <= drb <= 32 or not 4 <= lcid <= 32 or
                 not epoch or not generation or int.from_bytes(header[16:18], "big") != len(packet) - DATA_BODY):
             raise RuntimeError("invalid production DRB RLS envelope")
+        if self.initial_epoch is None:
+            self.initial_epoch = epoch
+        if self.idle and epoch != self.initial_epoch and epoch not in self.epoch_keys:
+            files = sorted(self.runtime.glob("as-reference-restored-*.key"))
+            if self.next_key < len(files):
+                self.epoch_keys[epoch] = files[self.next_key].read_bytes()
+                self.next_key += 1
+            else:
+                self.epoch_keys[epoch] = None
         binding = epoch, generation, lcid
-        if self.bindings.setdefault(drb, binding) != binding:
+        previous = self.bindings.get(drb)
+        if previous is not None and previous != binding and previous[0] == epoch:
             raise RuntimeError("DRB binding changed in one epoch")
+        self.bindings[drb] = binding
         rlc = packet[DATA_BODY:]
         if not rlc[0] & 0x80:
             self.record("drb-status", direction, drb, rlc.hex())
@@ -75,11 +90,16 @@ class DataOracle:
         offset = int.from_bytes(rlc[2:4], "big") if si in (2, 3) else 0
         segment = rlc[4 if si in (2, 3) else 2:]
         self.record("drb-amd", direction, drb, lcid, epoch, generation, sn, si, offset, segment.hex())
+        if self.idle:
+            key = direction, drb, epoch, sn
+            if key not in self.sealed:
+                self.store(key, si, offset, segment)
+            return (packet,)
         if self.pressure and (direction, drb, sn) == (0, 1, 1):
             self.pressure_started = True
         if self.pressure_status_dropped and not self.pressure_acked and (direction, drb, sn) == (0, 2, 0):
             self.pressure_sibling = True
-        key = direction, drb, sn
+        key = direction, drb, epoch, sn
         if key not in self.sealed:
             self.store(key, si, offset, segment)
         if (direction, drb, sn, offset) == (0, 1, 0, 0):
@@ -143,6 +163,69 @@ class DataOracle:
             self.sealed[key] = bytes(sealed)
             del self.parts[key]
 
+    def verify_idle(self, reference, peer_log):
+        packets = self.decode_packets_idle(reference)
+        self.verify_idle_traffic(peer_log, packets)
+
+    def decode_packets_idle(self, reference):
+        initial = reference.read_bytes()
+        packets = {}
+        for (direction, drb, epoch, sn), wire in sorted(self.sealed.items()):
+            root = initial if epoch == self.initial_epoch else self.epoch_keys.get(epoch)
+            if root is None:
+                raise RuntimeError(f"no independent key for restored DRB epoch {epoch}")
+            cipher = algorithm_key(root, 5)
+            integrity = algorithm_key(root, 6)
+            header, encrypted = wire[:3], wire[3:]
+            if len(encrypted) < 24 or int.from_bytes(header[:2], "big") != (0x8000 | sn):
+                raise RuntimeError("unexpected restored DRB12 header or COUNT")
+            prefix = sn.to_bytes(4, "big") + bytes([((drb - 1) << 3) | (direction << 2)]) + bytes(3)
+            plain = openssl(("enc", "-aes-128-ctr", "-K", cipher.hex(), "-iv", (prefix + bytes(8)).hex()), encrypted)
+            mac = openssl(("mac", "-cipher", "AES-128-CBC", "-macopt", "hexkey:" + integrity.hex(), "CMAC"),
+                          prefix + header + plain[:-4])
+            if plain == encrypted or not hmac.compare_digest(bytes.fromhex(mac.decode())[:4], plain[-4:]):
+                raise RuntimeError(
+                    f"independent restored DRB protection failed for epoch={epoch} direction={direction} "
+                    f"DRB={drb} COUNT={sn}")
+            qfi = header[2] & 63
+            if header[2] != qfi | (0x80 if direction == 0 else 0):
+                raise RuntimeError("restored SDAP data header used unsupported markings")
+            packets[direction, drb, epoch, sn] = qfi, plain[:-4]
+        return packets
+
+    def verify_idle_traffic(self, peer_log, packets):
+        sessions = {}
+        expected = {}
+        for line in peer_log.splitlines():
+            marker, _, tail = line.partition(" ")
+            if marker not in ("NR-PDU-SESSION", "NR-PDU-SESSION-RESTORED", "NR-N3-UPLINK", "NR-N3-DOWNLINK"):
+                continue
+            values = dict(field.split("=", 1) for field in tail.split() if "=" in field)
+            if marker in ("NR-PDU-SESSION", "NR-PDU-SESSION-RESTORED"):
+                sessions[int(values["psi"])] = values
+                continue
+            session = sessions[int(values["psi"])]
+            direction = int(marker == "NR-N3-DOWNLINK")
+            wire = bytes.fromhex(values["wire"])
+            qfi = int(session["qfi"])
+            teid = int(session["dl-teid" if direction else "ul-teid"])
+            header = (b"\x34\xff" + (len(wire) - 8).to_bytes(2, "big")
+                      + teid.to_bytes(4, "big") + bytes((0, 0, 0, 0x85, 1, (1 - direction) << 4, qfi, 0)))
+            if wire[:16] != header:
+                raise RuntimeError("independent restored N3 direction, TEID or QFI mismatch")
+            expected[direction, qfi, wire[16:]] = values["payload"]
+        for (direction, drb, epoch, sn), (qfi, ip) in packets.items():
+            payload = expected.pop((direction, qfi, ip), None)
+            if payload is None:
+                raise RuntimeError("protected restored packet has no exact TUN/N3 counterpart")
+            self.record("verified-idle-drb-tun-n3", direction, drb, epoch, sn, qfi, payload)
+        if expected:
+            raise RuntimeError("restored N3 delivery had no protected air-interface counterpart")
+        if not any(key[0] == 0 for key in packets) or not any(key[0] == 1 for key in packets):
+            raise RuntimeError("idle restoration lacked bidirectional protected traffic")
+        if self.initial_epoch is None or not self.epoch_keys:
+            raise RuntimeError("restored AS epoch was not independently key-verified")
+
     def verify(self, reference, peer_log):
         if (not self.probes_sent or not self.replayed or
                 (self.loss and (not self.retransmitted or not self.release_status_dropped)) or
@@ -158,7 +241,7 @@ class DataOracle:
         integrity = algorithm_key(root, 6)
         packets = {}
         self.end_markers.clear()
-        for (direction, drb, sn), wire in sorted(self.sealed.items()):
+        for (direction, drb, epoch, sn), wire in sorted(self.sealed.items()):
             header, encrypted = wire[:3], wire[3:]
             end_marker = direction == 0 and len(encrypted) == 4 and 0 < header[2] < 64
             if (len(encrypted) < 24 and not end_marker) or int.from_bytes(header[:2], "big") != (0x8000 | sn):

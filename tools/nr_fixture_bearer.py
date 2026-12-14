@@ -99,6 +99,7 @@ class Relay:
                         self.socket.sendto(wire, target)
         except Exception as exc:
             self.errors.append(exc)
+            print(f"NR-RELAY-ERROR {exc!r}", flush=True)
 
     def record(self, *event):
         # Rate scenarios deliberately offer more IP packets. The 32-octet

@@ -163,7 +163,7 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             }
 
             if (full && (!ue->asSecured || m_pendingData.count(ue->ctxId) ||
-                         psi < 1 || psi > 15 || !item->pDUSessionNAS_PDU))
+                         psi < 1 || psi > 15))
             {
                 addFailedItem(psi, NgapCause::Protocol_message_not_compatible_with_receiver_state);
                 continue;
@@ -346,7 +346,8 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
 
                 if (full)
                 {
-                    dedicatedNas.push_back(asn::GetOctetString(*item->pDUSessionNAS_PDU));
+                    if (item->pDUSessionNAS_PDU)
+                        dedicatedNas.push_back(asn::GetOctetString(*item->pDUSessionNAS_PDU));
                     pending.additions.push_back({resource->psi, std::move(resource), std::move(encodedTr)});
                     continue;
                 }

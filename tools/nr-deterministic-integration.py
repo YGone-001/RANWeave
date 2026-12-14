@@ -64,6 +64,8 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
 DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
+IDLE_SCENARIOS = ("service-request-ul", "service-request-paging", "service-request-wrong-identity",
+                  "service-request-repeat", "service-request-timeout", "service-request-reject")
 IP_SCENARIOS = ("ipv6", "ipv4v6")
 SAME_RATE_SCENARIOS = ("qos-rate-qfi-128", "qos-rate-dual-128", "qos-rate-dual-rebuild")
 RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6") + SAME_RATE_SCENARIOS
@@ -84,6 +86,17 @@ def wait_for(producer, path, marker, timeout):
             raise RuntimeError(f"{path.name} exited while waiting for {marker}")
         time.sleep(0.02)
     raise TimeoutError(f"{path.name} did not emit {marker}")
+
+
+def wait_for_count(producer, path, marker, count, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if read_log(path).count(marker) >= count:
+            return
+        if producer.poll() is not None:
+            raise RuntimeError(f"{path.name} exited while waiting for {marker} x{count}")
+        time.sleep(0.02)
+    raise TimeoutError(f"{path.name} did not emit {marker} x{count}")
 
 
 def stop(child):
@@ -126,6 +139,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         if ipv6_case and kind == "ue":
             config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
+        if scenario in IDLE_SCENARIOS and kind == "ue":
+            config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         path = runtime / f"{kind}.yaml"
         if bearer_aware and kind == "ue":
             config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -158,7 +173,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
 
     with contextlib.ExitStack() as cleanup:
         cleanup.callback(cleanup_children, children)
-        relay = cleanup.enter_context(Relay(output, scenario, full, runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
+        relay = cleanup.enter_context(Relay(output, scenario, full,
+                                            runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
         ip_socket = None
         if ipv6_case:
             ip_socket = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
@@ -236,6 +252,84 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             return
         if scenario == "drb-profile-mismatch":
             verify_negative("mismatch", relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
+            return
+        if scenario in ("service-request-timeout", "service-request-reject"):
+            wait_for(peer, peer_log, "NR-CM-IDLE-READY n=1", 40)
+            wait_for_count(ue, ue_log, "RRC Release received", 1, 5)
+            wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", 1, 5)
+            peer.stdin.write(b"i")
+            peer.stdin.flush()
+            marker = ("NR-SERVICE-REQUEST-TIMEOUT-OBSERVED" if scenario == "service-request-timeout"
+                      else "NR-SERVICE-REJECT-OBSERVED")
+            wait_for(peer, peer_log, marker, 45)
+            ue_evidence = read_log(ue_log)
+            if scenario == "service-request-timeout" and "NAS timer[3517] expired" not in ue_evidence:
+                raise RuntimeError("T3517 did not expire after the unanswered Service Request")
+            if scenario == "service-request-reject" and "Service Reject received" not in ue_evidence:
+                raise RuntimeError("UE did not observe the Service Reject")
+            if "NR restored 1 PDU session DRB binding(s) after CM-IDLE" in ue_evidence:
+                raise RuntimeError("negative Service Request case restored the user plane")
+            if read_log(peer_log).count("NR-PDU-SESSION psi=1") != 1:
+                raise RuntimeError("negative Service Request case created another PDU session")
+            stop(ue)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=5):
+                raise RuntimeError("idle negative core fixture cleanup acknowledgement failed")
+            if socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("idle negative scenario leaked a TUN")
+            print(f"RANWEAVE-NR-IDLE-SERVICE-NEGATIVE-COMPLETE {scenario}", flush=True)
+            print("RANWEAVE-NR-INTEGRATION-COMPLETE: idle Service Request negative path handled", flush=True)
+            return
+        if scenario in IDLE_SCENARIOS:
+            cycles = 10 if scenario == "service-request-repeat" else 1
+            for cycle in range(1, cycles + 1):
+                wait_for(peer, peer_log, f"NR-CM-IDLE-READY n={cycle}", 40)
+                wait_for_count(ue, ue_log, "RRC Release received", cycle, 5)
+                wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", cycle, 5)
+                peer.stdin.write(b"i")
+                peer.stdin.flush()
+                try:
+                    wait_for(peer, peer_log, f"NR-IDLE-SERVICE-RESTORED n={cycle}", 60)
+                except Exception:
+                    print(f"NR idle diagnostic cycle={cycle} ue={ue.poll()} gnb={gnb.poll()} peer={peer.poll()}",
+                          flush=True)
+                    raise
+            for log, markers in (
+                (ue_log, ("Sending Service Request", "Service Accept received",
+                          "NR AS staged from Service Request",
+                          "NR restored 1 PDU session DRB binding(s) after CM-IDLE")),
+                (gnb_log, ("NR AS active", "PDU session resource(s) setup for UE")),
+                (peer_log, ("NR-SERVICE-ACCEPT-CONFIRMED", "NR-IDLE-SERVICE-RESTORED")),
+            ):
+                evidence = read_log(log)
+                for marker in markers:
+                    if evidence.count(marker) < cycles:
+                        raise RuntimeError(f"idle-service evidence {marker} count in {log.name} < {cycles}")
+            if read_log(ue_log).count("Initial Registration is successful") != 1:
+                raise RuntimeError("idle restoration re-registered the UE")
+            if read_log(peer_log).count("NR-PDU-SESSION psi=1") != 1:
+                raise RuntimeError("idle restoration created a new PDU session")
+            if scenario in ("service-request-paging", "service-request-repeat"):
+                expected = 5 if scenario == "service-request-repeat" else 1
+                if read_log(gnb_log).count("Paging received") < expected:
+                    raise RuntimeError("network-triggered idle run did not deliver the expected Paging")
+            if scenario == "service-request-wrong-identity" and "NR-PAGING-WRONG-IDENTITY-IGNORED" not in read_log(peer_log):
+                raise RuntimeError("wrong paging identity was not rejected")
+            if relay and relay.data:
+                relay.data.verify_idle(runtime / "as-reference.key", read_log(peer_log))
+            stop(ue)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=5):
+                raise RuntimeError("idle core fixture cleanup acknowledgement failed")
+            if socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("idle-service scenario leaked a TUN")
+            print(f"RANWEAVE-NR-IDLE-SERVICE-COMPLETE {scenario}", flush=True)
+            print("RANWEAVE-NR-INTEGRATION-COMPLETE: idle Service Request restored the protected user plane",
+                  flush=True)
             return
         if bearer_aware and not full and scenario not in ("success", "loss", "release-pending"):
             verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
@@ -872,16 +966,16 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IP_SCENARIOS + QOS_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--soak-interval", type=int, default=20, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
+    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
-    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
-        parser.error("DRB faults require the full bearer profile")
+    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
+        parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
     build, output = args.build.resolve(), args.output.resolve()

@@ -289,6 +289,38 @@ class FullBearerReleasePeer
         REQUIRE(response[0]->dataAccepted);
     }
 
+    void cmIdleReleaseAndRestore()
+    {
+        m_ue.connectionRelease();
+        CHECK(m_ue.cmState().find("CM-IDLE") != std::string::npos);
+        CHECK(m_ue.sessionActive(A.map.session));
+        CHECK(m_ue.sessionActive(B.map.session));
+
+        nr::bearer::Binding restored = A;
+        restored.epoch = A.epoch + 1;
+        m_ue.connectionSetup(restored.epoch);
+        NmUeRrcToNas setup{NmUeRrcToNas::DRB_CONFIGURATION};
+        setup.radioEpoch = restored.epoch;
+        setup.drbAdd.push_back(restored);
+        m_ue.configureDrbs(std::move(setup));
+        auto response = m_ue.takeToRrc();
+        REQUIRE_EQ(response.size(), 1U);
+        REQUIRE_EQ(response[0]->present, NmUeNasToRrc::DRB_RESULT);
+        CHECK(response[0]->dataAccepted);
+        CHECK(m_ue.sessionActive(A.map.session));
+
+        nr::bearer::Binding unknown{{3, 7, 3, 31}, restored.epoch + 1, 9};
+        m_ue.connectionSetup(unknown.epoch);
+        NmUeRrcToNas bad{NmUeRrcToNas::DRB_CONFIGURATION};
+        bad.radioEpoch = unknown.epoch;
+        bad.drbAdd.push_back(unknown);
+        m_ue.configureDrbs(std::move(bad));
+        auto rejected = m_ue.takeToRrc();
+        REQUIRE_EQ(rejected.size(), 1U);
+        REQUIRE_EQ(rejected[0]->present, NmUeNasToRrc::DRB_RESULT);
+        CHECK_FALSE(rejected[0]->dataAccepted);
+    }
+
     int request(int psi)
     {
         m_ue.requestSessionRelease(psi);
@@ -390,6 +422,12 @@ class FullBearerReleasePeer
 };
 
 } // namespace
+
+TEST_CASE("nr/nas/full-release: CM-IDLE retains PDU sessions and restores the existing DRB")
+{
+    FullBearerReleasePeer peer;
+    peer.cmIdleReleaseAndRestore();
+}
 
 TEST_CASE("nr/nas/full-release: accepts a matching nonzero PTI and rejects duplicates without releasing the sibling")
 {

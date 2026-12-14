@@ -54,6 +54,7 @@ class NasSm
     static bool supportedSessionAmbr(const nas::IESessionAmbr &value);
 
     void finishEstablishment(const nas::PduSessionEstablishmentAccept &msg);
+    void releaseAccess();
 
     friend class UeCmdHandler;
     friend class ::UeNasHarness;
