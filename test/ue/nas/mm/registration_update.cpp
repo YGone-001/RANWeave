@@ -294,7 +294,7 @@ TEST_CASE("ue/nas/mm/registration: an absent T3512 IE keeps the stored interval 
     CHECK(ue.takeUplinkNas().empty());
     ue.advance(1'500);
     auto second = TakeProtectedRegistration(ue, peer);
-    CHECK_EQ(second.count.sqn, static_cast<uint8_t>(static_cast<uint8_t>(InitialUplinkCount + 1)));
+    CHECK_EQ(second.count.sqn, static_cast<uint8_t>(InitialUplinkCount + 1));
 }
 
 TEST_CASE("ue/nas/mm/registration: moving inside the registered TAI list does not start an update")
