@@ -65,7 +65,8 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
 DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
 IDLE_SCENARIOS = ("service-request-ul", "service-request-paging", "service-request-wrong-identity",
-                  "service-request-repeat", "service-request-timeout", "service-request-reject")
+                  "service-request-repeat", "service-request-duplicate",
+                  "service-request-timeout", "service-request-reject")
 IP_SCENARIOS = ("ipv6", "ipv4v6")
 SAME_RATE_SCENARIOS = ("qos-rate-qfi-128", "qos-rate-dual-128", "qos-rate-dual-rebuild")
 RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6") + SAME_RATE_SCENARIOS

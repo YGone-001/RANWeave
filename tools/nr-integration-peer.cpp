@@ -821,6 +821,7 @@ class NasPeer
                             std::strcmp(scenario, "service-request-wrong-identity") == 0;
         const bool wrongIdentity = std::strcmp(scenario, "service-request-wrong-identity") == 0;
         const bool repeat = std::strcmp(scenario, "service-request-repeat") == 0;
+        const bool duplicate = std::strcmp(scenario, "service-request-duplicate") == 0;
         const bool timeout = std::strcmp(scenario, "service-request-timeout") == 0;
         const bool reject = std::strcmp(scenario, "service-request-reject") == 0;
         const int cycles = repeat ? 10 : 1;
@@ -866,10 +867,20 @@ class NasPeer
             const bool mobileTerminated = repeat ? (cycle % 2 == 0) : paging;
             if (mobileTerminated)
                 n2.paging(0x11223344, 1, 1);
+            else if (duplicate)
+            {
+                traffic->triggerUplink("idle-trigger-1");
+                traffic->triggerUplink("idle-trigger-2");
+            }
             else
                 traffic->triggerUplink("idle-trigger");
 
             receiveServiceRequest(mobileTerminated, 1);
+            if (duplicate)
+            {
+                require(!n2.waitForInitial(400), "duplicate trigger caused another access");
+                std::cout << "NR-DUPLICATE-TRIGGER-MERGED" << std::endl;
+            }
             uint32_t restoredTeid = n2.sessionSetup(1, OctetString{}, false, true, true);
             require(restoredTeid != teid, "restored session reused the old downlink TEID");
             std::cout << "NR-PDU-SESSION-RESTORED psi=1 dnn=alpha sst=1 ul-teid=" << ulTeid(1)

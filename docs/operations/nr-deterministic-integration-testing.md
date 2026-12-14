@@ -126,7 +126,8 @@ for scenario in service-request-ul service-request-paging service-request-repeat
   sudo python3 tools/nr-deterministic-integration.py <build-dir> "nr-idle/$scenario" \
     --full-bearer --scenario "$scenario" --repeat 1
 done
-for scenario in service-request-wrong-identity service-request-timeout service-request-reject; do
+for scenario in service-request-wrong-identity service-request-duplicate \
+                service-request-timeout service-request-reject; do
   sudo python3 tools/nr-deterministic-integration.py <build-dir> "nr-idle/$scenario" \
     --full-bearer --scenario "$scenario" --repeat 1
 done
@@ -141,9 +142,11 @@ exact TUN/N3 payloads on the same PSI/address. `service-request-repeat` runs
 ten CM-IDLE -> restoration cycles on one registration and one PDU session.
 
 `service-request-wrong-identity` requires the wrong 5G-S-TMSI to be ignored
-before the correct Paging restores traffic. `service-request-timeout` requires
-T3517 expiry without restoration. `service-request-reject` requires a protected
-Service Reject to leave the UE registered without destroying the session.
+before the correct Paging restores traffic. `service-request-duplicate`
+requires two uplink triggers to merge into one Service Request and one access.
+`service-request-timeout` requires T3517 expiry without restoration.
+`service-request-reject` requires a protected Service Reject to leave the UE
+registered without destroying the session.
 
 Each restored K_gNB is written to the fixture runtime directory so the
 independent OpenSSL oracle verifies the new DRB epoch and matches every
