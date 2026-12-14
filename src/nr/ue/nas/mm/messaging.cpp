@@ -89,9 +89,9 @@ static void RemoveCleartextIEs(nas::PlainMmMessage &msg, OctetString &&nasMsgCon
             servReq.nasMessageContainer->data = std::move(nasMsgContainer);
         }
 
-        servReq.uplinkDataStatus = std::nullopt;
-        servReq.pduSessionStatus = std::nullopt;
-        servReq.allowedPduSessionStatus = std::nullopt;
+        // Uplink Data Status and PDU Session Status are cleartext IEs of an
+        // initial Service Request; they stay in the outer message as well as
+        // in the complete message carried by the NAS container.
     }
 }
 
