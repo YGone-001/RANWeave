@@ -44,6 +44,7 @@ jobs:
   sanitizers:
     name: Test (ASan + UBSan)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
@@ -68,6 +69,12 @@ jobs:
             --full-bearer --scenario service-request-ul --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/paging \
             --full-bearer --scenario service-request-paging --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/duplicate \
+            --full-bearer --scenario service-request-duplicate --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/reject \
+            --full-bearer --scenario service-request-reject --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/timeout \
+            --full-bearer --scenario service-request-timeout --repeat 1
           for family in ipv6 ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-${family}-asan" \
               --full-bearer --scenario "$family" --repeat 1
@@ -89,10 +96,64 @@ jobs:
             nr-integration-asan/
             nr-srb-asan/
             nr-drb-asan/
+            nr-idle-asan/
+
+  # Required status checks in repository settings must include this job name.
+  # This workflow does not change GitHub repository administration.
+  nr-idle-restoration:
+    name: Production NR Idle Restoration (multi-process, blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+      - name: Configure
+        run: cmake -S . -B cmake-build-idle -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build cmake-build-idle --target nr-tests nr-gnb nr-ue nr-integration-peer --parallel "$(nproc)"
+      - name: Run NR idle restoration and failed-DRB regression
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          for scenario in service-request-ul service-request-paging; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-idle "nr-idle-release/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 3 | tee "$scenario.log"
+            test "$(grep -c "^RANWEAVE-NR-IDLE-SERVICE-COMPLETE " "$scenario.log")" = 3
+          done
+          for scenario in service-request-wrong-identity service-request-duplicate; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-idle "nr-idle-release/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1 | tee "$scenario.log"
+            test "$(grep -c "^RANWEAVE-NR-IDLE-SERVICE-COMPLETE " "$scenario.log")" = 1
+          done
+          for scenario in service-request-timeout service-request-reject; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-idle "nr-idle-release/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1 | tee "$scenario.log"
+            test "$(grep -c "^RANWEAVE-NR-IDLE-SERVICE-NEGATIVE-COMPLETE " "$scenario.log")" = 1
+          done
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-idle nr-idle-release/service-request-repeat \
+            --full-bearer --scenario service-request-repeat --repeat 1 | tee repeat.log
+          test "$(grep -c "^RANWEAVE-NR-IDLE-SERVICE-COMPLETE " repeat.log)" = 1
+          test "$(grep -c "NR-IDLE-SERVICE-RESTORED" "nr-idle-release/service-request-repeat/run-1/peer.log")" = 10
+          for i in 1 2 3; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-idle "nr-idle-release/drb-timeout-$i" \
+              --full-bearer --scenario drb-timeout --repeat 1 | tee "drb-timeout-$i.log"
+            test "$(grep -c "^RANWEAVE-NR-DRB-NEGATIVE-COMPLETE drb-timeout$" "drb-timeout-$i.log")" = 1
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-idle-restoration
+          path: |
+            nr-idle-release/
+            *.log
 
   coverage:
     name: Coverage
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
@@ -103,42 +164,67 @@ jobs:
         run: cmake --build cmake-build-coverage --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
       - name: Test
         run: ctest --test-dir cmake-build-coverage --output-on-failure --no-tests=error
-      - name: Run isolated NR production registration and TUN acceptance
+      - name: NR legacy, SRB and Profile 2 coverage
+        if: ${{ !cancelled() }}
         run: |
+          set -euo pipefail
           sudo modprobe tun
           sudo test -c /dev/net/tun
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-srb-coverage --bearer-aware --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-drb-coverage --full-bearer --repeat 3
+      - name: NR idle restoration coverage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           for scenario in service-request-ul service-request-paging service-request-repeat \
                           service-request-duplicate service-request-wrong-identity \
                           service-request-timeout service-request-reject; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-idle-coverage/$scenario" \
               --full-bearer --scenario "$scenario" --repeat 1
           done
+      - name: NR IPv6 and IPv4v6 coverage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           for family in ipv6 ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-${family}-coverage" \
               --full-bearer --scenario "$family" --repeat 3
           done
-          set -o pipefail
+      - name: NR QoS modification coverage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           for profile in qos-ipv4 qos-ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
               --full-bearer --scenario "$profile" --repeat 3 | tee "$profile.log"
             test "$(grep -c "^RANWEAVE-NR-QOS-MODIFICATION-COMPLETE $profile$" "$profile.log")" = 3
           done
+          for profile in qos-wrong-transaction qos-release-pending; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
+              --full-bearer --scenario "$profile" --repeat 1
+          done
+      - name: NR hierarchical rate coverage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           for profile in qos-rate-ipv4 qos-rate-ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-rate-coverage/$profile" \
               --full-bearer --scenario "$profile" --repeat 3 | tee "$profile.log"
             test "$(grep -c "^RANWEAVE-NR-RATE-COMPLETE $profile$" "$profile.log")" = 3
           done
-          for profile in qos-wrong-transaction qos-release-pending; do
-            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
-              --full-bearer --scenario "$profile" --repeat 1
-          done
+      - name: NR DRB fault coverage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           for scenario in drb-loss drb-tamper drb-pressure drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-drb-faults/$scenario" \
               --full-bearer --scenario "$scenario" --repeat 1
           done
+      - name: NR SRB fault coverage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           for scenario in barred loss mismatch command-mac unsupported-command protected-mac wrong-key missing-key capability transaction timeout release-pending; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-srb-faults/$scenario" \
               --bearer-aware --scenario "$scenario" --repeat 1
@@ -153,7 +239,14 @@ jobs:
             nr-srb-faults/
             nr-drb-coverage/
             nr-drb-faults/
+            nr-idle-coverage/
+            nr-ipv6-coverage/
+            nr-ipv4v6-coverage/
+            nr-qos-coverage/
+            nr-rate-coverage/
+            *.log
       - name: Report
+        if: ${{ !cancelled() }}
         run: |
           # This file can only be emitted by the production gNB process.
           test -s cmake-build-coverage/src/nr/gnb/CMakeFiles/gnb.dir/rls/udp_task.cpp.gcda
@@ -184,6 +277,10 @@ jobs:
             src/nr/gnb/CMakeFiles/gnb.dir/gtp/task.cpp
             src/nr/ue/CMakeFiles/ue.dir/rrc/drb.cpp
             src/nr/ue/CMakeFiles/ue.dir/nas/sm/sap.cpp
+            src/nr/ue/CMakeFiles/ue.dir/nas/sm/resource.cpp
+            src/nr/ue/CMakeFiles/ue.dir/nas/mm/messaging.cpp
+            src/nr/ue/CMakeFiles/ue.dir/rrc/connection.cpp
+            src/nr/ue/CMakeFiles/ue.dir/rrc/sap.cpp
             src/nr/ue/CMakeFiles/ue.dir/tun/task.cpp
           )
           for object in "${runtime_objects[@]}"; do

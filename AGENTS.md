@@ -121,9 +121,9 @@ without ciphering; derive a fresh K_gNB from K_AMF and its uplink NAS COUNT and
 stage it across RRC setup. Accept a restored DRB only for an ACTIVE session
 with matching default/additional QFI and no new NAS Accept; a new epoch permits
 a fresh PDCP COUNT, never a same-key reset. T3517 expiry or Service Reject must
-not fabricate restoration or delete the session. See
-`docs/protocols/nr-cm-idle-service-restoration.md`; real-core triggers are
-authorization-gated.
+not fabricate restoration or delete the session. CI keeps the blocking idle
+Release job. See `docs/protocols/nr-cm-idle-service-restoration.md`; real-core
+triggers are authorization-gated.
 
 ## GTP-U receive path
 
@@ -512,4 +512,3 @@ approval. Root `LICENSE` was removed; third-party licences and srsRAN 4G attribu
 `main` is the stable baseline; `develop` is the development branch branched
 from `main` without the former history. Never rewrite/squash/force-push/delete
 history or reintroduce former product names.
-Mapping/backups/exact-SHA CI stay local.

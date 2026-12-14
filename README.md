@@ -271,6 +271,7 @@ sudo unshare --net -- bash -c '
 | Dual-stack runtime and tests | [User plane](docs/user-plane/dual-rat-ipv6-user-plane.md), [isolated acceptance](docs/operations/dual-stack-integration-testing.md) |
 | Performance records | `docs/performance/` |
 | Operations and real-core acceptance | [Dual-RAT policy and procedure](docs/operations/dual-rat-real-core-acceptance.md), [NR Open5GS](docs/operations/nr-open5gs-interoperability.md) |
+| CI jobs, evidence and budgets | [CI reliability and evidence](docs/operations/ci-reliability-and-evidence.md) |
 | Historical engineering records | `docs/history/README.md` |
 | Agent and development rules | `AGENTS.md` |
 
