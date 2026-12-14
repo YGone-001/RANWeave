@@ -93,7 +93,8 @@ Artifacts include `nr-integration-coverage`, `nr-srb-coverage`,
 Existing ASan+UBSan coverage is retained. The idle set adds
 `service-request-duplicate`, `service-request-reject` and
 `service-request-timeout` to the UL/Paging runs. The job is
-`timeout-minutes: 45`; artifacts include `nr-idle-asan/`. No sanitizer check was
+`timeout-minutes: 45`; artifacts include `nr-idle-asan/` and
+`nr-registration-asan/`. No sanitizer check was
 weakened.
 
 ## Timeout and synchronization policy
