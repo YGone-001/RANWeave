@@ -381,9 +381,16 @@ void NasMm::onSwitchCmState(ECmState oldState, ECmState newState)
                 switchMmState(EMmSubState::MM_NULL_PS);
             // "if the de-registration type "normal de-registration" was requested for reasons other than disabling of
             // 5GS services, the UE shall enter the 5GMM-DEREGISTERED state."
-            else if (m_lastDeregistrationRequest->deRegistrationType.switchOff ==
-                     nas::ESwitchOff::NORMAL_DE_REGISTRATION)
+            else if (m_lastDeregistrationRequest && m_lastDeregistrationRequest->deRegistrationType.switchOff ==
+                                                           nas::ESwitchOff::NORMAL_DE_REGISTRATION)
                 switchMmState(EMmSubState::MM_DEREGISTERED_PS);
+        }
+        // 5.6.1.7 Abnormal cases in the UE (in service request): a release of the NAS signalling connection before
+        // SERVICE ACCEPT/SERVICE REJECT aborts the procedure and returns to 5GMM-REGISTERED without destroying the
+        // retained registration, security context or PDU sessions.
+        else if (m_mmState == EMmState::MM_SERVICE_REQUEST_INITIATED)
+        {
+            abortServiceRequestOnLowerLayerFailure();
         }
 
         // "If the UE enters the 5GMM-IDLE, the RAND and RES* values stored in the ME shall be deleted and timer T3516,

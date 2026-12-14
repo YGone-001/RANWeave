@@ -197,6 +197,44 @@ jobs:
             nr-registration/
             *.log
 
+  nr-access-failure-recovery:
+    name: Production NR Access Failure Recovery (multi-process, blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+      - name: Configure
+        run: cmake -S . -B cmake-build-access -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build cmake-build-access --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
+      - name: Access-failure deterministic suite
+        timeout-minutes: 5
+        run: ./cmake-build-access/nr-tests --no-version --test-case="ue/nas/mm/access-failure:*"
+      - name: Run production Service Request timeout and reject recovery
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          for scenario in service-request-timeout service-request-reject; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-access "nr-access/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1 | tee "$scenario.log"
+            test "$(grep -c "^RANWEAVE-NR-IDLE-SERVICE-NEGATIVE-COMPLETE $scenario$" "$scenario.log")" = 1
+          done
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/service-request-repeat \
+            --full-bearer --scenario service-request-repeat --repeat 1 | tee repeat.log
+          test "$(grep -c "^RANWEAVE-NR-IDLE-SERVICE-COMPLETE " repeat.log)" = 1
+          test "$(grep -c "NR-IDLE-SERVICE-RESTORED" "nr-access/service-request-repeat/run-1/peer.log")" = 10
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-access-failure-recovery
+          path: |
+            nr-access/
+            *.log
+
   coverage:
     name: Coverage
     runs-on: ubuntu-24.04

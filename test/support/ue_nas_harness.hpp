@@ -42,6 +42,11 @@ class UeNasHarness : private app::INodeListener
     void selectCell(ECellCategory category = ECellCategory::SUITABLE_CELL, int tac = 1);
     void connectionSetup(uint64_t radioEpoch = 0);
     void connectionRelease();
+    // Lower-layer failures, exactly as the production RRC task reports them to NAS.
+    void establishmentFailure();
+    void radioLinkFailure();
+    // Enters the production Service Request path the way the SM sublayer does when it has uplink signalling pending.
+    void triggerServiceRequest();
     // A downlink NAS message arrived.
     void receive(const nas::NasMessage &msg);
     void receive(const OctetString &nasPdu);
@@ -66,6 +71,13 @@ class UeNasHarness : private app::INodeListener
     [[nodiscard]] const std::string &mmState() const;
     [[nodiscard]] const std::string &mmSubState() const;
     [[nodiscard]] const std::string &cmState() const;
+
+    // Inspection of the retained NAS state, so a test can assert timers, counters, COUNT and security.
+    [[nodiscard]] bool nasTimerRunning(int code) const;
+    [[nodiscard]] int nasServiceRequestAttemptCounter() const;
+    [[nodiscard]] int nasRegistrationAttemptCounter() const;
+    [[nodiscard]] uint8_t nasUplinkCount() const;
+    [[nodiscard]] bool nasHasSecurityContext() const;
 
   private:
     void deliver(std::unique_ptr<nr::ue::NmUeRrcToNas> msg);

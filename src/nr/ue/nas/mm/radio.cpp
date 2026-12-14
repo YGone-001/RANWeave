@@ -201,13 +201,15 @@ void NasMm::handleActiveCellChange(const Tai &prevTai)
 
 void NasMm::handleRrcConnectionSetup()
 {
-    // TODO
+    // The initial NAS message that triggered this establishment is now carried by the established connection, so its
+    // uplink NAS COUNT increment is final and must not be rolled back by a later failure.
+    m_pendingInitialNasCountRollback = false;
     switchCmState(ECmState::CM_CONNECTED);
 }
 
 void NasMm::handleRrcConnectionRelease()
 {
-    // TODO
+    m_pendingInitialNasCountRollback = false;
     switchCmState(ECmState::CM_IDLE);
 }
 
@@ -220,49 +222,75 @@ void NasMm::handleRrcEstablishmentFailure()
         // "After each new or retransmitted outbound SECURITY PROTECTED 5GS NAS MESSAGE message, the sender shall
         // increase the NAS COUNT number by one, except for the initial NAS messages if the lower layers indicated the
         // failure to establish the RRC connection"
+        //
+        // Roll back at most one increment, and only when a protected initial NAS message actually raised the uplink
+        // COUNT for this establishment (the flag set by sendNasMessage()). A message that already travelled over an
+        // established connection, or a duplicated failure indication, must not decrement the COUNT again.
         bool hasNsCtx = m_usim->m_currentNsCtx &&
                         (m_usim->m_currentNsCtx->integrity != nas::ETypeOfIntegrityProtectionAlgorithm::IA0 ||
                          m_usim->m_currentNsCtx->ciphering != nas::ETypeOfCipheringAlgorithm::EA0);
-        if (hasNsCtx && m_usim->m_currentNsCtx->uplinkCount.sqn != 0 &&
-            m_usim->m_currentNsCtx->uplinkCount.overflow.operator int() != 0)
-        {
+        if (hasNsCtx && m_pendingInitialNasCountRollback)
             m_usim->m_currentNsCtx->rollbackCountOnEncrypt();
-        }
+        m_pendingInitialNasCountRollback = false;
     }
 
     /* Handle MM state changes */
     {
-        if (m_mmState == EMmState::MM_REGISTERED_INITIATED)
+        if (m_mmState == EMmState::MM_REGISTERED_INITIATED && m_lastRegistrationRequest)
         {
-            switchMmState(m_rmState == ERmState::RM_REGISTERED
-                              ? EMmSubState::MM_REGISTERED_ATTEMPTING_REGISTRATION_UPDATE
-                              : EMmSubState::MM_DEREGISTERED_INITIAL_REGISTRATION_NEEDED);
+            auto regType = m_lastRegistrationRequest->registrationType.registrationType;
+            if (regType == nas::ERegistrationType::INITIAL_REGISTRATION ||
+                regType == nas::ERegistrationType::EMERGENCY_REGISTRATION)
+            {
+                switchMmState(EMmSubState::MM_DEREGISTERED_PS);
+                switchUState(E5UState::U2_NOT_UPDATED);
+                handleAbnormalInitialRegFailure(regType);
+            }
+            else
+            {
+                handleAbnormalMobilityRegFailure(regType);
+            }
         }
         else if (m_mmState == EMmState::MM_SERVICE_REQUEST_INITIATED)
         {
-            switchMmState(EMmSubState::MM_REGISTERED_ATTEMPTING_REGISTRATION_UPDATE);
+            abortServiceRequestOnLowerLayerFailure();
         }
         else if (m_mmState == EMmState::MM_DEREGISTERED_INITIATED)
         {
+            // The de-registration retransmission timer (T3521) owns the retry; nothing to roll back here.
         }
     }
 }
 
 void NasMm::handleRadioLinkFailure()
 {
-    // TODO
-
     if (m_cmState == ECmState::CM_CONNECTED)
-    {
         m_logger->err("Radio link failure detected");
-    }
 
+    // handleRrcConnectionRelease() drives the CM-CONNECTED -> CM-IDLE transition, which aborts a running Service
+    // Request, repairs a running registration per TS 24.501 5.5.1.2.7 / 5.5.1.3.7 and restarts T3512 for a registered
+    // UE. It must not delete the NAS security context or any PDU session merely because the access link failed.
+    m_pendingInitialNasCountRollback = false;
     handleRrcConnectionRelease();
 
     if (m_mmState == EMmState::MM_REGISTERED)
         switchMmState(EMmSubState::MM_REGISTERED_PS);
     else if (m_mmState == EMmState::MM_DEREGISTERED)
         switchMmState(EMmSubState::MM_DEREGISTERED_PS);
+}
+
+void NasMm::abortServiceRequestOnLowerLayerFailure()
+{
+    if (m_mmState != EMmState::MM_SERVICE_REQUEST_INITIATED)
+        return;
+
+    // TS 24.501 5.6.1.7 d): a lower layer failure or release of the NAS signalling connection before SERVICE ACCEPT or
+    // SERVICE REJECT aborts the procedure. The retained 5GMM registration, NAS security context, ngKSI, NAS COUNT and
+    // PDU sessions stay; the attempt counter / T3525 policy belongs to the T3517 expiry path, not to this abort.
+    m_logger->warn("Service Request aborted by lower-layer failure, returning to MM-REGISTERED");
+
+    m_timers->t3517.stop();
+    switchMmState(EMmSubState::MM_REGISTERED_PS);
 }
 
 void NasMm::localReleaseConnection(bool treatBarred)

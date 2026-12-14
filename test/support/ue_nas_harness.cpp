@@ -105,6 +105,71 @@ void UeNasHarness::connectionRelease()
     m_radioEpoch = 0;
 }
 
+void UeNasHarness::establishmentFailure()
+{
+    deliver(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_ESTABLISHMENT_FAILURE));
+}
+
+void UeNasHarness::radioLinkFailure()
+{
+    deliver(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RADIO_LINK_FAILURE));
+}
+
+void UeNasHarness::triggerServiceRequest()
+{
+    // The production entry point the SM sublayer uses when it has uplink signalling pending.
+    m_nasTask->mm->serviceRequestRequiredForSignalling();
+    runNas();
+}
+
+bool UeNasHarness::nasTimerRunning(int code) const
+{
+    auto &timers = m_nasTask->timers;
+    switch (code)
+    {
+    case 3346:
+        return timers.t3346.isRunning();
+    case 3502:
+        return timers.t3502.isRunning();
+    case 3510:
+        return timers.t3510.isRunning();
+    case 3511:
+        return timers.t3511.isRunning();
+    case 3512:
+        return timers.t3512.isRunning();
+    case 3516:
+        return timers.t3516.isRunning();
+    case 3517:
+        return timers.t3517.isRunning();
+    case 3525:
+        return timers.t3525.isRunning();
+    default:
+        return false;
+    }
+}
+
+int UeNasHarness::nasServiceRequestAttemptCounter() const
+{
+    return m_nasTask->mm->m_serCounter;
+}
+
+int UeNasHarness::nasRegistrationAttemptCounter() const
+{
+    return m_nasTask->mm->m_regCounter;
+}
+
+uint8_t UeNasHarness::nasUplinkCount() const
+{
+    if (!m_nasTask->usim->m_currentNsCtx)
+        return 0;
+    return m_nasTask->usim->m_currentNsCtx->uplinkCount.sqn;
+}
+
+bool UeNasHarness::nasHasSecurityContext() const
+{
+    return m_nasTask->usim->m_currentNsCtx != nullptr;
+}
+
 void UeNasHarness::receive(const nas::NasMessage &msg)
 {
     OctetString pdu;

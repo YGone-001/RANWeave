@@ -14,6 +14,8 @@
 #include <utils/octet_string.hpp>
 #include <utils/random.hpp>
 
+class UeNasHarness;
+
 namespace nr::ue
 {
 
@@ -54,6 +56,10 @@ class NasMm
     int m_regCounter{};
     // Service request attempt counter
     int m_serCounter{};
+    // True while a protected initial NAS message has raised the uplink NAS COUNT for a fresh RRC establishment whose
+    // outcome is not yet known. A lower-layer establishment failure rolls that one increment back; a successful
+    // connection setup keeps it. A message already transmitted over an established connection never sets it.
+    bool m_pendingInitialNasCountRollback{};
     // T3512 is started only when a prior Registration Accept supplied a value.
     bool m_t3512Configured{};
     bool m_t3512Deactivated{};
@@ -73,6 +79,7 @@ class NasMm
     friend class UeCmdHandler;
     friend class NasSm;
     friend class NasTask;
+    friend class ::UeNasHarness;
 
   public:
     NasMm(TaskBase *base, NasTimers *timers);
@@ -164,6 +171,9 @@ class NasMm
     EProcRc sendServiceRequest(EServiceReqCause reqCause);
     void receiveServiceAccept(const nas::ServiceAccept &msg);
     void receiveServiceReject(const nas::ServiceReject &msg);
+    // A lower-layer failure (RRC establishment failure, RLF or RRC release) aborts a running Service Request without
+    // touching the retained registration, NAS security context or PDU sessions, and returns to 5GMM-REGISTERED.
+    void abortServiceRequestOnLowerLayerFailure();
 
   private: /* Network Slicing */
     NetworkSlice makeRequestedNssai(bool &isDefaultNssai) const;

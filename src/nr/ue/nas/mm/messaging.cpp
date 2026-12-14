@@ -220,6 +220,11 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
         }
     }
 
+    // A protected initial NAS message sent while CM-IDLE raised the uplink NAS COUNT for the RRC establishment that
+    // is about to start. Record it so a lower-layer establishment failure can roll exactly this one increment back.
+    if (hasNsCtx && m_cmState == ECmState::CM_IDLE && IsInitialNasMessage(msg))
+        m_pendingInitialNasCountRollback = true;
+
     auto m = std::make_unique<NmUeNasToRrc>(NmUeNasToRrc::UPLINK_NAS_DELIVERY);
     m->pduId = 0;
     m->radioEpoch = m_connectedRadioEpoch;
