@@ -295,6 +295,7 @@ jobs:
                 --html-details "$report/index.html" cmake-build-coverage | tee "$report/summary.txt"
           { echo '```'; cat "$report/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: coverage
           path: cmake-build-coverage/report/
