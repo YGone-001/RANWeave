@@ -19,6 +19,7 @@ identifiers:
 | **P1** | LTE IPv6 and IPv4v6 are verified on the deployed EPC. NR IPv6 and IPv4v6 are verified 3/3 on the deployed 5GC after an authorized SMF CP2UP QER correction. IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | RANWeave LTE + NR |
 | **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Private IPv4/IPv4v6 modification is multiprocess verified. Live modification, S1 handover and AS Security Mode remain open | Incomplete procedure / runtime gap | RANWeave LTE / Missing auth |
 | **P1** | NR NGAP supports bounded Resource Modify. N2 handover, Path Switch and advanced DRB reconfiguration remain open | Incomplete protocol procedure | RANWeave NR |
+| **P1** | Isolated UE-originated NR periodic and mobility Registration Update is multiprocess verified with protected NAS, TAI-list refresh and backoff. A real-core trigger remains authorization-blocked | Bounded lifecycle closure | RANWeave NR / Missing auth |
 | **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | RANWeave NR / External core |
 | **P2** | Bounded LTE UE/APN-AMBR and MBR plus NR two-QFI aggregate enforcement are implemented. GBR/GFBR minimum service, NR GBR/MFBR, and scheduling remain deferred | Standards compliance limitation | RANWeave LTE + NR |
 | **P2** | LTE runtime CLI parity with `nr-cli` absent | Operational usability issue | RANWeave LTE |
@@ -46,7 +47,22 @@ and runs the NR production profile in coverage and sanitizer configurations.
 
 The [integration record](../operations/nr-deterministic-integration-testing.md)
 describes the deterministic profile. The [real-core record](../operations/nr-open5gs-interoperability.md)
-covers legacy, SRB-aware and full bearer-aware profiles. Paging-triggered service restoration remains open.
+covers legacy, SRB-aware and full bearer-aware profiles. CM-IDLE Service
+Request/Paging restoration and UE-originated periodic/mobility Registration
+Update are multiprocess verified in isolation; real-core triggers remain
+authorization-blocked.
+
+### NR Registration Update lifecycle
+
+[The lifecycle record](../protocols/nr-registration-update-lifecycle.md) closes
+the production UE NAS path for T3512 periodic updates and TAI-change mobility
+updates. It covers current ngKSI/TSC and NAS COUNT, absent/deactivated T3512,
+TAI-list refresh, T3511/T3502/T3346 backoff, duplicate suppression and
+PDU-session retention. The isolated fixture runs real `nr-gnb`/`nr-ue` Profile
+2 processes 3/3 for periodic and mobility and 1/1 for an in-list TAI change.
+N2/Xn handover, RRC_INACTIVE and inter-system mobility remain outside this
+scope. A shared-core Registration Update trigger still needs separate owner
+authorization.
 
 ### NR RLC engine foundation
 

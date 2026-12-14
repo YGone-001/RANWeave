@@ -116,9 +116,13 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
                                    m_usim->m_currentNsCtx->ciphering != nas::ETypeOfCipheringAlgorithm::EA0);
 
     bearer::AsKey initialAsKey;
+    const bool initialRegistrationUpdate =
+        msg.messageType == nas::EMessageType::REGISTRATION_REQUEST &&
+        (m_mmState == EMmState::MM_REGISTERED || m_mmSubState == EMmSubState::MM_REGISTERED_PS);
     if (m_base->config->rlsBearerAware &&
         (msg.messageType == nas::EMessageType::SECURITY_MODE_COMPLETE ||
-         (msg.messageType == nas::EMessageType::SERVICE_REQUEST && m_cmState == ECmState::CM_IDLE)))
+         (msg.messageType == nas::EMessageType::SERVICE_REQUEST && m_cmState == ECmState::CM_IDLE) ||
+         (initialRegistrationUpdate && m_cmState == ECmState::CM_IDLE)))
     {
         const bool smc = msg.messageType == nas::EMessageType::SECURITY_MODE_COMPLETE;
         if (!hasNsCtx || m_usim->m_currentNsCtx->keys.kAmf.length() != 32)
@@ -128,7 +132,8 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
 
         // The new access derives a fresh K_gNB from K_AMF and the uplink NAS
         // COUNT of the NAS message that carries it: Security Mode Complete
-        // for the initial access, Service Request after CM-IDLE.
+        // for the initial access, Service Request or a Registration Update
+        // after CM-IDLE.
         const uint32_t count = static_cast<uint32_t>(m_usim->m_currentNsCtx->uplinkCount.toOctet4());
         security::RootKey kamf{};
         std::copy_n(m_usim->m_currentNsCtx->keys.kAmf.data(), kamf.size(), kamf.begin());
@@ -139,7 +144,10 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
         initialAsKey = bearer::AsKey(*kgnb);
         security::Wipe(kgnb->data(), kgnb->size());
         m_logger->debug("NR AS staged from %s UL COUNT=%u",
-                        smc ? "NAS Security Mode Complete" : "Service Request", count);
+                        smc ? "NAS Security Mode Complete"
+                            : (msg.messageType == nas::EMessageType::SERVICE_REQUEST ? "Service Request"
+                                                                                    : "Registration Update"),
+                        count);
     }
 
     OctetString pdu;

@@ -54,6 +54,11 @@ class NasMm
     int m_regCounter{};
     // Service request attempt counter
     int m_serCounter{};
+    // T3512 is started only when a prior Registration Accept supplied a value.
+    bool m_t3512Configured{};
+    bool m_t3512Deactivated{};
+    // A mobility update triggered while a backoff timer runs is kept until that timer expires.
+    std::optional<ERegUpdateCause> m_deferredMobilityCause{};
     // Indicates registered for emergency services (Only meaningful in RM-REGISTERED state, or implies the last one)
     bool m_registeredForEmergency{};
     // Network feature support information
@@ -116,6 +121,10 @@ class NasMm
     void handleAbnormalInitialRegFailure(nas::ERegistrationType regType);
     void handleAbnormalMobilityRegFailure(nas::ERegistrationType regType);
     void resetRegAttemptCounter();
+    void applyT3512Value(const std::optional<nas::IEGprsTimer3> &value);
+    void resetT3512();
+    void deferOrScheduleMobilityUpdate(ERegUpdateCause cause);
+    ERegUpdateCause takeDeferredMobilityCause(ERegUpdateCause fallback);
 
   private: /* Authentication */
     void receiveAuthenticationRequest(const nas::AuthenticationRequest &msg);

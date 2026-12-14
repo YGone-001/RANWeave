@@ -43,8 +43,9 @@ UDP. It does not implement a physical layer, RF scheduling or channel coding.
   platform for IP, TUN, QoS accounting and infrastructure.
 - EPS Attach/Detach/Service Request, default and dedicated bearers, TFT and
   E-RAB setup/modify/release; 5GS registration, PDU session lifecycle and
-  multiple sessions; NR CM-IDLE access release with PDU-session retention and
-  UL/Paging-triggered Service Request restoration.
+  multiple sessions; NR CM-IDLE access release with PDU-session retention,
+  UL/Paging-triggered Service Request restoration, and protected periodic and
+  TAI-change Registration Update with TAI-list refresh.
 - PDCP and RLC transport for signaling and data; Profile 2 adds protected
   DRB12/AM12 with SDAP.
 - NAS and AS security: EPS AKA, 5G-AKA, EIA/EEA and NIA/NEA, including
@@ -102,6 +103,7 @@ recreation and two sessions using one authorized DNN.
 |---|---|---|
 | NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4, IPv6 and IPv4v6 PDU session setup and release with isolated test peers |
 | NR CM-IDLE and Service Request restoration | Isolated production processes verified; real-core trigger blocked | Access release retains the PDU session and TUN; UL-triggered and Paging-triggered Service Request restore the protected DRB; ten same-session cycles and timeout/reject negatives pass. Real-core access-release/Paging triggers remain `BLOCKED_AUTHORIZATION`. |
+| NR Registration Update | Isolated periodic 3/3 and mobility 3/3; real-core trigger blocked | T3512 periodic and TAI-change mobility requests carry the current ngKSI/TSC and NAS COUNT; TAI-list refresh, in-list no-update, T3511/T3502/T3346 backoff and PDU-session retention pass. Real-core triggers remain `BLOCKED_AUTHORIZATION`. |
 | NR user plane (TUN, N3 GTP-U and N6) | Real 5GC IPv4, IPv6 and IPv4v6 verified | Legacy and SRB-aware profiles carry raw IPv4. `rlsFullBearer: true` on both nodes enables [RRC-configured DRB12/AM12 with SDAP and NEA2/NIA2](docs/user-plane/nr-protected-user-plane.md). Real IPv6/IPv4v6 forwarding, SLAAC over the RA and sibling continuity through release and recreation are verified; synthetic fixtures add independent crypto and stale-traffic checks. |
 | NR RLC engine | Deterministically verified in isolation | TM, UM with 6/12-bit SN and AM with 12/18-bit SN. Supported wire formats, timers, segmentation and recovery are covered in `nr-tests` |
 | NR PDCP and AS security foundation | Deterministically verified in isolation | SRB12, DRB12 and DRB18 with initial key derivation and NEA2/NIA2 |
@@ -264,6 +266,7 @@ sudo unshare --net -- bash -c '
 | NR RLC engine and bearer contract | `docs/protocols/nr-rlc-engine.md`, `docs/protocols/nr-rlc-bearer-integration-contract.md` |
 | Production NR signaling runtime | [Radio profile](docs/protocols/nr-radio-bearer-transport.md), [SRB runtime](docs/protocols/nr-srb-runtime.md), [AS activation](docs/protocols/nr-rrc-as-security-activation.md) |
 | NR CM-IDLE and Service Request | [Lifecycle and boundaries](docs/protocols/nr-cm-idle-service-restoration.md), [isolated scenarios](docs/operations/nr-deterministic-integration-testing.md) |
+| NR Registration Update | [Lifecycle, security and backoff](docs/protocols/nr-registration-update-lifecycle.md), [deterministic scenarios](docs/operations/nr-deterministic-integration-testing.md) |
 | NR PDCP, AS security and bearer composition | `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`, `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md` |
 | User-plane records | `docs/user-plane/` |
 | QoS rate control | [Enforcement and ownership](docs/user-plane/dual-rat-qos-enforcement.md), [isolated production acceptance](docs/operations/qos-rate-control-testing.md) |

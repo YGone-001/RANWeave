@@ -149,6 +149,12 @@ EProcRc NasMm::sendMobilityRegistration(ERegUpdateCause updateCause)
         }
     }
 
+    if (m_timers->t3511.isRunning() || m_timers->t3502.isRunning())
+    {
+        deferOrScheduleMobilityUpdate(updateCause);
+        return EProcRc::CANCEL;
+    }
+
     // 5.6.1.7 Abnormal cases in the UE
     // d) Registration procedure for mobility and periodic registration update is triggered
     if (m_mmState == EMmState::MM_SERVICE_REQUEST_INITIATED)
@@ -217,6 +223,12 @@ EProcRc NasMm::sendMobilityRegistration(ERegUpdateCause updateCause)
         request->mmCapability->lpp = nas::ELtePositioningProtocolCapability::NOT_SUPPORTED;
     }
 
+    if (m_usim->m_currentNsCtx)
+    {
+        request->nasKeySetIdentifier.tsc = m_usim->m_currentNsCtx->tsc;
+        request->nasKeySetIdentifier.ksi = m_usim->m_currentNsCtx->ngKsi;
+    }
+
     // Assign other fields
     if (m_storage->lastVisitedRegisteredTai->get().hasValue())
         request->lastVisitedRegisteredTai = nas::IE5gsTrackingAreaIdentity{m_storage->lastVisitedRegisteredTai->get()};
@@ -266,6 +278,8 @@ void NasMm::receiveRegistrationAccept(const nas::RegistrationAccept &msg)
         sendMmStatus(nas::EMmCause::SEMANTICALLY_INCORRECT_MESSAGE);
         return;
     }
+
+    m_timers->t3510.stop();
 
     auto regType = m_lastRegistrationRequest->registrationType.registrationType;
     if (regType == nas::ERegistrationType::INITIAL_REGISTRATION ||
@@ -327,14 +341,12 @@ void NasMm::receiveInitialRegistrationAccept(const nas::RegistrationAccept &msg)
     // Upon receipt of the REGISTRATION ACCEPT message, the UE shall reset the registration attempt counter, enter state
     // 5GMM-REGISTERED and set the 5GS update status to 5U1 UPDATED.
     resetRegAttemptCounter();
+    m_deferredMobilityCause.reset();
     switchMmState(EMmSubState::MM_REGISTERED_NORMAL_SERVICE);
     switchUState(E5UState::U1_UPDATED);
 
-    // If the REGISTRATION ACCEPT message included a T3512 value IE, the UE shall use the value in the T3512 value IE as
-    // periodic registration update timer (T3512). The timer is not started here; it is started when the UE enters
-    // 5GMM-IDLE mode. See NasMm::onSwitchCmState.
-    if (msg.t3512Value.has_value() && nas::utils::HasValue(*msg.t3512Value))
-        m_timers->t3512.setInterval(*msg.t3512Value);
+    // The timer is not started here; it is started when the UE enters 5GMM-IDLE mode.
+    applyT3512Value(msg.t3512Value);
 
     // Registration complete is sent conditionally
     bool sendComplete = false;
@@ -476,15 +488,15 @@ void NasMm::receiveMobilityRegistrationAccept(const nas::RegistrationAccept &msg
     // request attempt counter, enter state 5GMM-REGISTERED and set the 5GS update status to 5U1 UPDATED."
     resetRegAttemptCounter();
     m_serCounter = 0;
+    m_deferredMobilityCause.reset();
     switchMmState(EMmSubState::MM_REGISTERED_NORMAL_SERVICE);
     switchUState(E5UState::U1_UPDATED);
 
     // "If the ACCEPT message included a T3512 value IE, the UE shall use the value in T3512 value IE as
     // periodic registration update timer (T3512). If the T3512 value IE is not included, the UE shall use the value
     // currently stored, e.g. from a prior REGISTRATION ACCEPT message."
-    // The timer is not started here; it is started when the UE enters 5GMM-IDLE mode. See NasMm::onSwitchCmState.
-    if (msg.t3512Value.has_value() && nas::utils::HasValue(*msg.t3512Value))
-        m_timers->t3512.setInterval(*msg.t3512Value);
+    // The timer is not started here; it is started when the UE enters 5GMM-IDLE mode.
+    applyT3512Value(msg.t3512Value);
 
     // Registration complete is sent conditionally
     bool sendComplete = false;
@@ -585,6 +597,7 @@ void NasMm::receiveRegistrationReject(const nas::RegistrationReject &msg)
     auto cause = msg.mmCause.value;
     auto regType = m_lastRegistrationRequest->registrationType.registrationType;
 
+    m_timers->t3510.stop();
     m_logger->err("%s failed [%s]", nas::utils::EnumToString(regType), nas::utils::EnumToString(cause));
 
     if (regType == nas::ERegistrationType::INITIAL_REGISTRATION ||
@@ -1025,6 +1038,35 @@ void NasMm::handleAbnormalMobilityRegFailure(nas::ERegistrationType regType)
         m_storage->equivalentPlmnList->clear();
         switchMmState(EMmSubState::MM_REGISTERED_ATTEMPTING_REGISTRATION_UPDATE);
     }
+}
+
+void NasMm::applyT3512Value(const std::optional<nas::IEGprsTimer3> &value)
+{
+    if (!value.has_value())
+        return;
+
+    if (!nas::utils::HasValue(*value))
+    {
+        // An explicit deactivation must not fall back to a previously stored
+        // or default interval.
+        if (value->unit != nas::EGprsTimerValueUnit3::DEACTIVATED)
+            m_logger->warn("Invalid T3512 value %d, treating the timer as deactivated", value->timerValue);
+        m_timers->t3512.stop();
+        m_t3512Configured = false;
+        m_t3512Deactivated = true;
+        return;
+    }
+
+    m_timers->t3512.setInterval(*value);
+    m_t3512Configured = true;
+    m_t3512Deactivated = false;
+}
+
+void NasMm::resetT3512()
+{
+    m_timers->t3512.stop();
+    m_t3512Configured = false;
+    m_t3512Deactivated = false;
 }
 
 void NasMm::resetRegAttemptCounter()

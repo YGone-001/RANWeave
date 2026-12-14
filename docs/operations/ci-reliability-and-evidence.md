@@ -2,13 +2,14 @@
 
 ## Job matrix
 
-The workflow has 11 job definitions; the `build` and `standalone-rat` matrices
-expand to 12 blocking instances:
+The workflow has 12 job definitions; the `build` and `standalone-rat` matrices
+expand to 13 blocking instances:
 
 ```text
 build (GCC, Clang)                 2
 sanitizers (ASan + UBSan)          1
-nr-idle-restoration                1  (new, blocking)
+nr-idle-restoration                1
+nr-registration-update             1  (new, blocking)
 coverage                           1
 production-ue-lifecycle            1
 production-ue-user-plane           1
@@ -18,9 +19,10 @@ harness-resource-tests             1
 standalone-rat (LTE, NR)           2
 ```
 
-`Production NR Idle Restoration (multi-process, blocking)` is a required status
-check. Adding it to repository branch protection is an owner/admin action; this
-workflow does not change GitHub repository settings.
+`Production NR Idle Restoration (multi-process, blocking)` and
+`Production NR Registration Update (multi-process, blocking)` are required
+status checks. Adding them to repository branch protection is an owner/admin
+action; this workflow does not change GitHub repository settings.
 
 ## NR idle restoration job
 
@@ -43,6 +45,23 @@ nr-integration-peer`; `timeout-minutes: 30`, acceptance step `timeout-minutes:
 The job asserts sentinel counts, not only the Python exit code. It uploads
 `nr-idle-release/` and the scenario logs with `if: always()`.
 
+## NR registration update job
+
+Release build in `cmake-build-registration`; targets `nr-tests nr-gnb nr-ue
+nr-cli nr-integration-peer`; `timeout-minutes: 30`. It first runs
+`--test-case="ue/nas/mm/registration:*"` for T3512, KSI/COUNT, TAI and
+T3511/T3502/T3346 behavior, then the production scenarios:
+
+| Scenario | Runs | Required evidence |
+|---|---|---|
+| `registration-periodic` | 3 | 3 completion sentinels, one protected request per run |
+| `registration-mobility` | 3 | 3 completion sentinels, TAI change through RRC-to-NAS |
+| `registration-in-list` | 1 | no Registration Update access, TUN retained |
+
+Each run asserts one initial registration, one PDU session and a clean TUN
+removal. It uploads `nr-registration/` and the scenario logs with
+`if: always()`.
+
 ## Coverage job
 
 The former monolithic integration step is split without changing its commands
@@ -50,11 +69,12 @@ or clearing gcda:
 
 1. Legacy, SRB and Profile 2 (3 each).
 2. NR idle restoration (all seven scenarios).
-3. IPv6 and IPv4v6 (3 each).
-4. QoS modification (3 + two negative profiles).
-5. Hierarchical rate (3 each).
-6. DRB faults (all existing scenarios, including `drb-timeout`).
-7. SRB faults (all existing scenarios).
+3. Registration Update periodic and mobility (3 each) plus in-list (1).
+4. IPv6 and IPv4v6 (3 each).
+5. QoS modification (3 + two negative profiles).
+6. Hierarchical rate (3 each).
+7. DRB faults (all existing scenarios, including `drb-timeout`).
+8. SRB faults (all existing scenarios).
 
 All steps share `cmake-build-coverage`; gcda is not cleared between them. The
 existing `gcda` non-empty checks and gcovr report remain. Idle runtime objects
@@ -64,9 +84,9 @@ Coverage is `timeout-minutes: 45`; scenario steps use
 `if: ${{ !cancelled() }}` so later evidence is still collected after a failure.
 
 Artifacts include `nr-integration-coverage`, `nr-srb-coverage`,
-`nr-drb-coverage`, `nr-idle-coverage`, `nr-ipv6-coverage`,
-`nr-ipv4v6-coverage`, `nr-qos-coverage`, `nr-rate-coverage`, `nr-drb-faults`,
-`nr-srb-faults` and the QoS/rate logs.
+`nr-drb-coverage`, `nr-idle-coverage`, `nr-registration-coverage`,
+`nr-ipv6-coverage`, `nr-ipv4v6-coverage`, `nr-qos-coverage`,
+`nr-rate-coverage`, `nr-drb-faults`, `nr-srb-faults` and the QoS/rate logs.
 
 ## Sanitizer job
 

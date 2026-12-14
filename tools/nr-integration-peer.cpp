@@ -585,6 +585,10 @@ class NasPeer
 
     bool registerUe(const std::string &scenario)
     {
+        const char *fixture = std::getenv("RANWEAVE_NR_FIXTURE_DATA_SCENARIO");
+        const bool registrationFixture = fixture && std::strncmp(fixture, "registration-", 13) == 0;
+        const bool inListFixture = registrationFixture && std::strcmp(fixture, "registration-in-list") == 0;
+
         auto registration = expectNas<nas::RegistrationRequest>(n2.initial());
         require(registration->registrationType.registrationType == nas::ERegistrationType::INITIAL_REGISTRATION &&
                     registration->mobileIdentity.type == nas::EIdentityType::SUCI && registration->ueSecurityCapability &&
@@ -654,9 +658,14 @@ class NasPeer
         {
             nas::VPartialTrackingAreaIdentityList partial;
             partial.present = 0;
-            partial.list00.emplace(nas::VPlmn{999, 70, false}, std::vector<octet3>{octet3{0, 0, 1}});
+            std::vector<octet3> tacs{octet3{0, 0, 1}};
+            if (inListFixture)
+                tacs.push_back(octet3{0, 0, 2});
+            partial.list00.emplace(nas::VPlmn{999, 70, false}, std::move(tacs));
             accept.taiList->list.push_back(std::move(partial));
         }
+        if (registrationFixture)
+            accept.t3512Value = nas::IEGprsTimer3{5, nas::EGprsTimerValueUnit3::MULTIPLES_OF_2SEC};
         auto registrationAccept = protectedDownlink(accept);
         n2.initialContext(gnbKey, scenario.empty() ? OctetString{} : registrationAccept.copy(), scenario);
         if (scenario == "protected-mac")
@@ -906,6 +915,115 @@ class NasPeer
                 "idle fixture cleanup acknowledgement missing");
     }
 
+    std::unique_ptr<nas::RegistrationRequest> receiveRegistrationUpdate(const std::string &scenario, int psi)
+    {
+        const bool periodic = scenario == "registration-periodic";
+        auto outer = protectedUplinkInitial<nas::RegistrationRequest>();
+        const auto expectedType = periodic ? nas::ERegistrationType::PERIODIC_REGISTRATION_UPDATING
+                                           : nas::ERegistrationType::MOBILITY_REGISTRATION_UPDATING;
+        require(outer->registrationType.registrationType == expectedType,
+                "Registration Update used the wrong registration type");
+        require(outer->nasKeySetIdentifier.ksi == 1 &&
+                    outer->nasKeySetIdentifier.tsc == nas::ETypeOfSecurityContext::NATIVE_SECURITY_CONTEXT,
+                "Registration Update carried an incorrect ngKSI");
+        require(outer->mobileIdentity.type == nas::EIdentityType::GUTI,
+                "Registration Update did not identify the registered UE");
+
+        std::unique_ptr<nas::RegistrationRequest> request = std::move(outer);
+        if (request->nasMessageContainer)
+        {
+            nr::ue::NasCount count{};
+            count.sqn = m_lastUplinkCount;
+            auto inner = request->nasMessageContainer->data.copy();
+            crypto::DecryptEea2(static_cast<uint32_t>(count.toOctet4()), 1, 0, inner,
+                                securityContext.keys.kNasEnc);
+            request = expectNas<nas::RegistrationRequest>(inner);
+        }
+
+        require(request->registrationType.registrationType == expectedType,
+                "protected Registration Update content has the wrong type");
+        require(request->nasKeySetIdentifier.ksi == 1,
+                "protected Registration Update content has the wrong ngKSI");
+        require(request->pduSessionStatus && request->pduSessionStatus->psi.test(psi),
+                "Registration Update PDU Session Status lost the established session");
+        require(periodic ? !request->mmCapability.has_value() : request->mmCapability.has_value(),
+                "Registration Update included the wrong MM capability set");
+        if (!periodic)
+        {
+            require(request->lastVisitedRegisteredTai &&
+                        static_cast<int>(request->lastVisitedRegisteredTai->trackingAreaCode) == 1,
+                    "Mobility Registration Update lost the last visited registered TAI");
+        }
+
+        std::cout << "NR-REGISTRATION-REQUEST type="
+                  << (periodic ? "periodic" : "mobility") << " ksi="
+                  << request->nasKeySetIdentifier.ksi << " count=" << static_cast<int>(m_lastUplinkCount)
+                  << " psi=" << psi << std::endl;
+        return request;
+    }
+
+    void answerRegistrationUpdate(const std::string &scenario, int psi)
+    {
+        receiveRegistrationUpdate(scenario, psi);
+        const auto key = deriveGnbKey(m_lastUplinkCount);
+
+        nas::RegistrationAccept accept;
+        accept.registrationResult.registrationResult = nas::E5gsRegistrationResult::THREEGPP_ACCESS;
+        accept.allowedNSSAI.emplace();
+        accept.allowedNSSAI->sNssais.emplace_back(1, std::nullopt, std::nullopt, std::nullopt);
+        accept.taiList.emplace();
+        {
+            nas::VPartialTrackingAreaIdentityList partial;
+            partial.present = 0;
+            const bool periodic = scenario == "registration-periodic";
+            std::vector<octet3> tacs{octet3{0, 0, static_cast<uint8_t>(periodic ? 1 : 2)}};
+            partial.list00.emplace(nas::VPlmn{999, 70, false}, std::move(tacs));
+            accept.taiList->list.push_back(std::move(partial));
+        }
+        accept.t3512Value = nas::IEGprsTimer3{5, nas::EGprsTimerValueUnit3::MULTIPLES_OF_2SEC};
+
+        auto acceptPdu = protectedDownlink(accept);
+        n2.initialContext(key, acceptPdu, "success");
+        std::cout << "NR-REGISTRATION-" << (scenario == "registration-periodic" ? "PERIODIC" : "MOBILITY")
+                  << "-CONFIRMED psi=" << psi << std::endl;
+    }
+
+    void runRegistrationScenario(const char *scenario, bool full, int upf)
+    {
+        require(full, "registration update requires profile 2");
+        const std::string name = scenario;
+        const bool periodic = name == "registration-periodic";
+        const bool inList = name == "registration-in-list";
+
+        int pti = receiveEstablishment(1, "alpha");
+        uint32_t teid = establish(1, pti, "alpha", OctetString::FromHex("0a460102"), true);
+        auto traffic = std::make_unique<Traffic>(upf, teid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
+                                                 sessionQfi(1, true), 15000);
+        traffic->uplink("before-registration-idle");
+        traffic->downlink("before-registration-idle");
+
+        n2.releaseContext();
+        std::cout << "NR-REGISTRATION-IDLE-READY scenario=" << name << std::endl;
+
+        if (!periodic)
+            std::cout << "NR-REGISTRATION-CHANGE-TAI tac=2" << std::endl;
+
+        if (inList)
+        {
+            require(!n2.waitForInitial(3000), "in-list TAI change triggered an unnecessary access");
+            std::cout << "NR-REGISTRATION-IN-LIST-NO-UPDATE" << std::endl;
+        }
+        else
+        {
+            answerRegistrationUpdate(name, 1);
+            n2.releaseContext();
+            std::cout << "NR-REGISTRATION-CLEANUP" << std::endl;
+        }
+
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q',
+                "registration update cleanup acknowledgement missing");
+    }
+
     void modifyRate(char operation)
     {
         if (operation == 'L' || operation == 'H')
@@ -1137,6 +1255,11 @@ int main(int argc, char **argv)
 
         const bool full = profile && std::strcmp(profile, "full") == 0;
         const char *dataScenario = std::getenv("RANWEAVE_NR_FIXTURE_DATA_SCENARIO");
+        if (full && dataScenario && std::strncmp(dataScenario, "registration-", 13) == 0)
+        {
+            nas.runRegistrationScenario(dataScenario, full, upf);
+            return 0;
+        }
         if (full && dataScenario && std::strncmp(dataScenario, "service-request-", 16) == 0)
         {
             nas.runIdleScenario(dataScenario, full, upf);

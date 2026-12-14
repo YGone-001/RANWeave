@@ -6,6 +6,24 @@
 namespace nr::ue
 {
 
+void UeRrcTask::simulateServingCellChange(int tac)
+{
+    auto previous = m_base->shCtx.currentCell.get();
+    if (!previous.hasValue())
+        return;
+
+    ActiveCellInfo cell = previous;
+    cell.cellId = previous.cellId + 1;
+    cell.tac = tac;
+    m_base->shCtx.fixtureTacOverride.set(tac);
+    m_base->shCtx.currentCell.set(cell);
+
+    auto notification = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::ACTIVE_CELL_CHANGED);
+    notification->previousTai = Tai{previous.plmn, previous.tac};
+    m_base->nasTask->push(std::move(notification));
+    m_logger->info("Fixture serving cell changed to tac[%d]", tac);
+}
+
 void UeRrcTask::handleCellSignalChange(int cellId, int dbm)
 {
     bool considerLost = dbm < -120;

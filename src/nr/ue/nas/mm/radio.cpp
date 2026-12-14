@@ -118,6 +118,11 @@ void NasMm::handleActiveCellChange(const Tai &prevTai)
     auto currentCell = m_base->shCtx.currentCell.get();
     Tai currentTai = Tai{currentCell.plmn, currentCell.tac};
 
+    // A duplicate cell-change notification for the same TAI must not abort an
+    // ongoing registration procedure or produce a second transaction.
+    if (currentCell.hasValue() && prevTai == currentTai)
+        return;
+
     if (currentCell.hasValue() && !m_storage->equivalentPlmnList->contains(currentCell.plmn))
         m_timers->t3346.stop();
 

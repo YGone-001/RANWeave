@@ -185,6 +185,10 @@ bool UeRrcTask::lookForSuitableCell(ActiveCellInfo &cellInfo, CellSelectionRepor
     cellInfo.tac = selectedCell.sib1.tac;
     cellInfo.category = ECellCategory::SUITABLE_CELL;
 
+    auto tacOverride = m_base->shCtx.fixtureTacOverride.get();
+    if (tacOverride.has_value())
+        cellInfo.tac = *tacOverride;
+
     return true;
 }
 
@@ -276,6 +280,10 @@ bool UeRrcTask::lookForAcceptableCell(ActiveCellInfo &cellInfo, CellSelectionRep
     cellInfo.plmn = selectedCell.sib1.plmn;
     cellInfo.tac = selectedCell.sib1.tac;
     cellInfo.category = ECellCategory::ACCEPTABLE_CELL;
+
+    auto tacOverride = m_base->shCtx.fixtureTacOverride.get();
+    if (tacOverride.has_value())
+        cellInfo.tac = *tacOverride;
 
     return true;
 }

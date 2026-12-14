@@ -161,6 +161,8 @@ static OrderedMap<std::string, CmdEntry> g_ueCmdEntries = {
     {"ps-release-all", {"Trigger PDU session release procedures for all active sessions", "", DefaultDesc, false}},
     {"deregister",
      {"Perform a de-registration by the UE", "<normal|disable-5g|switch-off|remove-sim>", DefaultDesc, true}},
+    {"simulate-cell-change",
+     {"Fixture-only: move the serving cell to another TAC", "<tac>", DefaultDesc, true}},
 };
 
 static std::unique_ptr<GnbCliCommand> GnbCliParseImpl(const std::string &subCmd, const opt::OptionsResult &options,
@@ -329,6 +331,17 @@ static std::unique_ptr<UeCliCommand> UeCliParseImpl(const std::string &subCmd, c
     else if (subCmd == "coverage")
     {
         return std::make_unique<UeCliCommand>(UeCliCommand::COVERAGE);
+    }
+    else if (subCmd == "simulate-cell-change")
+    {
+        auto cmd = std::make_unique<UeCliCommand>(UeCliCommand::SIMULATE_CELL_CHANGE);
+        if (options.positionalCount() != 1)
+            CMD_ERR("Exactly one tracking area code is expected")
+        int tac = 0;
+        if (!utils::TryParseInt(options.getPositional(0), tac) || tac <= 0 || tac > 0xFFFFFF)
+            CMD_ERR("Invalid tracking area code")
+        cmd->tac = tac;
+        return cmd;
     }
 
     return nullptr;

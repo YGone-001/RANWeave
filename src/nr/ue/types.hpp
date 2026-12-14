@@ -183,6 +183,8 @@ struct UeSharedContext
     Locked<std::vector<Tai>> forbiddenTaiRps;
     Locked<std::optional<GutiMobileIdentity>> providedGuti;
     Locked<std::optional<GutiMobileIdentity>> providedTmsi;
+    // Fixture-only TAC override, applied after SIB1 selection.
+    Locked<std::optional<int>> fixtureTacOverride;
 
     Plmn getCurrentPlmn();
     Tai getCurrentTai();

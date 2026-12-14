@@ -48,7 +48,11 @@ struct UeCliCommand
         DE_REGISTER,
         RLS_STATE,
         COVERAGE,
+        SIMULATE_CELL_CHANGE,
     } present;
+
+    // SIMULATE_CELL_CHANGE
+    int tac{};
 
     // DE_REGISTER
     EDeregCause deregCause{};

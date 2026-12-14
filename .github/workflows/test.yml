@@ -75,6 +75,10 @@ jobs:
             --full-bearer --scenario service-request-reject --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-idle-asan/timeout \
             --full-bearer --scenario service-request-timeout --repeat 1
+          for scenario in registration-periodic registration-mobility registration-in-list; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-registration-asan/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1
+          done
           for family in ipv6 ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-${family}-asan" \
               --full-bearer --scenario "$family" --repeat 1
@@ -97,6 +101,7 @@ jobs:
             nr-srb-asan/
             nr-drb-asan/
             nr-idle-asan/
+            nr-registration-asan/
 
   # Required status checks in repository settings must include this job name.
   # This workflow does not change GitHub repository administration.
@@ -150,6 +155,48 @@ jobs:
             nr-idle-release/
             *.log
 
+  nr-registration-update:
+    name: Production NR Registration Update (multi-process, blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+      - name: Configure
+        run: cmake -S . -B cmake-build-registration -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build cmake-build-registration --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
+      - name: Registration Update timer and security tests
+        timeout-minutes: 5
+        run: ./cmake-build-registration/nr-tests --no-version --test-case="ue/nas/mm/registration:*"
+      - name: Run periodic, mobility and in-list Registration Update
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          for scenario in registration-periodic registration-mobility; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-registration \
+              "nr-registration/$scenario" --full-bearer --scenario "$scenario" --repeat 3 | tee "$scenario.log"
+            test "$(grep -c "^RANWEAVE-NR-REGISTRATION-UPDATE-COMPLETE $scenario$" "$scenario.log")" = 3
+            for i in 1 2 3; do
+              test "$(grep -c "^NR-REGISTRATION-REQUEST " "nr-registration/$scenario/run-$i/peer.log")" = 1
+              test "$(grep -c "^NR-PDU-SESSION psi=1 " "nr-registration/$scenario/run-$i/peer.log")" = 1
+            done
+          done
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-registration \
+            nr-registration/registration-in-list --full-bearer --scenario registration-in-list --repeat 1 | tee registration-in-list.log
+          test "$(grep -c "^RANWEAVE-NR-REGISTRATION-UPDATE-COMPLETE registration-in-list$" registration-in-list.log)" = 1
+          test "$(grep -c "^NR-REGISTRATION-REQUEST " "nr-registration/registration-in-list/run-1/peer.log" || true)" = 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-registration-update
+          path: |
+            nr-registration/
+            *.log
+
   coverage:
     name: Coverage
     runs-on: ubuntu-24.04
@@ -183,6 +230,20 @@ jobs:
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-idle-coverage/$scenario" \
               --full-bearer --scenario "$scenario" --repeat 1
           done
+      - name: NR registration update coverage
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          for scenario in registration-periodic registration-mobility; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage \
+              "nr-registration-coverage/$scenario" --full-bearer --scenario "$scenario" --repeat 3 | tee "$scenario.log"
+            test "$(grep -c "^RANWEAVE-NR-REGISTRATION-UPDATE-COMPLETE $scenario$" "$scenario.log")" = 3
+          done
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage \
+            nr-registration-coverage/registration-in-list --full-bearer --scenario registration-in-list --repeat 1 \
+            | tee registration-in-list.log
+          test "$(grep -c "^RANWEAVE-NR-REGISTRATION-UPDATE-COMPLETE registration-in-list$" registration-in-list.log)" = 1
       - name: NR IPv6 and IPv4v6 coverage
         if: ${{ !cancelled() }}
         run: |
@@ -240,6 +301,7 @@ jobs:
             nr-drb-coverage/
             nr-drb-faults/
             nr-idle-coverage/
+            nr-registration-coverage/
             nr-ipv6-coverage/
             nr-ipv4v6-coverage/
             nr-qos-coverage/

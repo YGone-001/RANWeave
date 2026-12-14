@@ -67,6 +67,7 @@ DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch")
 IDLE_SCENARIOS = ("service-request-ul", "service-request-paging", "service-request-wrong-identity",
                   "service-request-repeat", "service-request-duplicate",
                   "service-request-timeout", "service-request-reject")
+REGISTRATION_SCENARIOS = ("registration-periodic", "registration-mobility", "registration-in-list")
 IP_SCENARIOS = ("ipv6", "ipv4v6")
 SAME_RATE_SCENARIOS = ("qos-rate-qfi-128", "qos-rate-dual-128", "qos-rate-dual-rebuild")
 RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6") + SAME_RATE_SCENARIOS
@@ -126,6 +127,65 @@ def stop(child):
         raise RuntimeError(f"{Path(child.args[0]).name} exited {child.returncode}")
 
 
+def verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log, gnb):
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 15)
+    wait_for(peer, peer_log, "NR-REGISTRATION-IDLE-READY", 30)
+
+    if scenario in ("registration-mobility", "registration-in-list"):
+        wait_for(peer, peer_log, "NR-REGISTRATION-CHANGE-TAI tac=2", 15)
+        subprocess.run(
+            [build / "nr-cli", "imsi-999700000070001", "-e", "simulate-cell-change 2"],
+            cwd=runtime, check=True, timeout=8,
+        )
+
+    marker = {
+        "registration-periodic": "NR-REGISTRATION-PERIODIC-CONFIRMED",
+        "registration-mobility": "NR-REGISTRATION-MOBILITY-CONFIRMED",
+        "registration-in-list": "NR-REGISTRATION-IN-LIST-NO-UPDATE",
+    }[scenario]
+    wait_for(peer, peer_log, marker, 45)
+
+    if scenario in ("registration-mobility", "registration-in-list"):
+        status = subprocess.run(
+            [build / "nr-cli", "imsi-999700000070001", "-e", "status"],
+            cwd=runtime, check=True, timeout=8, capture_output=True, text=True,
+        ).stdout
+        if "current-tac: 2" not in status:
+            raise RuntimeError("fixture TAI change did not reach the UE status")
+
+    ue_evidence = read_log(ue_log)
+    if ue_evidence.count("Initial Registration is successful") != 1:
+        raise RuntimeError("registration update re-registered the UE")
+    if scenario == "registration-in-list":
+        if "Mobility Registration is successful" in ue_evidence or "Periodic Registration is successful" in ue_evidence:
+            raise RuntimeError("in-list TAI change produced a registration update")
+    else:
+        expected = ("Periodic Registration is successful" if scenario == "registration-periodic"
+                    else "Mobility Registration is successful")
+        if expected not in ue_evidence:
+            raise RuntimeError(f"UE did not complete {expected}")
+        wait_for(peer, peer_log, "NR-REGISTRATION-CLEANUP", 15)
+        if "NR-REGISTRATION-REQUEST" not in read_log(peer_log):
+            raise RuntimeError("peer did not receive the protected Registration Update")
+
+    peer_evidence = read_log(peer_log)
+    if peer_evidence.count("NR-PDU-SESSION psi=1") != 1:
+        raise RuntimeError("registration update changed the PDU session count")
+    if "NR-PDU-SESSION psi=2" in peer_evidence:
+        raise RuntimeError("registration update created a duplicate PDU session")
+    tun_for("10.70.1.2", present=True)
+
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    if peer.wait(timeout=8):
+        raise RuntimeError("registration update cleanup acknowledgement failed")
+    if socket.if_nameindex() != [(1, "lo")]:
+        raise RuntimeError("registration update scenario leaked a TUN")
+    print(f"RANWEAVE-NR-REGISTRATION-UPDATE-COMPLETE {scenario}", flush=True)
+
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
@@ -139,7 +199,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     print(f"RANWEAVE-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
     ipv6_case = scenario in (*IP_SCENARIOS, *QOS_SCENARIOS)
     establish_via_cli = full and (scenario == "success" or ipv6_case)
-    if establish_via_cli:
+    enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS
+    if enable_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
         table = Path("/tmp/RANWEAVE.proc-table")
         table.mkdir(exist_ok=True)
@@ -153,7 +214,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         if ipv6_case and kind == "ue":
             config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
-        if scenario in IDLE_SCENARIOS and kind == "ue":
+        if scenario in (*IDLE_SCENARIOS, *REGISTRATION_SCENARIOS) and kind == "ue":
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         path = runtime / f"{kind}.yaml"
         if bearer_aware and kind == "ue":
@@ -170,6 +231,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         environment = os.environ.copy()
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
         environment.pop("RANWEAVE_NR_FIXTURE_DATA_SCENARIO", None)
+        environment.pop("RANWEAVE_NR_FIXTURE_CELL_CHANGE", None)
+        if binary == "nr-ue" and scenario in REGISTRATION_SCENARIOS:
+            environment["RANWEAVE_NR_FIXTURE_CELL_CHANGE"] = "1"
         if binary == "nr-integration-peer" and bearer_aware:
             environment["RANWEAVE_NR_FIXTURE_PROFILE"] = "success" if scenario in (
                 "success", "loss", "release-pending", "mismatch") else scenario
@@ -212,7 +276,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         wait_for(peer, peer_log, "NG-SETUP", 8)
         ue_log = output / "ue.log"
         ue_args = ("-r", "-c", "ue.yaml")
-        ue = start("nr-ue", ue_log.name, *(ue_args if establish_via_cli else ("-l", *ue_args)))
+        ue = start("nr-ue", ue_log.name, *(ue_args if enable_cli else ("-l", *ue_args)))
 
         def establish_beta_from_cli():
             subprocess.run(
@@ -231,6 +295,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
             establish_beta_from_cli()
             wait_for(peer, peer_log, "NR-PDU-SESSION psi=2 dnn=beta", 8)
+        if scenario in REGISTRATION_SCENARIOS:
+            verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log, gnb)
+            return
         if scenario in DATA_CONTROL_FAULTS:
             retained = scenario in ("drb-timeout", "drb-transaction", "drb-release-config")
             expected = ("NR-DRB-ACCESS-FAILURE-SESSION-RETAINED" if retained
@@ -990,15 +1057,17 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--soak-interval", type=int, default=20, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
+    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
+                                                  *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
-    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
+    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
+                                                  *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
@@ -1012,7 +1081,9 @@ def main():
                      args.bearer_aware or args.full_bearer, args.scenario, args.full_bearer)
         return
 
-    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario in ("success", *IP_SCENARIOS, *QOS_SCENARIOS) else BINARIES
+    binaries = ((*BINARIES, "nr-cli") if args.full_bearer and
+                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS)
+                else BINARIES)
     for name in binaries:
         binary = build / name
         if not binary.is_file() or not os.access(binary, os.X_OK):

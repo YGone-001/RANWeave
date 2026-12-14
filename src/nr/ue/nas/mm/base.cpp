@@ -327,8 +327,11 @@ void NasMm::onSwitchMmState(EMmState oldState, EMmState newState, EMmSubState ol
     }
 
     // "Timer T3512 is stopped when the UE enters ... the 5GMM-DEREGISTERED state over 3GPP access"
-    if (newState == EMmState::MM_DEREGISTERED)
-        m_timers->t3512.stop();
+    if (newState == EMmState::MM_DEREGISTERED || newState == EMmState::MM_NULL)
+    {
+        resetT3512();
+        m_deferredMobilityCause.reset();
+    }
 }
 
 void NasMm::onSwitchRmState(ERmState oldState, ERmState newState)
@@ -390,8 +393,15 @@ void NasMm::onSwitchCmState(ECmState oldState, ECmState newState)
         m_timers->t3516.stop();
 
         // "Timer T3512 is reset and started with its initial value, when the UE changes from 5GMM-CONNECTED over 3GPP
-        // access to 5GMM-IDLE mode over 3GPP access"
-        m_timers->t3512.start();
+        // access to 5GMM-IDLE mode over 3GPP access", but only when a prior Registration Accept supplied a value and
+        // the UE is registered in normal service. A failed registration leaves T3511/T3502/T3346 in charge of the
+        // retry, and an absent or deactivated IE must not start the default interval.
+        if (m_mmState == EMmState::MM_REGISTERED && m_mmSubState == EMmSubState::MM_REGISTERED_NORMAL_SERVICE &&
+            m_t3512Configured && !m_t3512Deactivated && !m_timers->t3511.isRunning() &&
+            !m_timers->t3502.isRunning() && !m_timers->t3346.isRunning())
+            m_timers->t3512.start();
+        else
+            m_timers->t3512.stop();
     }
 
     if (oldState == ECmState::CM_IDLE && newState == ECmState::CM_CONNECTED)

@@ -25,7 +25,7 @@ void NasMm::onTimerExpire(UeTimer &timer)
         else if (m_mmSubState == EMmSubState::MM_REGISTERED_ATTEMPTING_REGISTRATION_UPDATE)
         {
             logExpired();
-            mobilityUpdatingRequired(ERegUpdateCause::T3346_EXPIRY_IN_ATT_UPD);
+            mobilityUpdatingRequired(takeDeferredMobilityCause(ERegUpdateCause::T3346_EXPIRY_IN_ATT_UPD));
         }
         else if (m_mmSubState == EMmSubState::MM_DEREGISTERED_ATTEMPTING_REGISTRATION)
         {
@@ -44,7 +44,7 @@ void NasMm::onTimerExpire(UeTimer &timer)
             if (m_mmSubState == EMmSubState::MM_DEREGISTERED_ATTEMPTING_REGISTRATION)
                 initialRegistrationRequired(EInitialRegCause::T3502_EXPIRY_IN_ATT_REG);
             if (m_mmSubState == EMmSubState::MM_REGISTERED_ATTEMPTING_REGISTRATION_UPDATE)
-                mobilityUpdatingRequired(ERegUpdateCause::T3502_EXPIRY_IN_ATT_UPD);
+                mobilityUpdatingRequired(takeDeferredMobilityCause(ERegUpdateCause::T3502_EXPIRY_IN_ATT_UPD));
         }
         break;
     }
@@ -84,7 +84,7 @@ void NasMm::onTimerExpire(UeTimer &timer)
         if (m_mmSubState == EMmSubState::MM_REGISTERED_ATTEMPTING_REGISTRATION_UPDATE)
         {
             logExpired();
-            mobilityUpdatingRequired(ERegUpdateCause::T3511_EXPIRY_IN_ATT_UPD);
+            mobilityUpdatingRequired(takeDeferredMobilityCause(ERegUpdateCause::T3511_EXPIRY_IN_ATT_UPD));
         }
         else if (m_mmSubState == EMmSubState::MM_DEREGISTERED_ATTEMPTING_REGISTRATION)
         {

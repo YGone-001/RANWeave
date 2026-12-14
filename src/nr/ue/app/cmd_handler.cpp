@@ -5,6 +5,8 @@
 #include <nr/ue/rls/task.hpp>
 #include <nr/ue/rrc/task.hpp>
 #include <nr/ue/tun/task.hpp>
+#include <cstdlib>
+
 #include <utils/common.hpp>
 #include <utils/printer.hpp>
 
@@ -64,7 +66,8 @@ bool UeCmdHandler::isAllPaused()
 void UeCmdHandler::handleCmd(NmUeCliCommand &msg)
 {
     // Establishment is queued to NAS and needs RRC to answer the access check.
-    if (msg.cmd->present == app::UeCliCommand::PS_ESTABLISH)
+    if (msg.cmd->present == app::UeCliCommand::PS_ESTABLISH ||
+        msg.cmd->present == app::UeCliCommand::SIMULATE_CELL_CHANGE)
     {
         handleCmdImpl(msg);
         return;
@@ -232,6 +235,16 @@ void UeCmdHandler::handleCmdImpl(NmUeCliCommand &msg)
             {"gnb-search-space", ::ToJson(m_base->config->gnbSearchList)},
         });
         sendResult(msg.address, json.dumpYaml());
+        break;
+    }
+    case app::UeCliCommand::SIMULATE_CELL_CHANGE: {
+        if (std::getenv("RANWEAVE_NR_FIXTURE_CELL_CHANGE") == nullptr)
+        {
+            sendError(msg.address, "Serving cell simulation is not enabled");
+            break;
+        }
+        m_base->rrcTask->simulateServingCellChange(msg.cmd->tac);
+        sendResult(msg.address, "Serving cell changed to tac " + std::to_string(msg.cmd->tac));
         break;
     }
     case app::UeCliCommand::COVERAGE: {

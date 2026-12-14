@@ -94,6 +94,9 @@ class UeRrcTask : public NtsTask
     explicit UeRrcTask(TaskBase *base);
     ~UeRrcTask() override = default;
 
+    // Fixture-only: drives the same RRC-to-NAS event as a real serving-cell change.
+    void simulateServingCellChange(int tac);
+
   protected:
     void onStart() override;
     void onLoop() override;

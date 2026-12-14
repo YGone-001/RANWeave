@@ -102,7 +102,7 @@ current RANWeave verification evidence.
 
 | Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
 |---|---|---|---|---|
-| 5GMM Registration (Initial, Mobility, Periodic), Deregistration, Service Request, Config Update, Identity | `MULTIPROCESS_VERIFIED` (initial registration and CM-IDLE Service Request), `DETERMINISTICALLY_VERIFIED` (UE NAS subset) | `src/nr/ue/nas/mm/` → `nr-nas` | Protected Registration Accept and Complete; ten-cycle CM-IDLE Service Request with PDU-session retention in the deterministic production profile | Real-core release/Paging trigger is authorization-blocked; other 5GMM procedures remain narrower |
+| 5GMM Registration (Initial, Mobility, Periodic), Deregistration, Service Request, Config Update, Identity | `MULTIPROCESS_VERIFIED` (initial, isolated periodic/mobility update and CM-IDLE Service Request), `DETERMINISTICALLY_VERIFIED` (UE NAS subset) | `src/nr/ue/nas/mm/` → `nr-nas` | Protected Registration Accept/Complete and ngKSI; T3512 periodic and TAI-change mobility updates 3/3; protected request, TAI-list refresh, backoff and PDU-session retention | Real-core release/Paging/registration-update triggers are authorization-blocked; other 5GMM procedures remain narrower |
 | 5G-AKA, EAP-AKA', SUCI (Profile B ECIES), 5GS NAS Security | `MULTIPROCESS_VERIFIED` (5G-AKA with NIA2/NEA2), `DETERMINISTICALLY_VERIFIED` (UE NAS/codec subset) | `src/nr/ue/nas/mm/{auth,security,ecies_profile_b}.cpp` → `common-crypto` | Verified RES*, MAC, COUNT and protected registration. Unit coverage for Profile B and EAP-AKA' | The production fixture uses null-scheme SUCI and synthetic credentials |
 | 5GSM PDU Session Establishment / Modification / Release | `MULTIPROCESS_VERIFIED` | `src/nr/ue/nas/sm/` | Production setup and release for IPv4/IPv6/IPv4v6, network-initiated modify for IPv4/IPv4v6 | Modification uses Profile 2 and a bounded non-GBR flow |
 
@@ -134,6 +134,7 @@ current RANWeave verification evidence.
 | `NR_REAL_5GC_PROTECTED_USER_PLANE` | `REAL_CORE_VERIFIED` | Exact bidirectional TUN/N3/N6 probes on profile 2. |
 | `NR_REAL_5GC_LIFECYCLE` | `REAL_CORE_VERIFIED` | Nonzero UE release PTI, same-context recreation on a fresh DRB and deregistration. |
 | `NR_CM_IDLE_SERVICE_RESTORATION` | `MULTIPROCESS_VERIFIED` (isolated) | Profile 2; access release retains PDU session/TUN, UL/Paging Service Request restores protected DRB, 10-cycle continuity. Real-core trigger `BLOCKED_AUTHORIZATION`. |
+| `NR_REGISTRATION_UPDATE` | `MULTIPROCESS_VERIFIED` (isolated periodic and mobility) | Profile 2; T3512 periodic 3/3, TAI-change mobility 3/3, in-list no-update 1/1; protected request with current ngKSI/COUNT, TAI-list refresh, T3511/T3502/T3346 backoff. Real-core trigger `BLOCKED_AUTHORIZATION`. |
 | `NR_REAL_5GC_INTEROPERABILITY` | `ACCEPTED_WITH_LIMITATIONS` | [Qualified real IPv4 profiles and evidence boundaries](../operations/nr-open5gs-interoperability.md) |
 
 ## 5. Shared infrastructure capabilities
@@ -209,7 +210,7 @@ Status vocabulary: `PRODUCTION` (wired into a production entrypoint),
 | RAN control (S1AP/NGAP, SCTP) | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | LTE `src/lte/enb/{app,multiplexer,codec}.cpp`; NR `src/nr/gnb/{sctp,ngap}`. NR has no NG Reset/reconnect tests |
 | NAS + AKA/security | PRODUCTION, DETERMINISTIC, LIVE | PRODUCTION, DETERMINISTIC, LIVE | LTE EIA/EEA; NR NIA/NEA. NR live NAS observed NIA2/NEA0; SUCI-B/EAP-AKA' are codec/unit-only |
 | Registration/Attach/Detach | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | repeated lifecycle below |
-| TAU / Registration Update | PRODUCTION, DETERMINISTIC; live periodic/inter-TA open | SOURCE_ONLY (no test) | keep distinct from attach |
+| TAU / Registration Update | PRODUCTION, DETERMINISTIC; live periodic/inter-TA open | PRODUCTION, DETERMINISTIC, ISOLATED; real-core trigger authorization-blocked | keep distinct from attach |
 | Service Request / Paging | PRODUCTION, DETERMINISTIC, ISOLATED; live idle-release open | PRODUCTION, PAGING FIXTURE; restoration unverified | do not equate paging delivery with restoration |
 | Default/dedicated bearers and sessions | PRODUCTION; dedicated TFT/MBR isolated + live GBR/MBR | PRODUCTION; default + one non-GBR QFI; multi-session isolated + live | no GBR guarantee; NR no GBR flow |
 | E-RAB/PDU session modify/release | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE (MBR) | PRODUCTION, DETERMINISTIC, ISOLATED; live flow modification open | QT: MBR modification is not aggregate AMBR modification |

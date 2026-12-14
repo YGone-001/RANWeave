@@ -56,13 +56,41 @@ void NasMm::mobilityUpdatingRequired(ERegUpdateCause cause)
     if (m_mmState == EMmState::MM_NULL)
         return;
 
-    if (m_procCtl.mobilityRegistration == cause)
+    if (m_procCtl.mobilityRegistration)
         return;
+
+    const bool t3346Blocks =
+        m_timers->t3346.isRunning() && m_cmState == ECmState::CM_IDLE && !isHighPriority() && !hasEmergency();
+    if (m_timers->t3510.isRunning() || m_timers->t3511.isRunning() || m_timers->t3502.isRunning() || t3346Blocks ||
+        m_mmState == EMmState::MM_REGISTERED_INITIATED)
+    {
+        deferOrScheduleMobilityUpdate(cause);
+        return;
+    }
 
     m_logger->debug("Mobility registration updating required due to [%s]", ToJson(cause).str().c_str());
 
     AssignCause(m_procCtl.mobilityRegistration, cause);
     triggerMmCycle();
+}
+
+void NasMm::deferOrScheduleMobilityUpdate(ERegUpdateCause cause)
+{
+    if (!m_deferredMobilityCause.has_value())
+    {
+        m_deferredMobilityCause = cause;
+        m_logger->debug("Mobility registration updating deferred due to [%s]", ToJson(cause).str().c_str());
+    }
+}
+
+ERegUpdateCause NasMm::takeDeferredMobilityCause(ERegUpdateCause fallback)
+{
+    if (!m_deferredMobilityCause.has_value())
+        return fallback;
+
+    auto cause = *m_deferredMobilityCause;
+    m_deferredMobilityCause.reset();
+    return cause;
 }
 
 void NasMm::serviceRequestRequired(EServiceReqCause cause)

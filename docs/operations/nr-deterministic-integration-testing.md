@@ -156,6 +156,33 @@ protected packet to its exact N3/TUN counterpart. The positive runs require
 scenarios and the sanitizer job runs the two positive triggers. See
 [the NR CM-IDLE record](../protocols/nr-cm-idle-service-restoration.md).
 
+## Registration Update
+
+The same production profile covers T3512 periodic and TAI-change mobility
+Registration Update while preserving the established PDU session:
+
+```bash
+for scenario in registration-periodic registration-mobility; do
+  sudo python3 tools/nr-deterministic-integration.py <build-dir> "nr-registration/$scenario" \
+    --full-bearer --scenario "$scenario" --repeat 3
+done
+sudo python3 tools/nr-deterministic-integration.py <build-dir> nr-registration/registration-in-list \
+  --full-bearer --scenario registration-in-list --repeat 1
+```
+
+The initial Registration Accept supplies a 10-second T3512 and a TAI list.
+After the established PSI 1/TUN and an NGAP UE Context Release, the peer
+either waits for the T3512 expiry or moves the serving TAI to TAC 2. Mobility
+and in-list use `nr-cli simulate-cell-change 2`; the command is gated by
+`RANWEAVE_NR_FIXTURE_CELL_CHANGE=1` and the RRC keeps that TAC after SIB1
+selection. The peer verifies the protected request type, current ngKSI (1),
+NAS COUNT, PDU Session Status, last visited TAI and MM Capability omission for
+periodic updates. It then returns a protected Registration Accept with the
+refreshed TAI list through Initial Context Setup. Each run requires exactly
+one initial registration, one PDU session and no leaked TUN.
+`registration-in-list` requires no new Initial UE Message and no registration
+completion. See [the lifecycle record](../protocols/nr-registration-update-lifecycle.md).
+
 ## Real Open5GS qualification is a separate [operations procedure](nr-open5gs-interoperability.md)
 with its own authorized topology and wire evidence.
 
