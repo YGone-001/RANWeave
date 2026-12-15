@@ -54,6 +54,14 @@ not real-time sleeps.
    sends a Paging that triggers a specification-correct mobile-terminated Service
    Request; the original PSI=1 is restored on a fresh downlink TEID.
 6. Bidirectional user-plane traffic (`after-rlf`) is verified on the restored bearer.
+7. Before RLF the relay captures one genuine old-epoch SRB1 uplink and downlink frame
+   and one genuine old-epoch DRB uplink and downlink frame. After the PDU session is
+   restored on the new radio epoch, the script replays all four frames through the
+   **current** RLS transport association envelope (fresh STI, current prefix) while
+   preserving the original inner `BearerFrame` epoch and protected PDCP bytes. The
+   real gNB and UE reject each one at the bearer ingress by radio epoch; then fresh
+   `after-rlf` traffic must still flow. See
+   [nr-as-security-retirement-and-radio-epoch.md](nr-as-security-retirement-and-radio-epoch.md).
 
 ## Verified assertions
 
@@ -66,6 +74,15 @@ not real-time sleeps.
   psi=1`, and `NR-N3-UPLINK`/`NR-N3-DOWNLINK` for `after-rlf`.
 - Relay: `blackout_drops > 0` (only heartbeat traffic suppressed); all other frames
   forwarded unchanged.
+- Stale epoch fencing: `stale_injections == 4` with all four old-epoch frames replayed
+  through the current association; the production UE and gNB each log one stale SRB1
+  rejection and one stale DRB rejection; the fresh-epoch DRB and SRB still carry the
+  exact expected traffic. The restored epoch is strictly greater than the old epoch.
+- Independent cryptography: the restored DRB epoch is decoded with its own
+  `as-reference-restored-*.key` and every DL/UL protected packet has an exact TUN/N3
+  counterpart; every restored-epoch SRB1 PDU decrypts/authenticates with the restored
+  K_RRCenc/K_RRCint at its PDCP COUNT (both directions, both integrity-only activation
+  and ciphered integrity-protected messages).
 - Clean process shutdown; no leaked TUN interface.
 
 ## Evidence
@@ -73,8 +90,17 @@ not real-time sleeps.
 - Production multi-process: `tools/nr-deterministic-integration.py --full-bearer
   --scenario radio-link-failure-recovery --repeat 3` (real `nr-gnb`, `nr-ue`,
   `nr-integration-peer`, production RLS/SRB/RRC/NAS, Profile 2, private netns, real
-  TUN). Emits `RANWEAVE-NR-RLF-RECOVERY-COMPLETE radio-link-failure-recovery` per run.
-- Deterministic NAS RLF cases: `test/ue/nas/mm/access_failure_recovery.cpp`.
+  TUN). Emits `RANWEAVE-NR-RLF-RECOVERY-COMPLETE radio-link-failure-recovery` and
+  `RANWEAVE-NR-STALE-REJECTION-COMPLETE old-epoch=1 new-epoch=2
+  frames=[...]` per run.
+- Stale radio-epoch replay and independent OpenSSL verification (relay capture,
+  re-envelope and production rejection): `tools/nr_fixture_bearer.py`
+  (`inject_stale`, `verify_srb_epoch`) and `tools/nr_fixture_drb.py`
+  (`DataOracle.restored`).
+- Deterministic lifecycle cases: `nr/bearer/as-key:*`, `nr/bearer/as-history:*`,
+  `nr/bearer/srb-epoch:*`, `nr/bearer/up-keys:*`, `nr/bearer/drb-epoch:*`,
+  `nr/pdcp/release:*`; plus the NAS RLF cases in
+  `test/ue/nas/mm/access_failure_recovery.cpp`.
 
 ## Boundaries
 

@@ -196,3 +196,76 @@ TEST_CASE("nr/bearer/drb: identity exhaustion refuses a whole batch and preserve
     CHECK_FALSE(keys.context(*active, security::Direction::Uplink, 7));
     CHECK_FALSE(keys.context(29, security::Direction::Uplink, 7));
 }
+
+TEST_CASE("nr/bearer/up-keys: clear and move retire directional UP keys and cannot be re-established in place")
+{
+    bearer::UpKeys keys;
+    CHECK_FALSE(keys.context(3, security::Direction::Uplink, 7));
+    const security::RootKey root{0x01, 0x42, 0x19};
+    REQUIRE(keys.establish(root, 7));
+    CHECK_FALSE(keys.establish(root, 8)); // already established
+    REQUIRE(keys.context(3, security::Direction::Uplink, 7));
+    REQUIRE(keys.context(3, security::Direction::Downlink, 7));
+    CHECK_FALSE(keys.context(3, security::Direction::Uplink, 8)); // wrong epoch
+
+    bearer::UpKeys moved(std::move(keys));
+    REQUIRE(moved.context(3, security::Direction::Uplink, 7));
+    CHECK_FALSE(keys.context(3, security::Direction::Uplink, 7)); // moved-from cleared
+    moved.clear();
+    CHECK_FALSE(moved.context(3, security::Direction::Uplink, 7));
+    REQUIRE(moved.establish(root, 9)); // reusable after clear with a new epoch
+}
+
+TEST_CASE("nr/bearer/drb-epoch: identical DRB identity under a new epoch is fenced by the radio epoch")
+{
+    // Same PSI, DRB, LCID and generation; only the radio epoch and the AS keys differ.
+    const security::RootKey root{0x31, 0x41, 0x59};
+    bearer::UpKeys oldKeys;
+    bearer::UpKeys newKeys;
+    REQUIRE(oldKeys.establish(root, 7));
+    REQUIRE(newKeys.establish(root, 9));
+
+    const bearer::Binding oldBinding{{7, 17, 3, 11}, 7, 21};
+    bearer::Binding newBinding = oldBinding;
+    newBinding.epoch = 9;
+
+    bearer::Drb tx(oldBinding, rls::BearerDirection::Uplink, oldKeys);
+    bearer::Drb rxOld(oldBinding, rls::BearerDirection::Downlink, oldKeys);
+    bearer::Drb rxNew(newBinding, rls::BearerDirection::Downlink, newKeys);
+
+    const auto ip = OctetString::FromHex("4500002700000000401100000a4601020a460109a029a41100130000aabbccddeeffaabbccddee");
+    REQUIRE(tx.submit(7, 17, 21, ip));
+    std::vector<OctetString> frames;
+    tx.drive(1, [&](auto &&frame) { frames.push_back(rls::EncodeBearerFrame(frame)); });
+    REQUIRE(!frames.empty());
+
+    for (const auto &wire : frames)
+    {
+        auto oldFrame = *rls::DecodeBearerFrame(wire);
+        CHECK(oldFrame.epoch == 7);
+        CHECK(oldFrame.drb == 3);
+        CHECK(oldFrame.lcid == 11);
+        CHECK(oldFrame.generation == 21);
+        // The new-epoch receiver rejects the old epoch even though every other identity field matches.
+        CHECK(rxNew.receive(std::move(oldFrame), 2) == pdcp::RxResult::Invalid);
+    }
+    auto stillOld = *rls::DecodeBearerFrame(frames.front());
+    CHECK(rxOld.receive(std::move(stillOld), 3) == pdcp::RxResult::Accepted);
+
+    // Within one epoch, every other mismatched identity field is still refused independently.
+    bearer::Drb probe(oldBinding, rls::BearerDirection::Downlink, oldKeys);
+    auto wrongGeneration = *rls::DecodeBearerFrame(frames.front());
+    wrongGeneration.generation = 99;
+    CHECK(probe.receive(std::move(wrongGeneration), 10) == pdcp::RxResult::Invalid);
+    auto wrongLcid = *rls::DecodeBearerFrame(frames.front());
+    wrongLcid.lcid ^= 1;
+    CHECK(probe.receive(std::move(wrongLcid), 10) == pdcp::RxResult::Invalid);
+    auto wrongDirection = *rls::DecodeBearerFrame(frames.front());
+    wrongDirection.direction = rls::BearerDirection::Downlink; // genuine uplink frames must not arrive as downlink
+    CHECK(probe.receive(std::move(wrongDirection), 10) == pdcp::RxResult::Invalid);
+    auto wrongBearer = *rls::DecodeBearerFrame(frames.front());
+    wrongBearer.bearer = rls::SignallingBearer::Srb0;
+    CHECK(probe.receive(std::move(wrongBearer), 10) == pdcp::RxResult::Invalid);
+    auto exact = *rls::DecodeBearerFrame(frames.front());
+    CHECK(probe.receive(std::move(exact), 10) == pdcp::RxResult::Accepted);
+}

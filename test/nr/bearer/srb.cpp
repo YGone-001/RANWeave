@@ -5,6 +5,10 @@
 #include <nr/common/bearer/srb.hpp>
 #include <lib/rrc/encode.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cstring>
+
 using namespace nr;
 using namespace nr::bearer;
 using rls::BearerDirection;
@@ -179,4 +183,101 @@ TEST_CASE("nr/bearer/security: prior AS root cannot start a new COUNT sequence")
     CHECK_FALSE(process.unused(first));
     CHECK_FALSE(process.unused(AsKey(key)));
     CHECK(process.unused(AsKey({0x0d, 0xa1, 0x89})));
+}
+
+namespace
+{
+
+// Narrow test-only peek: AsKey is standard layout with its RootKey as the first member. memcpy reads only the object
+// representation of that root to confirm it is zeroized; it never exposes the secret through a production accessor.
+std::array<uint8_t, 32> RawAsKeyBytes(const AsKey &key)
+{
+    std::array<uint8_t, 32> out{};
+    std::memcpy(out.data(), static_cast<const void *>(&key), out.size());
+    return out;
+}
+
+bool AllZero(const std::array<uint8_t, 32> &bytes)
+{
+    return std::all_of(bytes.begin(), bytes.end(), [](uint8_t value) { return value == 0; });
+}
+
+} // namespace
+
+TEST_CASE("nr/bearer/as-key: move, clear and destruction retire the initial root and wipe its bytes")
+{
+    const security::RootKey root{0x11, 0x22, 0x33, 0x44, 0x55};
+    AsKey a(root);
+    REQUIRE(a.get());
+    CHECK(*a.get() == root);
+    CHECK_FALSE(AllZero(RawAsKeyBytes(a)));
+
+    AsKey b(std::move(a));
+    CHECK_FALSE(a.get());                // moved-from source invalidated
+    CHECK(AllZero(RawAsKeyBytes(a)));    // moved-from root zeroized
+    REQUIRE(b.get());
+    CHECK(*b.get() == root);
+
+    AsKey c;
+    CHECK_FALSE(c.get());
+    c = std::move(b);
+    CHECK_FALSE(b.get());
+    CHECK(AllZero(RawAsKeyBytes(b)));
+    REQUIRE(c.get());
+    CHECK(*c.get() == root);
+
+    c.clear();
+    CHECK_FALSE(c.get());
+    CHECK(AllZero(RawAsKeyBytes(c)));    // cleared root zeroized
+    c.clear();                           // idempotent
+    CHECK_FALSE(c.get());
+}
+
+TEST_CASE("nr/bearer/as-history: digest-only reuse protection fails closed at capacity")
+{
+    AsKeyHistory history;
+    const security::RootKey root{0x0d, 0xa1, 0x88};
+    auto digest = history.unused(AsKey(root));
+    REQUIRE(digest);
+    // The history stores a digest, never the original root bytes.
+    CHECK_FALSE(std::equal(digest->begin(), digest->end(), root.begin()));
+    history.spend(*digest);
+    CHECK_FALSE(history.unused(AsKey(root)));           // same root is spent
+    CHECK(history.unused(AsKey({0x0d, 0xa1, 0x89})));   // a fresh root is accepted
+
+    AsKeyHistory full;
+    for (uint32_t i = 0; i < 65536; ++i)
+    {
+        AsKeyHistory::Digest spent{};
+        spent[0] = static_cast<uint8_t>(i);
+        spent[1] = static_cast<uint8_t>(i >> 8);
+        spent[2] = static_cast<uint8_t>(i >> 16);
+        spent[3] = 0xA5;
+        spent[4] = 0x5A;
+        spent[31] = static_cast<uint8_t>(i >> 24);
+        full.spend(spent);
+    }
+    CHECK_FALSE(full.unused(AsKey({0x77, 0x88})));      // exhaustion fails closed, never reuses
+}
+
+TEST_CASE("nr/bearer/srb-epoch: an old epoch cannot enter a newer signalling bearer")
+{
+    Srb tx(SignallingBearer::Srb0, BearerDirection::Uplink, 5);
+    Srb oldRx(SignallingBearer::Srb0, BearerDirection::Downlink, 5);
+    Srb newRx(SignallingBearer::Srb0, BearerDirection::Downlink, 6);
+    const auto ccch = OctetString::FromHex("1256aa098801");
+    REQUIRE(tx.submit(ccch));
+    std::vector<OctetString> wires;
+    tx.drive(1, [&](rls::BearerFrame &&frame) { wires.push_back(rls::EncodeBearerFrame(frame)); });
+    REQUIRE(wires.size() == 1);
+
+    // The genuine old-epoch frame is accepted only by the old bearer.
+    auto stale = *rls::DecodeBearerFrame(wires[0]);
+    CHECK_FALSE(newRx.receive(std::move(stale), 1)); // epoch 5 rejected by epoch 6
+    CHECK_FALSE(newRx.takeSdu());
+    auto current = *rls::DecodeBearerFrame(wires[0]);
+    REQUIRE(oldRx.receive(std::move(current), 1));
+    auto received = oldRx.takeSdu();
+    REQUIRE(received);
+    CHECK(received->toHexString() == ccch.toHexString());
 }

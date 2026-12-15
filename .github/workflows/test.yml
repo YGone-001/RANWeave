@@ -245,6 +245,7 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/radio-link-failure-recovery \
             --full-bearer --scenario radio-link-failure-recovery --repeat 3 | tee rlf.log
           test "$(grep -c "^RANWEAVE-NR-RLF-RECOVERY-COMPLETE radio-link-failure-recovery$" rlf.log)" = 3
+          test "$(grep -c "^RANWEAVE-NR-STALE-REJECTION-COMPLETE " rlf.log)" = 3
       - uses: actions/upload-artifact@v7
         if: always()
         with:

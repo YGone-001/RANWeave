@@ -325,3 +325,24 @@ TEST_CASE("nr/pdcp/entity: bounded malformed and tampered input under the active
         CHECK(received == std::vector<Bytes>{payload});
     }
 }
+
+TEST_CASE("nr/pdcp/release: a released transmit or receive context refuses all further work")
+{
+    const auto plain = Hex("1098ab760000d5");
+
+    Bytes wire;
+    {
+        Tx tx(Profile::Drb12, FixtureContext(Profile::Drb12, Direction::Uplink),
+              [&](const Bytes &pdu) { wire = pdu; return true; });
+        REQUIRE(tx.submit(plain.data(), plain.size()) == TxResult::Submitted);
+        tx.release();
+        CHECK(tx.submit(plain.data(), plain.size()) == TxResult::Released);
+        CHECK_FALSE(tx.hasPending());
+    }
+
+    Rx rx({Profile::Drb12, 10, 4096}, FixtureContext(Profile::Drb12, Direction::Uplink),
+          [](uint32_t, const Bytes &) {});
+    rx.release();
+    CHECK(Receive(rx, wire, 1) == RxResult::Released);
+    CHECK(rx.state().deliver == 0);
+}

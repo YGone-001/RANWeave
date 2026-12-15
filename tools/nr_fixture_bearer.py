@@ -67,6 +67,17 @@ class Relay:
         self.gnb_sti = None
         self.blackout = False
         self.blackout_drops = 0
+        # Stale-frame replay for the radio-epoch lifecycle scenario. Genuine old-epoch SRB1/DRB frames are captured
+        # before RLF and later replayed through the current RLS transport association envelope after reconnection.
+        self.srb_initial_epoch = None
+        self.old_epoch = None
+        self.captured = {}
+        self.last_ul_env = None
+        self.last_ul_sti = None
+        self.last_dl_env = None
+        self.last_dl_sti = None
+        self.stale_injections = 0
+        self.stale_keys = []
         if full:
             from nr_fixture_drb import DataOracle
             self.data = DataOracle(self.record, scenario, reference.parent)
@@ -101,10 +112,15 @@ class Relay:
                     target = self.ue
                     if len(packet) >= 13:
                         self.gnb_sti = packet[5:13]
+                        self.last_dl_env = packet[0:4]
+                        self.last_dl_sti = packet[5:13]
                 elif address[0].startswith("127.") and address[1] != 4997:
                     if self.ue is None:
                         self.ue = address
                     target = GNB if address == self.ue else None
+                    if target == GNB and len(packet) >= 13:
+                        self.last_ul_env = packet[0:4]
+                        self.last_ul_sti = packet[5:13]
                 else:
                     target = None
                 if target == GNB and self.reject_active and self._reject_srb0_setup(packet):
@@ -162,7 +178,41 @@ class Relay:
             raise RuntimeError("RLS fixture event bound exceeded")
         self.events.append(event)
 
+    def _capture(self, packet):
+        """Capture the first genuine old-epoch SRB1 and DRB frame per direction for later stale-frame replay."""
+        if self.scenario != "radio-link-failure-recovery":
+            return
+        if len(packet) <= RLS_BODY or packet[4] != 6 or packet[13] != 3:
+            return
+        inner = packet[RLS_BODY:]
+        if not inner:
+            return
+        version = inner[0]
+        if version == 1:
+            if len(inner) < 14 or inner[2] != 1:  # only SRB1; SRB0 CCCH is not a protected frame
+                return
+            direction = inner[1]
+            epoch = int.from_bytes(inner[4:12], "big")
+            kind = "srb-ul" if direction == 0 else "srb-dl"
+        elif version == 2:
+            if len(inner) < 18 or not 1 <= inner[2] <= 32:
+                return
+            direction = inner[1]
+            epoch = int.from_bytes(inner[4:12], "big")
+            kind = "drb-ul" if direction == 0 else "drb-dl"
+        else:
+            return
+        if not epoch:
+            return
+        if self.old_epoch is None:
+            self.old_epoch = epoch
+        if epoch != self.old_epoch:
+            return
+        if kind not in self.captured:
+            self.captured[kind] = bytes(packet)
+
     def inspect(self, packet):
+        self._capture(packet)
         if len(packet) > RLS_BODY and packet[4] == 6 and packet[13] == 1:
             channel = int.from_bytes(packet[18:22], "big")
             if channel not in (0, 1, 4):
@@ -207,7 +257,9 @@ class Relay:
         so = int.from_bytes(payload[2:4], "big") if si in (2, 3) else 0
         data = payload[4 if so else 2:]
         self.record("AMD", direction, sn, si, so, len(data))
-        self.store(direction, sn, si, so, data)
+        if self.srb_initial_epoch is None:
+            self.srb_initial_epoch = epoch
+        self.store(direction, epoch, sn, si, so, data)
 
         if self.scenario == "loss" and direction == 0 and sn == 0 and so == 0:
             if "loss" not in self.changed:
@@ -274,7 +326,7 @@ class Relay:
             self.held_config.append((packet[:start], so, len(data)))
             if len(self.held_config) > 16:
                 raise RuntimeError("captured RRC configuration exceeded the fixture bound")
-            sealed = self.sealed.get((direction, sn))
+            sealed = self.sealed.get((direction, epoch, sn))
             if sealed is None:
                 return ()
             self.changed_config = self.reprotect_srb(direction, sn, sealed, self.change_rrc_configuration)
@@ -347,8 +399,8 @@ class Relay:
         mac = bytes.fromhex(openssl(cmac, prefix + header + message).decode())[:4]
         return header + openssl(ctr, message + mac)
 
-    def store(self, direction, sn, si, so, data):
-        key = direction, sn
+    def store(self, direction, epoch, sn, si, so, data):
+        key = direction, epoch, sn
         if key in self.sealed:
             return
         if si == 0:
@@ -374,12 +426,84 @@ class Relay:
         wire[RLS_BODY + 4:RLS_BODY + 12] = epoch.to_bytes(8, "big")
         self.neighbor.sendto(wire, GNB)
 
+    def inject_stale(self):
+        """Replay the captured old-epoch SRB1/DRB frames through the current RLS association envelope."""
+        if self.scenario != "radio-link-failure-recovery":
+            raise RuntimeError("stale-frame injection is only defined for the radio-link-failure-recovery scenario")
+        if not self.captured:
+            raise RuntimeError("no genuine old-epoch SRB1/DRB frames were captured before RLF")
+        if self.last_ul_sti is None or self.last_dl_sti is None or self.ue is None:
+            raise RuntimeError("the current RLS transport association is not yet known")
+        sent = []
+        for kind, packet in sorted(self.captured.items()):
+            inner = packet[RLS_BODY:]
+            if kind.endswith("-ul"):
+                env = self.last_ul_env if self.last_ul_env is not None else packet[0:4]
+                sti = self.last_ul_sti
+                target = GNB
+            else:
+                env = self.last_dl_env if self.last_dl_env is not None else packet[0:4]
+                sti = self.last_dl_sti
+                target = self.ue
+            # Fresh outer RLS PDU_TRANSMISSION/BEARER envelope; the inner BearerFrame (old epoch and protected PDCP
+            # bytes) is preserved verbatim, so rejection can only come from the inner radio epoch.
+            header = env + bytes((6,)) + sti + bytes((3,)) + bytes(8) + len(inner).to_bytes(4, "big")
+            self.socket.sendto(header + inner, target)
+            self.stale_injections += 1
+            self.stale_keys.append(kind)
+            self.record("stale-injected", kind, (header + inner).hex())
+            sent.append(kind)
+        return sent
+
+    def verify_srb_epoch(self, reference, epoch):
+        """Independently verify every captured SRB1 PDU of one radio epoch with OpenSSL and its PDCP COUNT."""
+        key = Path(reference).read_bytes()
+        if len(key) != 32:
+            raise RuntimeError("expected a synthetic 256-bit K_gNB for the restored epoch")
+        integrity = algorithm_key(key, 4)
+        cipher = algorithm_key(key, 3)
+        integrity_msgs = []
+        protected_msgs = []
+        bootstrap = []
+        for (direction, ep, count), wire in sorted(self.sealed.items()):
+            if ep != epoch or len(wire) < 2:
+                continue
+            if int.from_bytes(wire[:2], "big") != count:
+                raise RuntimeError("restored SRB1 COUNT continuity was lost")
+            header, body = wire[:2], wire[2:]
+            prefix = count.to_bytes(4, "big") + bytes([direction << 2]) + bytes(3)
+            if len(body) >= 4:
+                mac_only = bytes.fromhex(openssl(
+                    ("mac", "-cipher", "AES-128-CBC", "-macopt", "hexkey:" + integrity.hex(), "CMAC"),
+                    prefix + header + body[:-4]).decode())[:4]
+                if hmac.compare_digest(mac_only, body[-4:]):
+                    integrity_msgs.append((direction, count))
+                    continue
+                plain = openssl(("enc", "-aes-128-ctr", "-K", cipher.hex(), "-iv", (prefix + bytes(8)).hex()), body)
+                if plain != body:
+                    mac_full = bytes.fromhex(openssl(
+                        ("mac", "-cipher", "AES-128-CBC", "-macopt", "hexkey:" + integrity.hex(), "CMAC"),
+                        prefix + header + plain[:-4]).decode())[:4]
+                    if hmac.compare_digest(mac_full, plain[-4:]):
+                        protected_msgs.append((direction, count))
+                        continue
+            bootstrap.append((direction, count))
+        # Only the pre-activation RRCSetupComplete (uplink) may be unverifiable; any downlink gap is a real failure.
+        if any(direction == 1 for direction, _ in bootstrap):
+            raise RuntimeError(f"restored epoch had unverifiable downlink SRB1 PDUs {bootstrap}")
+        if not any(d == 1 for d, _ in integrity_msgs) or not any(d == 0 for d, _ in integrity_msgs):
+            raise RuntimeError("restored SRB1 lacked both directional integrity-only activation messages")
+        if not any(d == 1 for d, _ in protected_msgs) or not any(d == 0 for d, _ in protected_msgs):
+            raise RuntimeError("restored SRB1 lacked both directional ciphered integrity-protected messages")
+        self.record("verified-srb1-epoch", epoch, sorted(integrity_msgs), sorted(protected_msgs), bootstrap)
+        return {"integrity": integrity_msgs, "protected": protected_msgs, "bootstrap": bootstrap}
+
     def verify_success(self, reference):
         key = Path(reference).read_bytes()
         if len(key) != 32:
             raise RuntimeError("expected a synthetic 256-bit K_gNB")
         for direction, count, ciphered in ((1, 2, False), (0, 3, False), (1, 3, True), (0, 4, True)):
-            wire = self.sealed[direction, count]
+            wire = self.sealed[direction, self.srb_initial_epoch, count]
             header, body = wire[:2], wire[2:]
             if int.from_bytes(header, "big") != count:
                 raise RuntimeError("PDCP COUNT continuity was lost at the RRC security boundary")

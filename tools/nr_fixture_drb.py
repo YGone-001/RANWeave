@@ -15,6 +15,8 @@ class DataOracle:
         self.tamper = scenario == "drb-tamper"
         self.pressure = scenario == "drb-pressure"
         self.idle = scenario.startswith("service-request-")
+        # Restored-access scenarios (CM-IDLE Service Request and RLF recovery) restart PDCP COUNT under a fresh key.
+        self.restored = self.idle or scenario == "radio-link-failure-recovery"
         self.runtime = runtime
         self.initial_epoch = None
         self.epoch_keys = {}
@@ -48,7 +50,7 @@ class DataOracle:
             raise RuntimeError("invalid production DRB RLS envelope")
         if self.initial_epoch is None:
             self.initial_epoch = epoch
-        if self.idle and epoch != self.initial_epoch and epoch not in self.epoch_keys:
+        if self.restored and epoch != self.initial_epoch and epoch not in self.epoch_keys:
             files = sorted(self.runtime.glob("as-reference-restored-*.key"))
             if self.next_key < len(files):
                 self.epoch_keys[epoch] = files[self.next_key].read_bytes()
@@ -90,7 +92,7 @@ class DataOracle:
         offset = int.from_bytes(rlc[2:4], "big") if si in (2, 3) else 0
         segment = rlc[4 if si in (2, 3) else 2:]
         self.record("drb-amd", direction, drb, lcid, epoch, generation, sn, si, offset, segment.hex())
-        if self.idle:
+        if self.restored:
             key = direction, drb, epoch, sn
             if key not in self.sealed:
                 self.store(key, si, offset, segment)

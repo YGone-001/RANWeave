@@ -863,6 +863,11 @@ class NasPeer
             require(restoredTeid != teid, "restored session reused the old downlink TEID");
             std::cout << "NR-PDU-SESSION-RESTORED psi=1 dnn=alpha sst=1 ul-teid=" << ulTeid(1)
                       << " dl-teid=" << restoredTeid << " qfi=" << sessionQfi(1, true) << std::endl;
+            // The session is restored on the fresh radio epoch. Pause so the relay can replay the captured
+            // old-epoch SRB1/DRB frames through the current association, then continue with fresh traffic.
+            std::cout << "NR-RLF-RESTORED-ARMED" << std::endl;
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 's',
+                    "rlf fixture did not acknowledge the stale-frame injection window");
             traffic.reset();
             traffic = std::make_unique<Traffic>(upf, restoredTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
                                                 sessionQfi(1, true), 15000);

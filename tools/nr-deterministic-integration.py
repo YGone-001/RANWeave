@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
+from nr_fixture_bearer import RLS_BODY, RRC_CONFIG_FAULTS, Relay, verify_barred
 from dual_stack_fixture import (Tunnel, process_sample, rate_window, record_wire, require, soak_windows,
                                 tun_for, udp_packet, v6_packet, verify_rate_window)
 
@@ -230,10 +230,17 @@ def verify_rrc_reject_run(build, runtime, output, peer, peer_log, ue, ue_log, gn
 
 
 def verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay):
-    """Black out RLS heartbeats until both real sides detect the failure, then restore the original session."""
+    """Run a real RLF, reconnect on a fresh radio epoch, replay stale SRB/DRB frames and restore the session."""
     wait_for(peer, peer_log, "NR-RLF-ARM", 90)
     wait_for(peer, peer_log, "NR-N3-UPLINK psi=1 payload=before-idle", 30)
     wait_for(peer, peer_log, "NR-N3-DOWNLINK psi=1 payload=before-idle", 30)
+
+    # The relay captured genuine old-epoch SRB1 and DRB frames in both directions before the failure.
+    expected_captures = {"srb-ul", "srb-dl", "drb-ul", "drb-dl"}
+    require(set(relay.captured) == expected_captures,
+            f"relay captured {sorted(relay.captured)}, expected {sorted(expected_captures)}")
+    old_epoch = relay.old_epoch
+
     detected_before = read_log(ue_log).count("New signal detected for cell")
     relay.blackout = True
     wait_for(ue, ue_log, "Radio link failure detected", 30)
@@ -241,6 +248,25 @@ def verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_
     relay.blackout = False
     wait_for_count(ue, ue_log, "New signal detected for cell", detected_before + 1, 30)
     peer.stdin.write(b"r")
+    peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-RLF-RESTORED-ARMED", 120)
+    # The restored DRB must exist on the new epoch before the old DRB frames can be admitted to its ingress.
+    wait_for_count(ue, ue_log, "NR UE DRB active PSI=1", 2, 30)
+
+    # Replay the captured old-epoch frames through the current association envelope and observe the production
+    # bearer ingress reject each of them by radio epoch.
+    ue_srb_reject0 = read_log(ue_log).count("NR RLS rejected stale or misbound bearer frame")
+    ue_drb_reject0 = read_log(ue_log).count("NR UE rejected DRB PDU")
+    gnb_srb_reject0 = read_log(gnb_log).count("NR RLS rejected stale or misbound SRB1 frame")
+    gnb_drb_reject0 = read_log(gnb_log).count("NR gNB rejected DRB PDU")
+    injected = relay.inject_stale()
+    require(set(injected) == expected_captures, f"stale injection incomplete: {injected}")
+    wait_for_count(ue, ue_log, "NR RLS rejected stale or misbound bearer frame", ue_srb_reject0 + 1, 15)
+    wait_for_count(ue, ue_log, "NR UE rejected DRB PDU", ue_drb_reject0 + 1, 15)
+    wait_for_count(gnb, gnb_log, "NR RLS rejected stale or misbound SRB1 frame", gnb_srb_reject0 + 1, 15)
+    wait_for_count(gnb, gnb_log, "NR gNB rejected DRB PDU", gnb_drb_reject0 + 1, 15)
+
+    peer.stdin.write(b"s")
     peer.stdin.flush()
     wait_for(peer, peer_log, "NR-IDLE-SERVICE-RESTORED n=1", 120)
     peer_evidence = read_log(peer_log)
@@ -250,11 +276,36 @@ def verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_
         raise RuntimeError("RLF recovery did not restore the original PDU session")
     if ("NR-N3-UPLINK psi=1 payload=after-rlf" not in peer_evidence or
             "NR-N3-DOWNLINK psi=1 payload=after-rlf" not in peer_evidence):
-        raise RuntimeError("RLF recovery did not carry bidirectional user-plane traffic")
+        raise RuntimeError("RLF recovery did not carry fresh bidirectional user-plane traffic after stale injection")
     if read_log(ue_log).count("Initial Registration is successful") != 1:
         raise RuntimeError("RLF recovery re-registered the UE")
     if relay.blackout_drops == 0:
         raise RuntimeError("RLF scenario did not suppress heartbeats")
+    if relay.stale_injections != 4:
+        raise RuntimeError("RLF scenario did not replay all four stale frames")
+
+    # Independent cryptographic verification of the restored epoch: new K_UPenc/K_UPint for DRB, new K_RRCenc/K_RRCint
+    # for SRB, both discovered from the peer's own Annex A.9 serialization of the actual Service Request NAS COUNT.
+    restored_keys = sorted(runtime.glob("as-reference-restored-*.key"))
+    require(len(restored_keys) == 1, f"expected exactly one restored AS key, found {len(restored_keys)}")
+    restored_epochs = sorted(relay.data.epoch_keys)
+    require(len(restored_epochs) == 1, f"restored DRB epoch discovery failed: {restored_epochs}")
+    new_epoch = restored_epochs[0]
+    require(new_epoch > old_epoch, f"restored epoch {new_epoch} did not advance past {old_epoch}")
+    # The strongest regression: the restored DRB reuses the old DRB/LCID/generation; only the epoch differs.
+    old_drb = relay.captured["drb-ul"][RLS_BODY:]
+    old_drb_id, old_lcid = old_drb[2], old_drb[3]
+    old_generation = int.from_bytes(old_drb[12:16], "big")
+    new_binding = relay.data.bindings.get(old_drb_id)
+    require(new_binding is not None and new_binding[0] == new_epoch and
+            new_binding[1] == old_generation and new_binding[2] == old_lcid,
+            f"restored DRB binding {new_binding} did not reuse DRB={old_drb_id} LCID={old_lcid} "
+            f"generation={old_generation} on epoch {new_epoch}")
+    relay.data.verify_idle(runtime / "as-reference.key", peer_evidence)
+    relay.verify_srb_epoch(restored_keys[0], new_epoch)
+    if not any(s[0] in ("stale-injected",) for s in relay.events):
+        raise RuntimeError("relay did not record stale-frame injection evidence")
+
     stop(ue)
     stop(gnb)
     peer.stdin.write(b"q")
@@ -264,7 +315,10 @@ def verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_
     if socket.if_nameindex() != [(1, "lo")]:
         raise RuntimeError("RLF scenario leaked a TUN")
     print("RANWEAVE-NR-RLF-RECOVERY-COMPLETE radio-link-failure-recovery", flush=True)
-    print("RANWEAVE-NR-INTEGRATION-COMPLETE: RLF detected by UE and gNB, session restored", flush=True)
+    print(f"RANWEAVE-NR-STALE-REJECTION-COMPLETE old-epoch={old_epoch} new-epoch={new_epoch} "
+          f"frames={sorted(relay.stale_keys)}", flush=True)
+    print("RANWEAVE-NR-INTEGRATION-COMPLETE: RLF detected by UE and gNB, stale SRB/DRB rejected, session restored",
+          flush=True)
 
 
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):

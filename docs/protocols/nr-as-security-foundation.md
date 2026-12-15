@@ -42,11 +42,19 @@ procedure. For example, a new NAS SMC before initial AS SMC uses the related
 NAS Security Mode Complete COUNT. A protected Registration Request for
 reactivation may supply its own count when no intervening NAS SMC applies.
 The UE implementation under `src/nr/ue/nas/mm/security.cpp` already handles
-NAS keys and NAS security mode; it does not hand NAS security state to this
-PDCP engine. The gNB receives K_gNB via the NGAP Initial Context Setup Security
-Key IE. The deterministic peer provides the IE. Current gNB code does not hand
-that key into a production AS bearer. The gNB does not need K_AMF and PDCP
-receives only the two applicable algorithm keys.
+NAS keys and NAS security mode; it hands only K_gNB (never the NAS keys or NAS
+security mode) to the AS layers. The gNB receives K_gNB via the NGAP Initial
+Context Setup Security Key IE. The deterministic peer provides the IE. The gNB
+does hand that key into a production AS bearer: `GnbRrcTask::startSecurity`
+(`src/nr/gnb/rrc/bearer.cpp`) moves it into the move-only `Radio::initialKey`
+(`AsKey`) and derives K_RRCint to seal the SecurityModeCommand; on the verified
+SecurityModeComplete, `receiveSrb1` promotes the directional K_RRCenc/K_RRCint
+SRB1 contexts and, in Profile 2, `UpKeys::establish` derives K_UPenc/K_UPint for
+the DRBs, after which the initial root is cleared. The UE mirrors this through
+`m_initialAsKey` and `UeRrcTask::receiveSrb1` (`src/nr/ue/rrc/bearer.cpp`). The
+gNB does not need K_AMF and PDCP receives only the two applicable algorithm keys.
+The retirement and radio-epoch lifecycle around these keys is documented in
+[nr-as-security-retirement-and-radio-epoch.md](nr-as-security-retirement-and-radio-epoch.md).
 
 The bearer context fixes the generation, RRC identity, direction, selected
 algorithms and per-function activation when imported. It validates the domain
