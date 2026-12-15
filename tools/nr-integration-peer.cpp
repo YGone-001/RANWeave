@@ -838,6 +838,7 @@ class NasPeer
         const bool timeout = std::strcmp(scenario, "service-request-timeout") == 0;
         const bool reject = std::strcmp(scenario, "service-request-reject") == 0;
         const bool rrcReject = std::strcmp(scenario, "service-request-rrc-reject") == 0;
+        const bool rlf = std::strcmp(scenario, "radio-link-failure-recovery") == 0;
         const int cycles = repeat ? 10 : 1;
 
         int pti = receiveEstablishment(1, "alpha");
@@ -846,6 +847,32 @@ class NasPeer
                                                  sessionQfi(1, true), 15000);
         traffic->uplink("before-idle");
         traffic->downlink("before-idle");
+
+        if (rlf)
+        {
+            // The script blacks out RLS heartbeats until both the real gNB and UE detect the radio link failure. The
+            // gNB then sends a UE Context Release Request, which the AMF completes before a Paging restores the session.
+            std::cout << "NR-RLF-ARM" << std::endl;
+            require(readable(STDIN_FILENO, 90000) && std::cin.get() == 'r',
+                    "rlf fixture did not request recovery");
+            n2.waitForContextReleaseRequest();
+            n2.releaseContext();
+            n2.paging(0x11223344, 1, 1);
+            receiveServiceRequest(true, 1);
+            uint32_t restoredTeid = n2.sessionSetup(1, OctetString{}, false, true, true);
+            require(restoredTeid != teid, "restored session reused the old downlink TEID");
+            std::cout << "NR-PDU-SESSION-RESTORED psi=1 dnn=alpha sst=1 ul-teid=" << ulTeid(1)
+                      << " dl-teid=" << restoredTeid << " qfi=" << sessionQfi(1, true) << std::endl;
+            traffic.reset();
+            traffic = std::make_unique<Traffic>(upf, restoredTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
+                                                sessionQfi(1, true), 15000);
+            traffic->uplink("after-rlf");
+            traffic->downlink("after-rlf");
+            std::cout << "NR-IDLE-SERVICE-RESTORED n=1 psi=1" << std::endl;
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'q',
+                    "rlf fixture cleanup acknowledgement missing");
+            return;
+        }
 
         if (rrcReject)
         {
@@ -1310,7 +1337,9 @@ int main(int argc, char **argv)
             nas.runRegistrationScenario(dataScenario, full, upf);
             return 0;
         }
-        if (full && dataScenario && std::strncmp(dataScenario, "service-request-", 16) == 0)
+        if (full && dataScenario &&
+            (std::strncmp(dataScenario, "service-request-", 16) == 0 ||
+             std::strcmp(dataScenario, "radio-link-failure-recovery") == 0))
         {
             nas.runIdleScenario(dataScenario, full, upf);
             return 0;

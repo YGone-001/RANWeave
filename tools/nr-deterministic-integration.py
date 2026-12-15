@@ -229,6 +229,44 @@ def verify_rrc_reject_run(build, runtime, output, peer, peer_log, ue, ue_log, gn
           flush=True)
 
 
+def verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay):
+    """Black out RLS heartbeats until both real sides detect the failure, then restore the original session."""
+    wait_for(peer, peer_log, "NR-RLF-ARM", 90)
+    wait_for(peer, peer_log, "NR-N3-UPLINK psi=1 payload=before-idle", 30)
+    wait_for(peer, peer_log, "NR-N3-DOWNLINK psi=1 payload=before-idle", 30)
+    detected_before = read_log(ue_log).count("New signal detected for cell")
+    relay.blackout = True
+    wait_for(ue, ue_log, "Radio link failure detected", 30)
+    wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 25)
+    relay.blackout = False
+    wait_for_count(ue, ue_log, "New signal detected for cell", detected_before + 1, 30)
+    peer.stdin.write(b"r")
+    peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-IDLE-SERVICE-RESTORED n=1", 120)
+    peer_evidence = read_log(peer_log)
+    if peer_evidence.count("NR-PDU-SESSION psi=1") != 1:
+        raise RuntimeError("RLF recovery changed the PDU session count")
+    if "NR-PDU-SESSION-RESTORED psi=1" not in peer_evidence:
+        raise RuntimeError("RLF recovery did not restore the original PDU session")
+    if ("NR-N3-UPLINK psi=1 payload=after-rlf" not in peer_evidence or
+            "NR-N3-DOWNLINK psi=1 payload=after-rlf" not in peer_evidence):
+        raise RuntimeError("RLF recovery did not carry bidirectional user-plane traffic")
+    if read_log(ue_log).count("Initial Registration is successful") != 1:
+        raise RuntimeError("RLF recovery re-registered the UE")
+    if relay.blackout_drops == 0:
+        raise RuntimeError("RLF scenario did not suppress heartbeats")
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    if peer.wait(timeout=8):
+        raise RuntimeError("RLF cleanup acknowledgement failed")
+    if socket.if_nameindex() != [(1, "lo")]:
+        raise RuntimeError("RLF scenario leaked a TUN")
+    print("RANWEAVE-NR-RLF-RECOVERY-COMPLETE radio-link-failure-recovery", flush=True)
+    print("RANWEAVE-NR-INTEGRATION-COMPLETE: RLF detected by UE and gNB, session restored", flush=True)
+
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
@@ -336,6 +374,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
 
         if scenario == "service-request-rrc-reject":
             verify_rrc_reject_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay)
+            return
+
+        if scenario == "radio-link-failure-recovery":
+            verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay)
             return
 
         if establish_via_cli:
