@@ -291,6 +291,33 @@ TEST_CASE("ue/nas/mm/access-failure: an RRC establishment failure during a Servi
     CHECK_EQ(retryRequest->ngKSI.ksi, Ksi);
 }
 
+TEST_CASE("ue/nas/mm/access-failure: a Service Request after an establishment failure completes and continues the COUNT")
+{
+    UeNasHarness ue;
+    Peer peer;
+    Register(ue, peer, {1});
+
+    ue.triggerServiceRequest();
+    auto first = TakeSecured(ue, peer);
+    CHECK_EQ(first.count.sqn, InitialUplinkCount);
+    ue.establishmentFailure();
+    CHECK_EQ(ue.nasUplinkCount(), InitialUplinkCount);
+    CHECK(IsRegistered(ue));
+
+    // The retry reuses the restored COUNT and, once accepted, the NAS COUNT continues from there.
+    ue.triggerServiceRequest();
+    auto retry = TakeSecured(ue, peer);
+    CHECK_EQ(retry.count.sqn, InitialUplinkCount);
+    ue.connectionSetup();
+    ue.receive(peer.Protect(nas::ServiceAccept{}));
+
+    CHECK(IsRegistered(ue));
+    CHECK_FALSE(ue.nasTimerRunning(3517));
+    CHECK_EQ(ue.nasServiceRequestAttemptCounter(), 0);
+    CHECK(ue.nasHasSecurityContext());
+    CHECK_EQ(ue.nasUplinkCount(), static_cast<uint8_t>(InitialUplinkCount + 1));
+}
+
 TEST_CASE("ue/nas/mm/access-failure: a normal RRC release while registered keeps the registration and restarts T3512")
 {
     UeNasHarness ue;

@@ -56,6 +56,17 @@ class Relay:
         self.qos_stale_frame = None
         self.qos_changed_sn = None
         self.data = None
+        # Deterministic radio-failure injection, driven by the orchestrating script in the same process.
+        self.arm_rrc_reject = False
+        self.rrc_reject = None
+        self.reject_injections = 0
+        # For the RRC Reject scenario, reject every post-registration uplink SRB0 RRCSetupRequest until the script
+        # disarms, so a release-triggered or explicit Service Request access is deterministically rejected.
+        self.reject_active = scenario == "service-request-rrc-reject"
+        self.srb0_setups = 0
+        self.gnb_sti = None
+        self.blackout = False
+        self.blackout_drops = 0
         if full:
             from nr_fixture_drb import DataOracle
             self.data = DataOracle(self.record, scenario, reference.parent)
@@ -88,18 +99,58 @@ class Relay:
                     continue
                 if address == GNB:
                     target = self.ue
+                    if len(packet) >= 13:
+                        self.gnb_sti = packet[5:13]
                 elif address[0].startswith("127.") and address[1] != 4997:
                     if self.ue is None:
                         self.ue = address
                     target = GNB if address == self.ue else None
                 else:
                     target = None
+                if target == GNB and self.reject_active and self._reject_srb0_setup(packet):
+                    # The real UE's RRCSetupRequest is replaced by a valid gNB-shaped RRCReject; the request itself is
+                    # never forwarded, so the production gNB does not see this attempt.
+                    continue
+                if self.blackout and len(packet) > 4 and packet[4] in (4, 5):
+                    # Suppress only RLS heartbeat and heartbeat-ack traffic; every other frame still flows.
+                    self.blackout_drops += 1
+                    continue
                 if target:
                     for wire in self.inspect(packet):
                         self.socket.sendto(wire, target)
         except Exception as exc:
             self.errors.append(exc)
             print(f"NR-RELAY-ERROR {exc!r}", flush=True)
+
+    def rrc_reject_payload(self):
+        if self.rrc_reject is None:
+            out = subprocess.run((self.fixture, "--encode-rrc-reject"), capture_output=True, check=True, timeout=5)
+            self.rrc_reject = bytes.fromhex(out.stdout.decode().strip())
+        return self.rrc_reject
+
+    def _reject_srb0_setup(self, packet):
+        """Reject the configured-th uplink SRB0 RRCSetupRequest with a valid DL-CCCH RRCReject (one-shot)."""
+        frame = srb_frame(packet)
+        if frame is None:
+            return False
+        direction, rb, epoch, _ = frame
+        if direction != 0 or rb != 0 or not epoch:
+            return False
+        self.srb0_setups += 1
+        if self.srb0_setups < 2:
+            return False
+        reject = self.rrc_reject_payload()
+        # The UE only accepts downlink frames carrying the association STI it learned from heartbeat-ack, which is the
+        # STI of the gNB-originated frames the relay forwards (the uplink SRB0 request may carry a different local id).
+        sti = self.gnb_sti if self.gnb_sti is not None else packet[5:13]
+        # BearerFrame (SBI v1 signalling): version=1, direction=downlink(1), bearer=SRB0(0), channel=0, epoch, length.
+        bearer = bytes((1, 1, 0, 0)) + epoch.to_bytes(8, "big") + len(reject).to_bytes(2, "big") + reject
+        # RLS PDU_TRANSMISSION: type=6(BEARER), sti, pduId=payload=0, pduLength=bearer length.
+        header = packet[0:4] + bytes((6,)) + sti + bytes((3,)) + bytes(8) + len(bearer).to_bytes(4, "big")
+        self.socket.sendto(header + bearer, self.ue)
+        self.reject_injections += 1
+        self.record("rrc-reject-injected", epoch, (header + bearer).hex())
+        return True
 
     def record(self, *event):
         # Rate scenarios deliberately offer more IP packets. The 32-octet

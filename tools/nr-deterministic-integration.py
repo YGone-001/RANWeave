@@ -67,6 +67,7 @@ DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch")
 IDLE_SCENARIOS = ("service-request-ul", "service-request-paging", "service-request-wrong-identity",
                   "service-request-repeat", "service-request-duplicate",
                   "service-request-timeout", "service-request-reject")
+FAILURE_SCENARIOS = ("service-request-rrc-reject", "radio-link-failure-recovery")
 REGISTRATION_SCENARIOS = ("registration-periodic", "registration-mobility", "registration-in-list")
 IP_SCENARIOS = ("ipv6", "ipv4v6")
 SAME_RATE_SCENARIOS = ("qos-rate-qfi-128", "qos-rate-dual-128", "qos-rate-dual-rebuild")
@@ -186,6 +187,48 @@ def verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log
     print(f"RANWEAVE-NR-REGISTRATION-UPDATE-COMPLETE {scenario}", flush=True)
 
 
+def verify_rrc_reject_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay):
+    """A real RRC Reject aborts the UE Service Request and the production path later restores the same PDU session."""
+    wait_for(peer, peer_log, "NR-CM-IDLE-READY n=1", 90)
+    wait_for_count(ue, ue_log, "RRC Release received", 1, 20)
+    wait_for_count(gnb, gnb_log, "NR signalling bearer resources cleared", 1, 20)
+    peer.stdin.write(b"i")
+    peer.stdin.flush()
+    wait_for(ue, ue_log, "RRC Reject received", 20)
+    wait_for(ue, ue_log, "RRC Establishment failure", 15)
+    wait_for(ue, ue_log, "Service Request aborted by lower-layer failure", 15)
+    require(relay.reject_injections >= 1, "relay did not inject any RRCReject")
+    require(relay.blackout_drops == 0, "RRC Reject scenario unexpectedly suppressed heartbeats")
+    relay.reject_active = False
+    peer.stdin.write(b"r")
+    peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-IDLE-SERVICE-RESTORED n=1", 120)
+    peer_evidence = read_log(peer_log)
+    if peer_evidence.count("NR-PDU-SESSION psi=1") != 1:
+        raise RuntimeError("RRC Reject recovery changed the PDU session count")
+    if "NR-PDU-SESSION-RESTORED psi=1" not in peer_evidence:
+        raise RuntimeError("RRC Reject recovery did not restore the original PDU session")
+    if ("NR-N3-UPLINK psi=1 payload=after-rrc-reject" not in peer_evidence or
+            "NR-N3-DOWNLINK psi=1 payload=after-rrc-reject" not in peer_evidence):
+        raise RuntimeError("RRC Reject recovery did not carry bidirectional user-plane traffic")
+    ue_evidence = read_log(ue_log)
+    if ue_evidence.count("Initial Registration is successful") != 1:
+        raise RuntimeError("RRC Reject recovery re-registered the UE")
+    if "Service Accept received" not in ue_evidence:
+        raise RuntimeError("RRC Reject recovery never completed a real Service Request")
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    if peer.wait(timeout=8):
+        raise RuntimeError("RRC Reject cleanup acknowledgement failed")
+    if socket.if_nameindex() != [(1, "lo")]:
+        raise RuntimeError("RRC Reject scenario leaked a TUN")
+    print("RANWEAVE-NR-RRC-REJECT-RECOVERY-COMPLETE service-request-rrc-reject", flush=True)
+    print("RANWEAVE-NR-INTEGRATION-COMPLETE: RRC Reject aborted the Service Request and restored the session",
+          flush=True)
+
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
@@ -214,7 +257,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         if ipv6_case and kind == "ue":
             config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
-        if scenario in (*IDLE_SCENARIOS, *REGISTRATION_SCENARIOS) and kind == "ue":
+        if scenario in (*IDLE_SCENARIOS, *REGISTRATION_SCENARIOS, *FAILURE_SCENARIOS) and kind == "ue":
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         path = runtime / f"{kind}.yaml"
         if bearer_aware and kind == "ue":
@@ -289,6 +332,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             return
         if ipv6_case:
             verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
+            return
+
+        if scenario == "service-request-rrc-reject":
+            verify_rrc_reject_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay)
             return
 
         if establish_via_cli:
@@ -1057,17 +1104,19 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--soak-interval", type=int, default=20, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
-                                                  *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
+                                                  *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
+                                                  *FAILURE_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
     if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
-                                                  *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS):
+                                                  *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
+                                                  *FAILURE_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")

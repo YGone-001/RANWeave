@@ -1,6 +1,10 @@
 #include "nr-fixture-user-plane.hpp"
 #include "nr-fixture-rrc.hpp"
 
+#include <asn/rrc/ASN_RRC_DL-CCCH-Message.h>
+#include <asn/rrc/ASN_RRC_RRCReject.h>
+#include <asn/rrc/ASN_RRC_RRCReject-IEs.h>
+
 #include <asn/ngap/ASN_NGAP_UEContextModificationRequest.h>
 #include <asn/ngap/ASN_NGAP_UEContextModificationResponse.h>
 #include <asn/ngap/ASN_NGAP_AllowedNSSAI-Item.h>
@@ -833,6 +837,7 @@ class NasPeer
         const bool duplicate = std::strcmp(scenario, "service-request-duplicate") == 0;
         const bool timeout = std::strcmp(scenario, "service-request-timeout") == 0;
         const bool reject = std::strcmp(scenario, "service-request-reject") == 0;
+        const bool rrcReject = std::strcmp(scenario, "service-request-rrc-reject") == 0;
         const int cycles = repeat ? 10 : 1;
 
         int pti = receiveEstablishment(1, "alpha");
@@ -841,6 +846,36 @@ class NasPeer
                                                  sessionQfi(1, true), 15000);
         traffic->uplink("before-idle");
         traffic->downlink("before-idle");
+
+        if (rrcReject)
+        {
+            // The UE's first RRCSetupRequest for the Service Request is answered with a valid RRCReject by the relay, so
+            // the NAS Service Request is never transmitted and the peer legitimately never sees it. After the script
+            // confirms the UE aborted, a second uplink triggers a normal Service Request and the same PSI is restored.
+            n2.releaseContext();
+            std::cout << "NR-CM-IDLE-READY n=1" << std::endl;
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'i',
+                    "rrc-reject fixture did not observe the released RRC connection");
+            traffic->triggerUplink("rrc-reject-trigger");
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'r',
+                    "rrc-reject fixture did not request recovery");
+            // A specification-correct mobile-terminated Service Request restores the retained session after the abort.
+            n2.paging(0x11223344, 1, 1);
+            receiveServiceRequest(true, 1);
+            uint32_t restoredTeid = n2.sessionSetup(1, OctetString{}, false, true, true);
+            require(restoredTeid != teid, "restored session reused the old downlink TEID");
+            std::cout << "NR-PDU-SESSION-RESTORED psi=1 dnn=alpha sst=1 ul-teid=" << ulTeid(1)
+                      << " dl-teid=" << restoredTeid << " qfi=" << sessionQfi(1, true) << std::endl;
+            traffic.reset();
+            traffic = std::make_unique<Traffic>(upf, restoredTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
+                                                sessionQfi(1, true), 15000);
+            traffic->uplink("after-rrc-reject");
+            traffic->downlink("after-rrc-reject");
+            std::cout << "NR-IDLE-SERVICE-RESTORED n=1 psi=1" << std::endl;
+            require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'q',
+                    "rrc-reject fixture cleanup acknowledgement missing");
+            return;
+        }
 
         if (timeout || reject)
         {
@@ -1205,6 +1240,21 @@ int main(int argc, char **argv)
             std::string hex;
             require(static_cast<bool>(std::cin >> hex) && hex.size() <= 4096, "missing RRC fixture");
             std::cout << changeDataConfig(OctetString::FromHex(hex), argv[2]).toHexString() << std::endl;
+            return 0;
+        }
+        if (argc == 2 && std::strcmp(argv[1], "--encode-rrc-reject") == 0)
+        {
+            // Build the exact DL-CCCH RRCReject the production gNB emits on a barred cell, so the relay can inject a
+            // valid ASN.1 message rather than a byte fixture.
+            auto *pdu = asn::New<ASN_RRC_DL_CCCH_Message>();
+            pdu->message.present = ASN_RRC_DL_CCCH_MessageType_PR_c1;
+            pdu->message.choice.c1 = asn::NewFor(pdu->message.choice.c1);
+            pdu->message.choice.c1->present = ASN_RRC_DL_CCCH_MessageType__c1_PR_rrcReject;
+            auto &reject = pdu->message.choice.c1->choice.rrcReject = asn::New<ASN_RRC_RRCReject>();
+            reject->criticalExtensions.present = ASN_RRC_RRCReject__criticalExtensions_PR_rrcReject;
+            reject->criticalExtensions.choice.rrcReject = asn::New<ASN_RRC_RRCReject_IEs>();
+            std::cout << rrc::encode::EncodeS(asn_DEF_ASN_RRC_DL_CCCH_Message, pdu).toHexString() << std::endl;
+            asn::Free(asn_DEF_ASN_RRC_DL_CCCH_Message, pdu);
             return 0;
         }
         require(argc == 1, "unknown fixture arguments");
