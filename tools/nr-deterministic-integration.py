@@ -35,6 +35,14 @@ slices:
   - sst: 1
 ignoreStreamIds: false
 """
+
+# Two-AMF gNB profile for the association-isolation fixture: same cell, but two NG associations so the fixture can prove
+# that a UE-associated message on one association cannot operate a UE owned by the other.
+GNB_MULTI = GNB.replace(
+    "amfConfigs:\n  - address: 127.0.0.3\n    port: 38412\n",
+    "amfConfigs:\n  - address: 127.0.0.3\n    port: 38412\n  - address: 127.0.0.3\n    port: 38413\n",
+)
+MULTI_AF_SCENARIOS = ("multi-amf-isolation",)
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -327,6 +335,26 @@ def verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_
           flush=True)
 
 
+def verify_multi_amf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log):
+    """Two AMF associations: a UE-associated release on the non-owning association must be refused by the gNB, and the
+    original UE on its own association must be unaffected (it still releases normally)."""
+    wait_for(peer, peer_log, "NR-MULTI-AMF-REGISTERED", 90)
+    wait_for(peer, peer_log, "NR-MULTI-AMF-WRONG-ASSOCIATION-REJECTED", 30)
+    wait_for(peer, peer_log, "NR-MULTI-AMF-ORIGINAL-INTACT", 30)
+    wait_for(peer, peer_log, "NR-MULTI-AMF-ISOLATION-COMPLETE", 20)
+    if read_log(ue_log).count("Initial Registration is successful") != 1:
+        raise RuntimeError("multi-AMF isolation changed the UE registration count")
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    if peer.wait(timeout=8):
+        raise RuntimeError("multi-AMF cleanup acknowledgement failed")
+    if socket.if_nameindex() != [(1, "lo")]:
+        raise RuntimeError("multi-AMF scenario leaked a TUN")
+    print("RANWEAVE-NR-MULTI-AMF-ISOLATION-COMPLETE multi-amf-isolation", flush=True)
+
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
@@ -357,6 +385,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
         if scenario in (*IDLE_SCENARIOS, *REGISTRATION_SCENARIOS, *FAILURE_SCENARIOS) and kind == "ue":
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
+        if kind == "gnb" and scenario in MULTI_AF_SCENARIOS:
+            config = GNB_MULTI
         path = runtime / f"{kind}.yaml"
         if bearer_aware and kind == "ue":
             config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -381,6 +411,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             if full:
                 environment["RANWEAVE_NR_FIXTURE_PROFILE"] = "full"
                 environment["RANWEAVE_NR_FIXTURE_DATA_SCENARIO"] = scenario
+            if scenario in MULTI_AF_SCENARIOS:
+                environment["RANWEAVE_NR_MULTI_AMF"] = "1"
         with (output / log).open("xb") as stream:
             child = subprocess.Popen(
                 [build / binary, *args], cwd=runtime, stdout=stream,
@@ -438,6 +470,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
 
         if scenario == "radio-link-failure-recovery":
             verify_rlf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, relay)
+            return
+
+        if scenario in MULTI_AF_SCENARIOS:
+            verify_multi_amf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log)
             return
 
         if establish_via_cli:
@@ -1206,7 +1242,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1214,11 +1250,11 @@ def main():
     args = parser.parse_args()
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
-                                                  *FAILURE_SCENARIOS):
+                                                  *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
     if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
-                                                  *FAILURE_SCENARIOS):
+                                                  *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")

@@ -276,5 +276,14 @@ class N2
     void paging(uint32_t tmsi, uint16_t amfSetId, uint8_t amfPointer) const;
     void waitForContextReleaseRequest() const;
     void releaseContext() const;
+
+    // Multi-AMF isolation helpers: expose the assigned RAN id, drive a UE-associated release on a NON-owning
+    // association, and confirm the gNB rejects it with an Error Indication.
+    uint32_t ranIdValue() const { return ranId; }
+    static uint64_t fixtureAmfId() { return amfId; }
+    bool dataReady(int timeout) const { return readable(fd, timeout); }
+    void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;
+    void expectErrorIndication() const;
+    void drainPending(int timeout) const;
 };
 } // namespace nr_fixture

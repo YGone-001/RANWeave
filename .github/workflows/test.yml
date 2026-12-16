@@ -271,6 +271,15 @@ jobs:
             --full-bearer --scenario radio-link-failure-recovery --repeat 3 | tee rlf.log
           test "$(grep -c "^RANWEAVE-NR-RLF-RECOVERY-COMPLETE radio-link-failure-recovery$" rlf.log)" = 3
           test "$(grep -c "^RANWEAVE-NR-STALE-REJECTION-COMPLETE " rlf.log)" = 3
+      - name: Run production multi-AMF association isolation
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/multi-amf-isolation \
+            --full-bearer --scenario multi-amf-isolation --repeat 3 | tee multi-amf.log
+          test "$(grep -c "^RANWEAVE-NR-MULTI-AMF-ISOLATION-COMPLETE multi-amf-isolation$" multi-amf.log)" = 3
       - uses: actions/upload-artifact@v7
         if: always()
         with:

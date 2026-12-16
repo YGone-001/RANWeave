@@ -507,6 +507,46 @@ void N2::releaseContext() const
     checkIds(response->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
 }
 
+void N2::sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const
+{
+    auto pdu = makePdu<ASN_NGAP_UEContextReleaseCommand>();
+    addIe<ASN_NGAP_UE_NGAP_IDs_t>(*pdu, asn_DEF_ASN_NGAP_UE_NGAP_IDs,
+        ASN_NGAP_ProtocolIE_ID_id_UE_NGAP_IDs, ASN_NGAP_Criticality_reject, [&](auto &v) {
+            v.present = ASN_NGAP_UE_NGAP_IDs_PR_uE_NGAP_ID_pair;
+            v.choice.uE_NGAP_ID_pair = asn::New<ASN_NGAP_UE_NGAP_ID_pair>();
+            v.choice.uE_NGAP_ID_pair->rAN_UE_NGAP_ID = ran;
+            asn::SetUnsigned64(amf, v.choice.uE_NGAP_ID_pair->aMF_UE_NGAP_ID);
+        });
+    addIe<ASN_NGAP_Cause_t>(*pdu, asn_DEF_ASN_NGAP_Cause, ASN_NGAP_ProtocolIE_ID_id_Cause,
+        ASN_NGAP_Criticality_ignore, [](auto &v) {
+            v.present = ASN_NGAP_Cause_PR_nas;
+            v.choice.nas = ASN_NGAP_CauseNas_normal_release;
+        });
+    send(pdu, stream);
+}
+
+void N2::expectErrorIndication() const
+{
+    uint16_t stream{};
+    auto pdu = receive(0x00, ASN_NGAP_ProcedureCode_id_ErrorIndication, stream);
+    require(pdu->present == ASN_NGAP_NGAP_PDU_PR_initiatingMessage &&
+                pdu->choice.initiatingMessage->value.present == ASN_NGAP_InitiatingMessage__value_PR_ErrorIndication,
+            "expected an NGAP Error Indication for the wrong-association request");
+}
+
+void N2::drainPending(int timeout) const
+{
+    // Discard already-delivered NGAP records (for example a trailing Registration Complete uplift) before a strict
+    // receive so the next expected message is not preceded by an unrelated one.
+    while (readable(fd, timeout))
+    {
+        uint8_t data[8192];
+        sctp_sndrcvinfo info{};
+        int flags{};
+        sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
+    }
+}
+
 namespace security = nr::ue::nas_enc;
 namespace keys = nr::ue::keys;
 
@@ -1262,6 +1302,71 @@ void waitForFixtureEvent(const char *name)
 
 } // namespace nr_fixture
 
+namespace nr_fixture
+{
+int runMultiAmfIsolation()
+{
+    Socket listenerA{socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_SCTP)};
+    Socket listenerB{socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_SCTP)};
+    sctp_event_subscribe events{};
+    events.sctp_data_io_event = 1;
+    for (int fd : {static_cast<int>(listenerA), static_cast<int>(listenerB)})
+        require(setsockopt(fd, IPPROTO_SCTP, SCTP_EVENTS, &events, sizeof(events)) == 0,
+                "SCTP data events unavailable");
+    bindSocket(listenerA, endpoint("127.0.0.3", 38412));
+    bindSocket(listenerB, endpoint("127.0.0.3", 38413));
+    require(listen(listenerA, 1) == 0 && listen(listenerB, 1) == 0, "SCTP listen failed");
+    Socket upf{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
+    if (!ipFixture())
+        bindSocket(upf, endpoint("127.0.0.3", 2152));
+    std::cout << "NR-CORE-PEER-READY" << std::endl;
+
+    require(readable(listenerA, 10000) && readable(listenerB, 10000), "no gNB SCTP association(s)");
+    Socket assocA{accept(listenerA, nullptr, nullptr)};
+    Socket assocB{accept(listenerB, nullptr, nullptr)};
+    N2 n2A(assocA);
+    N2 n2B(assocB);
+    n2A.setup();
+    n2B.setup();
+
+    // The gNB selects an AMF per UE; discover which association carries it by probing both for the Initial UE Message.
+    N2 *ueSide = nullptr;
+    N2 *other = nullptr;
+    for (int i = 0; i < 300 && ueSide == nullptr; ++i)
+    {
+        if (n2A.dataReady(100))
+        {
+            ueSide = &n2A;
+            other = &n2B;
+        }
+        else if (n2B.dataReady(100))
+        {
+            ueSide = &n2B;
+            other = &n2A;
+        }
+    }
+    require(ueSide != nullptr, "no Initial UE Message arrived on either AMF association");
+
+    NasPeer nas(*ueSide);
+    require(nas.registerUe(""), "multi-AMF registration failed");
+    std::cout << "NR-MULTI-AMF-REGISTERED" << std::endl;
+
+    // The second association tries to release a UE it does not own: the gNB must refuse it, not apply it.
+    other->sendReleaseCommandFor(ueSide->ranIdValue(), N2::fixtureAmfId(), 1);
+    other->expectErrorIndication();
+    std::cout << "NR-MULTI-AMF-WRONG-ASSOCIATION-REJECTED" << std::endl;
+
+    // The original UE is still bound to its own association and releases normally.
+    ueSide->drainPending(500);
+    ueSide->releaseContext();
+    std::cout << "NR-MULTI-AMF-ORIGINAL-INTACT" << std::endl;
+    std::cout << "NR-MULTI-AMF-ISOLATION-COMPLETE" << std::endl;
+
+    require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'q', "multi-AMF cleanup acknowledgement missing");
+    return 0;
+}
+} // namespace nr_fixture
+
 int main(int argc, char **argv)
 {
     using namespace nr_fixture;
@@ -1290,6 +1395,8 @@ int main(int argc, char **argv)
             return 0;
         }
         require(argc == 1, "unknown fixture arguments");
+        if (std::getenv("RANWEAVE_NR_MULTI_AMF") != nullptr)
+            return runMultiAmfIsolation();
         Socket listener{socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_SCTP)};
         sctp_event_subscribe events{};
         events.sctp_data_io_event = 1;

@@ -1,10 +1,12 @@
 # NR NGAP UE Context Identity & Release Lifecycle
 
 Status: partial closure. The AMF-association-scoped UE identity, AMF UE NGAP ID zero support, idempotent UE/AMF
-context deletion and the **UE Context Release completion barrier** are `DETERMINISTICALLY_VERIFIED` (and the barrier is
-additionally exercised by the existing multiprocess release paths). The multi-AMF multiprocess isolation fixture (WP F)
-and the dedicated multiprocess release scenarios (WP E) remain **`NOT_IMPLEMENTED`**; see the explicit unsupported
-section. Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
+context deletion and the **UE Context Release completion barrier** are `DETERMINISTICALLY_VERIFIED` (the barrier is
+additionally exercised by the existing multiprocess release paths). A minimal **two-AMF association-isolation** fixture is
+`MULTIPROCESS_VERIFIED` (isolated 3/3): a UE Context Release driven on the non-owning association is refused with an
+Error Indication and the original UE on its own association is unaffected. The remaining dedicated multiprocess release
+campaigns (WP E: duplicate / pending-activity / UE-id-reuse / legacy) are **`NOT_IMPLEMENTED`**. Real-core NGAP lifecycle
+remains `BLOCKED_AUTHORIZATION`.
 
 ## UE Context ownership
 
@@ -89,11 +91,20 @@ pair; mismatched pair; unknown RAN id; unknown AMF id; empty pair; the same nume
 AMF id zero vs the `-1` sentinel; first-assignment binding; scoped AMF lookup; and idempotent UE/AMF deletion with
 same-id recreation. All assertions check concrete state, never logs.
 
+## Multi-AMF association isolation (minimal fixture)
+
+`tools/nr-deterministic-integration.py` scenario `multi-amf-isolation` uses a two-AMF gNB configuration (two NG
+associations on 127.0.0.3:38412 and :38413) and the peer's `runMultiAmfIsolation` mode: it completes NG Setup on both
+associations, registers one UE, discovers which association carries it by probing both for the Initial UE Message, then
+sends a UE Context Release Command for that UE's RAN/AMF identifiers on the **other** association. The gNB resolves the
+identity strictly inside the incoming association and refuses with an Error Indication; the original UE on its own
+association is still intact (it then releases normally and the barrier completes). Verified 3/3 on fresh processes. This
+proves AMF-association-scoped identity isolation on the real gNB.
+
 ## Explicit unsupported cases (this increment)
 
-- **Multi-AMF multiprocess isolation (WP F) and the dedicated multiprocess release campaigns (WP E):** the existing
-  fixture has a single synthetic AMF association. A second isolated AMF peer and the duplicate/pending/UE-id-reuse/legacy
-  release campaigns are `NOT_IMPLEMENTED`. The release barrier itself is exercised by the existing multiprocess release
-  paths (registration update, CM-IDLE Service Request, RLF recovery, full-bearer success) and by deterministic unit
-  tests that assert Release-Complete ordering.
+- **Dedicated multiprocess release campaigns (WP E):** duplicate Release Command, release-during-pending-activity,
+  internal UE-id reuse and legacy-profile release campaigns are `NOT_IMPLEMENTED` as dedicated multiprocess scenarios.
+  Duplicate Release Command handling, stale/duplicate acknowledgement rejection and idempotent deletion are covered
+  deterministically (unit) and the minimal two-AMF isolation scenario is multiprocess verified.
 - **Real-core NGAP lifecycle (WP G real core / reset):** `BLOCKED_AUTHORIZATION`.
