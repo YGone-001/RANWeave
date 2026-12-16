@@ -344,21 +344,75 @@ void NgapTask::receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand
     if (ue == nullptr)
         return;
 
-    // Notify RRC task
-    auto w1 = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
-    w1->ueId = ue->ctxId;
-    w1->radioEpoch = ue->radioEpoch;
-    m_base->rrcTask->push(std::move(w1));
+    if (m_pendingRelease.count(ue->ctxId))
+    {
+        // A release is already in progress; do not start a second cleanup or emit a second Release Complete.
+        m_logger->debug("Duplicate UE Context Release Command ignored UE[%d]", ue->ctxId);
+        return;
+    }
 
-    // Notify GTP task
-    auto w2 = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
-    w2->ueId = ue->ctxId;
-    m_base->gtpTask->push(std::move(w2));
+    beginContextRelease(ue);
+}
 
+void NgapTask::beginContextRelease(NgapUeContext *ue)
+{
+    PendingRelease pending;
+    pending.token = ++m_nextReleaseTransaction;
+    pending.epoch = ue->radioEpoch;
+    pending.amfId = ue->associatedAmfId;
+    m_pendingRelease.emplace(ue->ctxId, pending);
+
+    // Ask the real RRC and GTP tasks to clean up. Release Complete is withheld until both acknowledge.
+    auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+    release->ueId = ue->ctxId;
+    release->radioEpoch = ue->radioEpoch;
+    release->transaction = pending.token;
+    m_base->rrcTask->push(std::move(release));
+
+    auto cleanup = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+    cleanup->ueId = ue->ctxId;
+    cleanup->epoch = ue->radioEpoch;
+    cleanup->transaction = pending.token;
+    m_base->gtpTask->push(std::move(cleanup));
+}
+
+void NgapTask::completeReleaseFromRrc(const NmGnbRrcToNgap &result)
+{
+    auto it = m_pendingRelease.find(result.ueId);
+    if (it == m_pendingRelease.end() || it->second.token != result.transaction ||
+        it->second.epoch != result.radioEpoch)
+        return; // stale or duplicate acknowledgement: never completes another/newer release
+    it->second.rrcDone = true;
+    finishReleaseIfComplete(result.ueId);
+}
+
+void NgapTask::completeReleaseFromGtp(const NmGnbGtpToNgap &result)
+{
+    auto it = m_pendingRelease.find(result.ueId);
+    if (it == m_pendingRelease.end() || it->second.token != result.transaction ||
+        it->second.epoch != result.epoch)
+        return;
+    it->second.gtpDone = true;
+    finishReleaseIfComplete(result.ueId);
+}
+
+void NgapTask::finishReleaseIfComplete(int ueId)
+{
+    const auto it = m_pendingRelease.find(ueId);
+    if (it == m_pendingRelease.end() || !it->second.rrcDone || !it->second.gtpDone)
+        return;
+    auto *ue = findUeContext(ueId);
+    if (ue == nullptr || ue->radioEpoch != it->second.epoch)
+    {
+        // The context was replaced or removed under us: retire the transaction without fabricating success.
+        m_pendingRelease.erase(it);
+        return;
+    }
+    // Both cleanups confirmed. Send Release Complete with the original identifiers while the context still exists.
     auto *response = asn::ngap::NewMessagePdu<ASN_NGAP_UEContextReleaseComplete>({});
-    sendNgapUeAssociated(ue->ctxId, response);
-
-    deleteUeContext(ue->ctxId);
+    sendNgapUeAssociated(ueId, response);
+    m_pendingRelease.erase(it);
+    deleteUeContext(ueId);
 }
 
 void NgapTask::receiveContextModification(int amfId, ASN_NGAP_UEContextModificationRequest *msg)

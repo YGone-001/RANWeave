@@ -129,6 +129,20 @@ class NgapTask : public NtsTask
     };
     std::unordered_map<int, PendingUeRate> m_pendingUeRate;
 
+    // Per-UE UE Context Release transaction: Release Complete is sent only after BOTH the RRC and GTP cleanup
+    // acknowledgements for this exact token/epoch arrive. A stale or duplicated acknowledgement cannot complete a
+    // different (or newer) release.
+    struct PendingRelease
+    {
+        uint64_t token{};
+        uint64_t epoch{};
+        int amfId{};
+        bool rrcDone{};
+        bool gtpDone{};
+    };
+    std::unordered_map<int, PendingRelease> m_pendingRelease;
+    uint64_t m_nextReleaseTransaction{};
+
     std::unordered_map<int, PendingContext> m_pendingContext;
     uint64_t m_nextSecurityTransaction{};
 
@@ -210,6 +224,10 @@ class NgapTask : public NtsTask
     void securityResult(const NmGnbRrcToNgap &result);
     void failInitialSecurity(NgapUeContext *ue, bool incompatibleAlgorithms);
     void receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand *msg);
+    void beginContextRelease(NgapUeContext *ue);
+    void completeReleaseFromRrc(const NmGnbRrcToNgap &result);
+    void completeReleaseFromGtp(const NmGnbGtpToNgap &result);
+    void finishReleaseIfComplete(int ueId);
     void receiveContextModification(int amfId, ASN_NGAP_UEContextModificationRequest *msg);
     void queueUeRate(NgapUeContext &ue, qos::RatePair rate, UeRateProcedure procedure,
                      std::optional<int64_t> newAmfId = {});

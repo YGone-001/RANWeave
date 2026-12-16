@@ -76,18 +76,39 @@ void GnbRrcTask::receiveUplinkInformationTransfer(int ueId, const ASN_RRC_ULInfo
             ueId, asn::GetOctetString(*msg.criticalExtensions.choice.ulInformationTransfer->dedicatedNAS_Message));
 }
 
-void GnbRrcTask::releaseConnection(int ueId)
+void GnbRrcTask::notifyReleaseComplete(int ueId, uint64_t epoch, uint64_t transaction)
+{
+    auto w = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::AN_RELEASE_COMPLETE);
+    w->ueId = ueId;
+    w->radioEpoch = epoch;
+    w->transaction = transaction;
+    m_base->ngapTask->push(std::move(w));
+}
+
+void GnbRrcTask::releaseConnection(int ueId, uint64_t epoch, uint64_t transaction)
 {
     m_logger->info("Releasing RRC connection for UE[%d]", ueId);
 
     if (m_config->rlsBearerAware)
     {
         auto it = m_radio.find(ueId);
-        if (it == m_radio.end() || !it->second.srb1 || it->second.releasing)
+        if (it == m_radio.end() || !it->second.srb1)
+        {
+            // No active radio resources to release: local cleanup is already complete.
+            if (transaction != 0)
+                notifyReleaseComplete(ueId, epoch, transaction);
             return;
+        }
+        if (it->second.releasing)
+            return; // a release is already in flight; its own completion acknowledges the transaction
+        if (transaction != 0)
+        {
+            it->second.releaseTransaction = transaction;
+            it->second.releaseEpoch = epoch;
+        }
         if (it->second.securityTransaction)
         {
-            closeBearer(ueId);
+            closeBearer(ueId); // closeBearer acknowledges the stored transaction
             return;
         }
         if (it->second.dataTransaction)
@@ -113,7 +134,11 @@ void GnbRrcTask::releaseConnection(int ueId)
     asn::Free(asn_DEF_ASN_RRC_DL_DCCH_Message, pdu);
 
     if (!m_config->rlsBearerAware)
+    {
         m_ueCtx.erase(ueId);
+        if (transaction != 0)
+            notifyReleaseComplete(ueId, epoch, transaction);
+    }
 }
 
 void GnbRrcTask::handleRadioLinkFailure(int ueId)

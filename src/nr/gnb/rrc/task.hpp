@@ -64,6 +64,8 @@ class GnbRrcTask : public NtsTask
         bool established{};
         bool secured{};
         bool releasing{};
+        std::optional<uint64_t> releaseTransaction; // pending NGAP release transaction, if any
+        uint64_t releaseEpoch{};
         bearer::UpKeys upKeys;
         bearer::DrbIdentitySpace drbIdentities;
         std::map<int, std::unique_ptr<bearer::Drb>> data;
@@ -98,7 +100,8 @@ class GnbRrcTask : public NtsTask
     void handleUplinkRrc(int ueId, rrc::RrcChannel channel, const OctetString &rrcPdu);
     void handleDownlinkNasDelivery(int ueId, const OctetString &nasPdu);
     void deliverUplinkNas(int ueId, OctetString &&nasPdu);
-    void releaseConnection(int ueId);
+    void releaseConnection(int ueId, uint64_t epoch = 0, uint64_t transaction = 0);
+    void notifyReleaseComplete(int ueId, uint64_t epoch, uint64_t transaction);
     void handleRadioLinkFailure(int ueId);
     void handlePaging(const asn::Unique<ASN_NGAP_FiveG_S_TMSI> &tmsi,
                       const asn::Unique<ASN_NGAP_TAIListForPaging> &taiList);

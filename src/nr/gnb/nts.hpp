@@ -203,7 +203,8 @@ struct NmGnbRrcToNgap : NtsMessage
         UPLINK_NAS_DELIVERY,
         RADIO_LINK_FAILURE,
         SECURITY_RESULT,
-        DRB_RESULT
+        DRB_RESULT,
+        AN_RELEASE_COMPLETE
     } present;
 
     // INITIAL_NAS_DELIVERY
@@ -271,6 +272,9 @@ struct NmGnbGtpToNgap : NtsMessage
     uint64_t epoch{};
     uint64_t transaction{};
     bool accepted{};
+    // Set for a UE Context Release acknowledgement (the UE/user-plane context has been fully deleted); otherwise this
+    // carries a data/rate transaction result.
+    bool ueReleased{};
 
     NmGnbGtpToNgap() : NtsMessage(NtsMessageType::GNB_GTP_TO_NGAP) {}
 };

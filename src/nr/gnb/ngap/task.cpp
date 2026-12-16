@@ -62,6 +62,9 @@ void NgapTask::onLoop()
         case NmGnbRrcToNgap::SECURITY_RESULT:
             securityResult(w);
             break;
+        case NmGnbRrcToNgap::AN_RELEASE_COMPLETE:
+            completeReleaseFromRrc(w);
+            break;
         case NmGnbRrcToNgap::RADIO_LINK_FAILURE: {
             auto *ue = findUeContext(w.ueId);
             if (ue && ue->radioEpoch == w.radioEpoch)
@@ -71,9 +74,14 @@ void NgapTask::onLoop()
         }
         break;
     }
-    case NtsMessageType::GNB_GTP_TO_NGAP:
-        completeDataTransport(static_cast<const NmGnbGtpToNgap &>(*msg));
+    case NtsMessageType::GNB_GTP_TO_NGAP: {
+        auto &w = static_cast<NmGnbGtpToNgap &>(*msg);
+        if (w.ueReleased)
+            completeReleaseFromGtp(w);
+        else
+            completeDataTransport(w);
         break;
+    }
     case NtsMessageType::GNB_SCTP: {
         auto &w = dynamic_cast<NmGnbSctp &>(*msg);
         switch (w.present)

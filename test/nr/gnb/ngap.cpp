@@ -1,8 +1,17 @@
 #include <ext/doctest/doctest.h>
 
+#include <memory>
 #include <unordered_map>
 
+#include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
+#include <asn/ngap/ASN_NGAP_ProcedureCode.h>
+#include <asn/ngap/ASN_NGAP_SuccessfulOutcome.h>
+#include <lib/asn/utils.hpp>
+#include <nr/gnb/gtp/task.hpp>
+#include <nr/gnb/ngap/encode.hpp>
 #include <nr/gnb/ngap/task.hpp>
+#include <nr/gnb/rrc/task.hpp>
+#include <nr/gnb/sctp/task.hpp>
 #include <test/support/nts_driver.hpp>
 #include <utils/logger.hpp>
 
@@ -31,6 +40,24 @@ struct NgapContextProbe
     static NgapUeContext *byId(NgapTask &task, int id) { return task.findUeContext(id); }
     static void delUe(NgapTask &task, int id) { task.deleteUeContext(id); }
     static void delAmf(NgapTask &task, int id) { task.deleteAmfContext(id); }
+    // Set an AMF UE NGAP ID / radio epoch / uplink stream on a UE prepared with addUe.
+    static void setUe(NgapTask &task, int ctxId, int64_t amf, uint64_t epoch, int uplinkStream)
+    {
+        auto *ue = task.findUeContext(ctxId);
+        if (ue)
+        {
+            ue->amfUeNgapId = amf;
+            ue->radioEpoch = epoch;
+            ue->uplinkStream = uplinkStream;
+        }
+    }
+    static void beginRelease(NgapTask &task, int ueId) { task.beginContextRelease(task.findUeContext(ueId)); }
+    static uint64_t pendingToken(NgapTask &task, int ueId)
+    {
+        const auto it = task.m_pendingRelease.find(ueId);
+        return it == task.m_pendingRelease.end() ? 0 : it->second.token;
+    }
+    static size_t pendingCount(NgapTask &task) { return task.m_pendingRelease.size(); }
 };
 
 } // namespace nr::gnb
@@ -191,4 +218,163 @@ TEST_CASE("nr/gnb/ngap: deleting an AMF context is idempotent")
     CHECK(NgapContextProbe::amfCount(ngap) == 0);
 
     NtsTaskDriver::quit(ngap);
+}
+
+namespace
+{
+using namespace nr::gnb;
+
+// Drives the release barrier through the production NTS dispatch with real RRC/GTP/NGAP task objects as message sinks.
+class NgapReleaseFixture
+{
+    LogBase log{""};
+    GnbConfig config{};
+    TaskBase base{&config, &log};
+    SctpTask sctp{&base};
+    GnbRrcTask rrc{&base};
+    static qos::Tick clock() { return 1000; }
+    GtpTask gtp{&base, clock};
+    NgapTask ngap{&base};
+
+  public:
+    NgapReleaseFixture()
+    {
+        base.sctpTask = &sctp;
+        base.rrcTask = &rrc;
+        base.gtpTask = &gtp;
+        base.ngapTask = &ngap;
+        NgapContextProbe::addAmf(ngap, 100);
+        NgapContextProbe::addUe(ngap, 1, 10, 0, 100);
+        NgapContextProbe::setUe(ngap, 1, 0, 7, 1); // AMF UE NGAP ID 0, radio epoch 7, uplink stream 1
+    }
+    ~NgapReleaseFixture()
+    {
+        NtsTaskDriver::quit(ngap);
+        NtsTaskDriver::quit(rrc);
+        NtsTaskDriver::quit(gtp);
+        NtsTaskDriver::quit(sctp);
+    }
+
+    uint64_t begin()
+    {
+        NgapContextProbe::beginRelease(ngap, 1);
+        return NgapContextProbe::pendingToken(ngap, 1);
+    }
+    uint64_t takeRrcRequest()
+    {
+        auto m = NtsTaskDriver::take(rrc);
+        REQUIRE(m);
+        auto &w = dynamic_cast<NmGnbNgapToRrc &>(*m);
+        CHECK(w.present == NmGnbNgapToRrc::AN_RELEASE);
+        CHECK(w.ueId == 1);
+        return w.transaction;
+    }
+    uint64_t takeGtpRequest()
+    {
+        auto m = NtsTaskDriver::take(gtp);
+        REQUIRE(m);
+        auto &w = dynamic_cast<NmGnbNgapToGtp &>(*m);
+        CHECK(w.present == NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+        CHECK(w.ueId == 1);
+        CHECK(w.epoch == 7);
+        return w.transaction;
+    }
+    void rrcAck(uint64_t token)
+    {
+        auto m = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::AN_RELEASE_COMPLETE);
+        m->ueId = 1;
+        m->radioEpoch = 7;
+        m->transaction = token;
+        ngap.push(std::move(m));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    void gtpAck(uint64_t token)
+    {
+        auto m = std::make_unique<NmGnbGtpToNgap>();
+        m->ueReleased = true;
+        m->ueId = 1;
+        m->epoch = 7;
+        m->transaction = token;
+        ngap.push(std::move(m));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    bool contextPresent() { return NgapContextProbe::byId(ngap, 1) != nullptr; }
+    size_t pending() { return NgapContextProbe::pendingCount(ngap); }
+    bool noSctp() { return NtsTaskDriver::take(sctp) == nullptr; }
+    int takeReleaseComplete()
+    {
+        auto m = NtsTaskDriver::take(sctp);
+        if (!m)
+            return -1;
+        auto &s = dynamic_cast<NmGnbSctp &>(*m);
+        CHECK(s.present == NmGnbSctp::SEND_MESSAGE);
+        auto *pdu = ngap_encode::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, s.buffer.data(), s.buffer.size());
+        REQUIRE(pdu);
+        int code = -1;
+        if (pdu->present == ASN_NGAP_NGAP_PDU_PR_successfulOutcome)
+            code = pdu->choice.successfulOutcome->procedureCode;
+        asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+        return code;
+    }
+};
+
+} // namespace
+
+TEST_CASE("nr/gnb/ngap: Release Complete waits for both acknowledgements (GTP first)")
+{
+    NgapReleaseFixture f;
+    const uint64_t token = f.begin();
+    CHECK(token != 0);
+    CHECK(f.takeRrcRequest() == token);
+    CHECK(f.takeGtpRequest() == token);
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    f.gtpAck(token); // one acknowledgement is not enough
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    f.rrcAck(token); // both now confirmed
+    CHECK_FALSE(f.contextPresent());
+    CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
+}
+
+TEST_CASE("nr/gnb/ngap: Release Complete waits for both acknowledgements (RRC first)")
+{
+    NgapReleaseFixture f;
+    const uint64_t token = f.begin();
+    CHECK(f.takeRrcRequest() == token);
+    CHECK(f.takeGtpRequest() == token);
+
+    f.rrcAck(token);
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    f.gtpAck(token);
+    CHECK_FALSE(f.contextPresent());
+    CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
+}
+
+TEST_CASE("nr/gnb/ngap: stale and duplicate release acknowledgements never complete the transaction")
+{
+    NgapReleaseFixture f;
+    const uint64_t token = f.begin();
+    CHECK(f.takeRrcRequest() == token);
+    CHECK(f.takeGtpRequest() == token);
+
+    f.rrcAck(token + 100); // stale token: ignored
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    f.gtpAck(token); // correct GTP ack, but RRC is not done for the correct token
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    f.rrcAck(token); // correct RRC ack now completes
+    CHECK_FALSE(f.contextPresent());
+    CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
+
+    f.gtpAck(token); // duplicate acknowledgement after completion: no second Release Complete
+    CHECK(f.noSctp());
+    CHECK(f.pending() == 0);
 }

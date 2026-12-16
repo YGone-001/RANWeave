@@ -18,9 +18,13 @@ void GnbRrcTask::sendBearer(int ueId, rls::BearerFrame &&frame)
 
 void GnbRrcTask::closeBearer(int ueId)
 {
+    std::optional<uint64_t> releaseTransaction;
+    uint64_t releaseEpoch = 0;
     auto it = m_radio.find(ueId);
     if (it != m_radio.end())
     {
+        releaseTransaction = it->second.releaseTransaction;
+        releaseEpoch = it->second.releaseEpoch;
         if (it->second.dataTransaction)
             finishData(ueId, it->second.lastEpoch, it->second.dataTransaction->token, false);
         Radio closed;
@@ -29,6 +33,8 @@ void GnbRrcTask::closeBearer(int ueId)
     }
     m_ueCtx.erase(ueId);
     m_logger->debug("NR signalling bearer resources cleared UE[%d]", ueId);
+    if (releaseTransaction.has_value())
+        notifyReleaseComplete(ueId, releaseEpoch, *releaseTransaction);
 }
 
 void GnbRrcTask::driveBearer(int ueId)

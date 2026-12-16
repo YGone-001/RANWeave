@@ -66,7 +66,10 @@ void GnbRrcTask::onLoop()
         case NmGnbNgapToRrc::AN_RELEASE: {
             const auto it = m_radio.find(w.ueId);
             if (!m_config->rlsBearerAware || (it != m_radio.end() && it->second.lastEpoch == w.radioEpoch))
-                releaseConnection(w.ueId);
+                releaseConnection(w.ueId, w.radioEpoch, w.transaction);
+            else if (w.transaction != 0)
+                // Nothing on the radio for this epoch: acknowledge immediately so the NGAP barrier cannot hang.
+                notifyReleaseComplete(w.ueId, w.radioEpoch, w.transaction);
             break;
         }
         case NmGnbNgapToRrc::PAGING:

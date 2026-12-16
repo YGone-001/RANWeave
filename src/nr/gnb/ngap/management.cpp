@@ -163,6 +163,7 @@ void NgapTask::deleteUeContext(int ueId)
     m_pendingContext.erase(ueId);
     m_pendingData.erase(ueId);
     m_pendingUeRate.erase(ueId);
+    m_pendingRelease.erase(ueId);
     // find/erase only: never operator[] here, or an unknown id would insert a null entry and poison later checks.
     auto it = m_ueCtx.find(ueId);
     if (it != m_ueCtx.end())

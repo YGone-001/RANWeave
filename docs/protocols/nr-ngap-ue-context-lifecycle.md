@@ -1,9 +1,10 @@
 # NR NGAP UE Context Identity & Release Lifecycle
 
-Status: partial closure. The AMF-association-scoped UE identity, AMF UE NGAP ID zero support and idempotent UE/AMF
-context deletion are `DETERMINISTICALLY_VERIFIED`. The asynchronous release-completion barrier (WP C) and the
-multi-AMF multiprocess isolation fixture (WP F) are **`NOT_IMPLEMENTED`** in this increment; see the explicit
-unsupported section. Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
+Status: partial closure. The AMF-association-scoped UE identity, AMF UE NGAP ID zero support, idempotent UE/AMF
+context deletion and the **UE Context Release completion barrier** are `DETERMINISTICALLY_VERIFIED` (and the barrier is
+additionally exercised by the existing multiprocess release paths). The multi-AMF multiprocess isolation fixture (WP F)
+and the dedicated multiprocess release scenarios (WP E) remain **`NOT_IMPLEMENTED`**; see the explicit unsupported
+section. Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
 
 ## UE Context ownership
 
@@ -62,6 +63,24 @@ UE contexts that reference a deleted AMF. Radio/user-plane teardown messages rem
 does **not** implement SCTP reconnection, AMF failover, NG Reset or NG Setup recovery; those are recorded as separate
 follow-up work.
 
+## UE Context Release completion barrier
+
+`receiveContextRelease` resolves the UE under the incoming association and starts a bounded per-UE release transaction
+(`NgapTask::m_pendingRelease`) carrying the transaction token and radio epoch. It requests RRC cleanup
+(`NmGnbNgapToRrc::AN_RELEASE` with the token) and GTP cleanup (`NmGnbNgapToGtp::UE_CONTEXT_RELEASE` with the token and
+epoch) and withholds UE Context Release Complete. RRC acknowledges with `NmGnbRrcToNgap::AN_RELEASE_COMPLETE` only after
+its real cleanup finishes (`releaseConnection`/`closeBearer`; a context with no active radio resources acknowledges
+immediately, and the 1500 ms bounded release deadline guarantees an acknowledgement). GTP acknowledges with
+`NmGnbGtpToNgap.ueReleased` only after `handleUeContextDelete` has removed every session, downlink TEID mapping, AMBR and
+rate-limiter state and deleted the UE context.
+
+`finishReleaseIfComplete` sends UE Context Release Complete only when both acknowledgements match the pending token and
+epoch; it preserves the original AMF/RAN UE NGAP IDs and uplink stream (the context still exists at that point) and then
+deletes the NGAP context and retires the transaction. A stale, mis-tokened or duplicated acknowledgement is ignored and
+never completes another or a newer release. A duplicate UE Context Release Command while a transaction is pending is
+ignored (no second cleanup, no second Complete). A failed/vanished context retires the transaction without fabricating a
+success response.
+
 ## Deterministic evidence
 
 `test/nr/gnb/ngap.cpp` exercises `resolveUe` and the context registry directly (via a narrow test-only probe) for:
@@ -72,11 +91,9 @@ same-id recreation. All assertions check concrete state, never logs.
 
 ## Explicit unsupported cases (this increment)
 
-- **UE Context Release completion barrier (WP C):** the current `receiveContextRelease` still queues RRC/GTP cleanup
-  and sends UE Context Release Complete immediately. The bounded per-UE release transaction that waits for both
-  `RRC_RELEASED && GTP_RELEASED` acknowledgements, with duplicate/stale/epoch rejection and fail-closed timeout, is
-  `NOT_IMPLEMENTED` here and is the next required increment.
-- **Multi-AMF multiprocess isolation (WP F) and the five release scenarios (WP E):** the existing fixture has a single
-  synthetic AMF association. A second isolated AMF peer and the duplicate/pending/UE-id-reuse/legacy release
-  campaigns are `NOT_IMPLEMENTED` in this increment.
+- **Multi-AMF multiprocess isolation (WP F) and the dedicated multiprocess release campaigns (WP E):** the existing
+  fixture has a single synthetic AMF association. A second isolated AMF peer and the duplicate/pending/UE-id-reuse/legacy
+  release campaigns are `NOT_IMPLEMENTED`. The release barrier itself is exercised by the existing multiprocess release
+  paths (registration update, CM-IDLE Service Request, RLF recovery, full-bearer success) and by deterministic unit
+  tests that assert Release-Complete ordering.
 - **Real-core NGAP lifecycle (WP G real core / reset):** `BLOCKED_AUTHORIZATION`.

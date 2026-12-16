@@ -81,6 +81,13 @@ void GtpTask::onLoop()
         }
         case NmGnbNgapToGtp::UE_CONTEXT_RELEASE: {
             handleUeContextDelete(w.ueId);
+            // Acknowledge only after the UE and all its sessions/TEID indexes/AMBR/rate-limiter state are removed.
+            auto result = std::make_unique<NmGnbGtpToNgap>();
+            result->ueReleased = true;
+            result->ueId = w.ueId;
+            result->epoch = w.epoch;
+            result->transaction = w.transaction;
+            m_base->ngapTask->push(std::move(result));
             break;
         }
         case NmGnbNgapToGtp::SESSION_CREATE: {
