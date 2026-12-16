@@ -281,8 +281,10 @@ class N2
     // association, and confirm the gNB rejects it with an Error Indication.
     uint32_t ranIdValue() const { return ranId; }
     static uint64_t fixtureAmfId() { return amfId; }
+    uint16_t ueStreamValue() const { return ueStream; }
     bool dataReady(int timeout) const { return readable(fd, timeout); }
     void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;
+    void expectReleaseComplete() const;
     void expectErrorIndication() const;
     void drainPending(int timeout) const;
 };

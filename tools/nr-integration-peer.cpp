@@ -525,6 +525,12 @@ void N2::sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) cons
     send(pdu, stream);
 }
 
+void N2::expectReleaseComplete() const
+{
+    auto response = outcome(41);
+    checkIds(response->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+}
+
 void N2::expectErrorIndication() const
 {
     uint16_t stream{};
@@ -1304,6 +1310,26 @@ void waitForFixtureEvent(const char *name)
 
 namespace nr_fixture
 {
+void runReleaseScenario(N2 &n2, const std::string &kind)
+{
+    n2.drainPending(500);
+    const uint32_t ran = n2.ranIdValue();
+    const uint64_t amf = N2::fixtureAmfId();
+    const uint16_t stream = n2.ueStreamValue();
+
+    n2.sendReleaseCommandFor(ran, amf, stream); // first release command
+    if (kind == "duplicate")
+        n2.sendReleaseCommandFor(ran, amf, stream); // duplicate while pending: must be ignored (single cleanup)
+    n2.expectReleaseComplete(); // exactly one Release Complete
+    if (kind == "duplicate")
+    {
+        n2.sendReleaseCommandFor(ran, amf, stream); // after completion: UE gone, must not resurrect
+        n2.expectErrorIndication();
+        std::cout << "NR-RELEASE-DUPLICATE-SINGLE-CLEANUP" << std::endl;
+    }
+    std::cout << "NR-RELEASE-DUPLICATE-COMPLETE" << std::endl;
+}
+
 int runMultiAmfIsolation()
 {
     Socket listenerA{socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_SCTP)};
@@ -1447,6 +1473,13 @@ int main(int argc, char **argv)
         if (full && dataScenario && std::strncmp(dataScenario, "registration-", 13) == 0)
         {
             nas.runRegistrationScenario(dataScenario, full, upf);
+            return 0;
+        }
+        if (full && dataScenario && std::strcmp(dataScenario, "release-duplicate") == 0)
+        {
+            runReleaseScenario(n2, "duplicate");
+            require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'q',
+                    "release scenario cleanup acknowledgement missing");
             return 0;
         }
         if (full && dataScenario &&

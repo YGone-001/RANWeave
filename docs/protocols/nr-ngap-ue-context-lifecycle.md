@@ -103,8 +103,12 @@ proves AMF-association-scoped identity isolation on the real gNB.
 
 ## Explicit unsupported cases (this increment)
 
-- **Dedicated multiprocess release campaigns (WP E):** duplicate Release Command, release-during-pending-activity,
-  internal UE-id reuse and legacy-profile release campaigns are `NOT_IMPLEMENTED` as dedicated multiprocess scenarios.
-  Duplicate Release Command handling, stale/duplicate acknowledgement rejection and idempotent deletion are covered
-  deterministically (unit) and the minimal two-AMF isolation scenario is multiprocess verified.
+- **Duplicate UE Context Release is verified** multiprocess (scenario `release-duplicate`, isolated 3/3): a repeated
+  Release Command while pending is ignored (single cleanup, exactly one Release Complete) and a command after completion
+  yields an Error Indication (no resurrection). Deterministic unit tests cover stale/duplicate acknowledgements.
+- **Remaining dedicated multiprocess release campaigns (WP E): release-during-pending-activity, internal UE-id reuse and
+  the legacy (non-bearer-aware) release profile are `NOT_IMPLEMENTED` as dedicated multiprocess scenarios.** They need,
+  respectively, a fixture that can deterministically hold a UE in a mid-procedure pending state, a second real UE attach
+  to exercise internal-id reuse after deletion, and a legacy-profile release orchestration; none is exercised here.
+  Pending-map cancellation on context deletion and same-id recreation are covered deterministically (unit).
 - **Real-core NGAP lifecycle (WP G real core / reset):** `BLOCKED_AUTHORIZATION`.
