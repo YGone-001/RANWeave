@@ -35,7 +35,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Build
         run: make build
       - name: Test
@@ -48,7 +53,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 && exit 0
+            sleep 5
+          done
+          exit 1
       # The ASan runtime of GCC 13 fails at startup under the 32-bit mmap randomisation of newer kernels.
       - name: Reduce mmap randomisation
         run: sudo sysctl -w vm.mmap_rnd_bits=28
@@ -112,7 +122,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-idle -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -162,7 +177,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-registration -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -204,7 +224,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-access -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -261,7 +286,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 gcovr
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 gcovr && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-coverage -DCMAKE_BUILD_TYPE=Debug -DRANWEAVE_COVERAGE=ON
       - name: Build
@@ -430,7 +460,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-lifecycle -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -532,7 +567,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-user-plane -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -577,7 +617,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 tcpdump
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 tcpdump && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-d7 -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -654,7 +699,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 && exit 0
+            sleep 5
+          done
+          exit 1
       - name: Configure
         run: cmake -S . -B cmake-build-privileged -DCMAKE_BUILD_TYPE=Debug
       - name: Build
