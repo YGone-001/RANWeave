@@ -154,6 +154,16 @@ def verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log
         if "current-tac: 2" not in status:
             raise RuntimeError("fixture TAI change did not reach the UE status")
 
+    expected = {
+        "registration-periodic": "Periodic Registration is successful",
+        "registration-mobility": "Mobility Registration is successful",
+        "registration-in-list": None,
+    }[scenario]
+    # The peer confirms right after sending the accept; the UE processes it asynchronously, so wait for the UE's own
+    # completion line instead of sampling its log once (a one-shot read races the accept delivery).
+    if expected is not None:
+        wait_for(ue, ue_log, expected, 20)
+
     ue_evidence = read_log(ue_log)
     if ue_evidence.count("Initial Registration is successful") != 1:
         raise RuntimeError("registration update re-registered the UE")
@@ -161,10 +171,6 @@ def verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log
         if "Mobility Registration is successful" in ue_evidence or "Periodic Registration is successful" in ue_evidence:
             raise RuntimeError("in-list TAI change produced a registration update")
     else:
-        expected = ("Periodic Registration is successful" if scenario == "registration-periodic"
-                    else "Mobility Registration is successful")
-        if expected not in ue_evidence:
-            raise RuntimeError(f"UE did not complete {expected}")
         wait_for(peer, peer_log, "NR-REGISTRATION-CLEANUP", 15)
         if "NR-REGISTRATION-REQUEST" not in read_log(peer_log):
             raise RuntimeError("peer did not receive the protected Registration Update")

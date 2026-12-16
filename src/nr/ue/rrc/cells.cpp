@@ -12,8 +12,12 @@ void UeRrcTask::simulateServingCellChange(int tac)
     if (!previous.hasValue())
         return;
 
+    // Fixture-only: model a TAI change on the current serving cell. Keep the existing, already-known cellId so that
+    // UAC (which rejects any currentCell.cellId absent from m_cellDesc) evaluates the real cell immediately instead of
+    // blocking access until performCellSelection re-selects. The mobility update is driven by the TAC change detected
+    // in NasMm::performMmCycle, not by a synthetic cellId bump. Bumping the cellId here made access barring depend on
+    // the cell-selection timer and turned the registration scenarios into a load-dependent race.
     ActiveCellInfo cell = previous;
-    cell.cellId = previous.cellId + 1;
     cell.tac = tac;
     m_base->shCtx.fixtureTacOverride.set(tac);
     m_base->shCtx.currentCell.set(cell);

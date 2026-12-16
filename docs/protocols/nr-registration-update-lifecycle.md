@@ -122,6 +122,21 @@ simulated serving TAI. The peer checks the protected request, exact ngKSI,
 COUNT, PDU Session Status, TAI list refresh, one initial registration and one
 PDU session, then verifies no TUN leaks.
 
+Determinism notes from the fixture hardening:
+
+- `simulateServingCellChange` keeps the existing, already-known serving
+  `cellId` and only changes the TAC. UAC (`UeRrcTask::performUac`) bars access
+  whenever `currentCell.cellId` is absent from `m_cellDesc`; an earlier version
+  bumped the cellId to an unknown value, so the mobility update was barred until
+  `performCellSelection` re-selected the real cell — a delay driven by the
+  cell-selection timer that became a load-dependent race under the coverage
+  build. The TAI change itself is detected by `NasMm::performMmCycle`, so the
+  cellId bump was unnecessary.
+- The harness waits for the UE's own completion line (for example
+  `Mobility Registration is successful`) instead of sampling the UE log once
+  right after the peer confirms; the UE processes the accept asynchronously, so
+  a one-shot read raced the accept delivery.
+
 ## Not covered
 
 RRC_INACTIVE/Resume/Reestablishment, N2/Xn handover, inter-system change,
