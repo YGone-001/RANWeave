@@ -100,7 +100,16 @@ void GnbRrcTask::releaseConnection(int ueId, uint64_t epoch, uint64_t transactio
             return;
         }
         if (it->second.releasing)
-            return; // a release is already in flight; its own completion acknowledges the transaction
+        {
+            // A release is already in flight (for example from a DRB access failure). Attach this NGAP transaction to
+            // the in-flight release so its eventual closeBearer() acknowledges the barrier instead of dropping the ack.
+            if (transaction != 0)
+            {
+                it->second.releaseTransaction = transaction;
+                it->second.releaseEpoch = epoch;
+            }
+            return;
+        }
         if (transaction != 0)
         {
             it->second.releaseTransaction = transaction;
