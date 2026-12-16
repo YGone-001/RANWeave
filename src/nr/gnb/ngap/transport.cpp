@@ -145,7 +145,7 @@ void NgapTask::sendNgapUeAssociated(int ueId, ASN_NGAP_NGAP_PDU *pdu)
 
     /* Insert UE-related information elements */
     {
-        if (ue->amfUeNgapId > 0)
+        if (ue->amfUeNgapId >= 0) // zero is a valid AMF UE NGAP ID; only the -1 sentinel means unassigned
         {
             asn::ngap::AddProtocolIeIfUsable(
                 *pdu, asn_DEF_ASN_NGAP_AMF_UE_NGAP_ID, ASN_NGAP_ProtocolIE_ID_id_AMF_UE_NGAP_ID,
@@ -407,8 +407,11 @@ bool NgapTask::handleSctpStreamId(int amfId, int stream, const ASN_NGAP_NGAP_PDU
 
             auto id = static_cast<int64_t>(*reinterpret_cast<ASN_NGAP_RAN_UE_NGAP_ID_t *>(ptr));
             auto *ue = findUeByRanId(id);
-            if (ue == nullptr)
+            if (ue == nullptr || ue->associatedAmfId != amfId)
+            {
+                sendErrorIndication(amfId, NgapCause::Protocol_unspecified);
                 return false;
+            }
 
             if (ue->downlinkStream == 0)
                 ue->downlinkStream = stream;

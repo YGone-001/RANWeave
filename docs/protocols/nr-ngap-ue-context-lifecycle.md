@@ -1,0 +1,82 @@
+# NR NGAP UE Context Identity & Release Lifecycle
+
+Status: partial closure. The AMF-association-scoped UE identity, AMF UE NGAP ID zero support and idempotent UE/AMF
+context deletion are `DETERMINISTICALLY_VERIFIED`. The asynchronous release-completion barrier (WP C) and the
+multi-AMF multiprocess isolation fixture (WP F) are **`NOT_IMPLEMENTED`** in this increment; see the explicit
+unsupported section. Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
+
+## UE Context ownership
+
+`NgapUeContext` (`src/nr/gnb/types.hpp`) keeps the four distinct identities separate: the internal `ctxId`, the
+`ranUeNgapId` (RAN UE NGAP ID, allocated from `m_ueNgapIdCounter`, always non-zero), the `amfUeNgapId` (AMF UE NGAP
+ID, `-1` = unassigned sentinel, zero is valid) and `associatedAmfId` (the owning AMF association). A `NgapAmfContext`
+carries its `ctxId` and SCTP association. No UE context is reachable except through the owning association.
+
+## AMF association binding and isolation
+
+Every UE-associated NGAP message is resolved by `NgapTask::findUeByNgapIdPair(amfCtxId, idPair)`, which delegates to
+the pure, side-effect-free `resolveUe(amfCtxId, idPair, contexts)` (`src/nr/gnb/ngap/management.cpp`). Resolution
+enforces ownership in all three cases:
+
+- **Case A — RAN UE NGAP ID only:** resolve the RAN id, then require `ue.associatedAmfId == amfCtxId`; otherwise
+  `WrongAssociation`.
+- **Case B — AMF UE NGAP ID only:** resolve strictly inside the incoming association
+  (`associatedAmfId == amfCtxId && amfUeNgapId == id`); never a global AMF-id search. A wrong association yields
+  `UnknownAmfId`, so the same numeric AMF UE NGAP ID can exist independently under two AMFs.
+- **Case C — both identifiers:** RAN id and association must match, then the AMF id must agree with (or first-bind) the
+  UE. A mismatched pair yields `AmfIdMismatch` and does not mutate the context. First assignment (`amfUeNgapId == -1`)
+  binds only after the RAN id and incoming association both match (`FoundUnboundAmfId`).
+
+`handleSctpStreamId` validates the SCTP stream against the same association: the `UE_NGAP_IDs` path uses
+`findUeByNgapIdPair`; the RAN-only fallback now also requires `ue->associatedAmfId == amfCtxId`. `ignoreStreamIds`
+never disables the UE identity ownership checks (it only skips stream-number validation).
+
+Errors are reported with `ErrorIndication`: unknown RAN id → `radioNetwork/unknown-local-UE-NGAP-ID`; unknown AMF id,
+wrong association or mismatched pair → `radioNetwork/inconsistent-remote-UE-NGAP-ID`; empty pair → protocol false
+construction. A rejected message never mutates, releases or re-associates any UE context.
+
+## AMF UE NGAP ID zero
+
+The ASN.1 constraint is `0 <= AMF-UE-NGAP-ID <= 1099511627775`. Zero is a valid identifier. The unassigned sentinel is
+`-1`. `findUeByAmfId(amfCtxId, amfUeNgapId)` rejects only `< 0` (not `<= 0`), so zero is stored, found and matched.
+`sendNgapUeAssociated` includes the AMF UE NGAP ID when `amfUeNgapId >= 0` (zero included; `-1` omitted). First
+assignment and duplicate/reassignment handling use `-1` as "unassigned" exclusively.
+
+## SCTP stream ownership
+
+`downlinkStream` is bound on first UE-associated message and must stay consistent; a mismatch is refused with
+`ErrorIndication`. Non-UE-associated signalling must arrive on stream zero and UE-associated signalling must not.
+
+## Duplicate / idempotent deletion
+
+`deleteUeContext` / `deleteAmfContext` use `find`/`erase`, never `operator[]`. Deleting an unknown or already-deleted
+id does not insert a null entry and does not mutate the container; repeated deletion is safe; the same internal UE id
+can be recreated after deletion. Pending security/data/rate maps are erased with the context, so a stale callback for a
+deleted (or recreated) context cannot find a live entry.
+
+## AMF association shutdown
+
+`handleAssociationShutdown` releases every UE whose `associatedAmfId` matches the terminating association for **all**
+profiles (removing the previous `rlsBearerAware`-only guard), so a legacy association loss cannot leave orphaned NGAP
+UE contexts that reference a deleted AMF. Radio/user-plane teardown messages remain profile-specific. This increment
+does **not** implement SCTP reconnection, AMF failover, NG Reset or NG Setup recovery; those are recorded as separate
+follow-up work.
+
+## Deterministic evidence
+
+`test/nr/gnb/ngap.cpp` exercises `resolveUe` and the context registry directly (via a narrow test-only probe) for:
+correct AMF + RAN id; correct AMF + AMF id; matching pair; wrong AMF + RAN id; wrong AMF + AMF id; wrong AMF + matching
+pair; mismatched pair; unknown RAN id; unknown AMF id; empty pair; the same numeric AMF id isolated per association;
+AMF id zero vs the `-1` sentinel; first-assignment binding; scoped AMF lookup; and idempotent UE/AMF deletion with
+same-id recreation. All assertions check concrete state, never logs.
+
+## Explicit unsupported cases (this increment)
+
+- **UE Context Release completion barrier (WP C):** the current `receiveContextRelease` still queues RRC/GTP cleanup
+  and sends UE Context Release Complete immediately. The bounded per-UE release transaction that waits for both
+  `RRC_RELEASED && GTP_RELEASED` acknowledgements, with duplicate/stale/epoch rejection and fail-closed timeout, is
+  `NOT_IMPLEMENTED` here and is the next required increment.
+- **Multi-AMF multiprocess isolation (WP F) and the five release scenarios (WP E):** the existing fixture has a single
+  synthetic AMF association. A second isolated AMF peer and the duplicate/pending/UE-id-reuse/legacy release
+  campaigns are `NOT_IMPLEMENTED` in this increment.
+- **Real-core NGAP lifecycle (WP G real core / reset):** `BLOCKED_AUTHORIZATION`.

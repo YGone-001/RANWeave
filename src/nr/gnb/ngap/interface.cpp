@@ -123,13 +123,15 @@ void NgapTask::handleAssociationShutdown(int amfId)
     w->clientId = amfId;
     m_base->sctpTask->push(std::move(w));
 
-    if (m_base->config->rlsBearerAware)
+    // Release every UE owned by this association, regardless of profile, so a legacy association shutdown cannot leave
+    // orphaned NGAP UE contexts referencing a deleted AMF. Radio/user-plane teardown messages stay profile-specific.
+    std::vector<int> detached;
+    for (const auto &[id, ue] : m_ueCtx)
     {
-        std::vector<int> detached;
-        for (const auto &[id, ue] : m_ueCtx)
+        if (!ue || ue->associatedAmfId != amfId)
+            continue;
+        if (m_base->config->rlsBearerAware)
         {
-            if (!ue || ue->associatedAmfId != amfId)
-                continue;
             auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
             release->ueId = id;
             release->radioEpoch = ue->radioEpoch;
@@ -137,11 +139,11 @@ void NgapTask::handleAssociationShutdown(int amfId)
             auto cleanup = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
             cleanup->ueId = id;
             m_base->gtpTask->push(std::move(cleanup));
-            detached.push_back(id);
         }
-        for (const int id : detached)
-            deleteUeContext(id);
+        detached.push_back(id);
     }
+    for (const int id : detached)
+        deleteUeContext(id);
 
     deleteAmfContext(amfId);
 }

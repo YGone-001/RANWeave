@@ -42,6 +42,29 @@ class GnbAppTask;
 
 int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu, Logger &logger);
 
+// Pure (side-effect free) classification of a UE-associated NGAP identity against the AMF association on which the
+// message arrived. Resolving without side effects keeps the ownership rules unit-testable and lets the caller decide
+// which error indication (if any) to emit.
+enum class UeLookupStatus
+{
+    Found,            // resolved and fully consistent with the incoming association
+    FoundUnboundAmfId, // RAN id + association match, AMF UE NGAP ID is still unassigned (-1) and may now be bound
+    EmptyIdPair,      // neither identifier present
+    UnknownRanId,     // RAN UE NGAP ID not present
+    UnknownAmfId,     // AMF UE NGAP ID not present within this association
+    WrongAssociation, // RAN UE NGAP ID exists but is owned by a different AMF association
+    AmfIdMismatch,    // AMF UE NGAP ID does not match the value already bound to the UE
+};
+
+struct UeResolution
+{
+    UeLookupStatus status{};
+    NgapUeContext *ue{};
+};
+
+UeResolution resolveUe(int amfCtxId, const NgapIdPair &idPair,
+                       const std::unordered_map<int, NgapUeContext *> &contexts);
+
 class NgapTask : public NtsTask
 {
   private:
@@ -114,6 +137,7 @@ class NgapTask : public NtsTask
     bool m_isInitialized;
 
     friend class GnbCmdHandler;
+    friend struct NgapContextProbe;
 
   public:
     explicit NgapTask(TaskBase *base);
@@ -131,7 +155,7 @@ class NgapTask : public NtsTask
     void createUeContext(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
     NgapUeContext *findUeContext(int ctxId);
     NgapUeContext *findUeByRanId(int64_t ranUeNgapId);
-    NgapUeContext *findUeByAmfId(int64_t amfUeNgapId);
+    NgapUeContext *findUeByAmfId(int amfCtxId, int64_t amfUeNgapId);
     NgapUeContext *findUeByNgapIdPair(int amfCtxId, const NgapIdPair &idPair);
     void deleteUeContext(int ueId);
     void deleteAmfContext(int amfId);
