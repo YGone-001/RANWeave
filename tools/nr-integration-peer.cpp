@@ -1326,8 +1326,16 @@ void runReleaseScenario(N2 &n2, const std::string &kind)
         n2.sendReleaseCommandFor(ran, amf, stream); // after completion: UE gone, must not resurrect
         n2.expectErrorIndication();
         std::cout << "NR-RELEASE-DUPLICATE-SINGLE-CLEANUP" << std::endl;
+        std::cout << "NR-RELEASE-DUPLICATE-COMPLETE" << std::endl;
     }
-    std::cout << "NR-RELEASE-DUPLICATE-COMPLETE" << std::endl;
+    else if (kind == "legacy")
+    {
+        std::cout << "NR-RELEASE-LEGACY-COMPLETE" << std::endl;
+    }
+    else
+    {
+        std::cout << "NR-RELEASE-" << kind << "-COMPLETE" << std::endl;
+    }
 }
 
 int runMultiAmfIsolation()
@@ -1465,6 +1473,15 @@ int main(int argc, char **argv)
         if (!nas.registerUe(profile ? profile : ""))
         {
             require(std::cin.get() == 'q', "negative security fixture did not receive cleanup acknowledgement");
+            return 0;
+        }
+
+        // Dedicated UE Context Release lifecycle campaign (legacy profile uses an empty profile; duplicate uses full).
+        if (const char *releaseKind = std::getenv("RANWEAVE_NR_RELEASE_SCENARIO"))
+        {
+            runReleaseScenario(n2, releaseKind);
+            require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'q',
+                    "release scenario cleanup acknowledgement missing");
             return 0;
         }
 

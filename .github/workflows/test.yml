@@ -289,6 +289,15 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/release-duplicate \
             --full-bearer --scenario release-duplicate --repeat 3 | tee release-dup.log
           test "$(grep -c "^RANWEAVE-NR-RELEASE-DUPLICATE-COMPLETE release-duplicate$" release-dup.log)" = 3
+      - name: Run production legacy UE Context Release
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/release-legacy \
+            --scenario release-legacy --repeat 3 | tee release-legacy.log
+          test "$(grep -c "^RANWEAVE-NR-RELEASE-LEGACY-COMPLETE release-legacy$" release-legacy.log)" = 3
       - uses: actions/upload-artifact@v7
         if: always()
         with:

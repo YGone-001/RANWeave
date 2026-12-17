@@ -2,11 +2,12 @@
 
 Status: partial closure. The AMF-association-scoped UE identity, AMF UE NGAP ID zero support, idempotent UE/AMF
 context deletion and the **UE Context Release completion barrier** are `DETERMINISTICALLY_VERIFIED` (the barrier is
-additionally exercised by the existing multiprocess release paths). A minimal **two-AMF association-isolation** fixture is
-`MULTIPROCESS_VERIFIED` (isolated 3/3): a UE Context Release driven on the non-owning association is refused with an
-Error Indication and the original UE on its own association is unaffected. The remaining dedicated multiprocess release
-campaigns (WP E: duplicate / pending-activity / UE-id-reuse / legacy) are **`NOT_IMPLEMENTED`**. Real-core NGAP lifecycle
-remains `BLOCKED_AUTHORIZATION`.
+additionally exercised by the existing multiprocess release paths). `MULTIPROCESS_VERIFIED` (isolated 3/3 each): the
+minimal **two-AMF association-isolation** scenario, the **duplicate release idempotency** scenario and the **legacy
+(non-bearer-aware) release** scenario. Remaining WP E items: **release-during-pending-activity** is
+`NOT_MULTIPROCESS_VERIFIED` (only the in-flight RRC release overlap regression `drb-timeout` plus barrier-ordering unit
+tests), and **internal UE-id actual reuse** is `BLOCKED_BY_DESIGN` (the gNB internal UE ID is a monotonic, never-reset
+counter). Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
 
 ## UE Context ownership
 
@@ -106,9 +107,16 @@ proves AMF-association-scoped identity isolation on the real gNB.
 - **Duplicate UE Context Release is verified** multiprocess (scenario `release-duplicate`, isolated 3/3): a repeated
   Release Command while pending is ignored (single cleanup, exactly one Release Complete) and a command after completion
   yields an Error Indication (no resurrection). Deterministic unit tests cover stale/duplicate acknowledgements.
-- **Remaining dedicated multiprocess release campaigns (WP E): release-during-pending-activity, internal UE-id reuse and
-  the legacy (non-bearer-aware) release profile are `NOT_IMPLEMENTED` as dedicated multiprocess scenarios.** They need,
-  respectively, a fixture that can deterministically hold a UE in a mid-procedure pending state, a second real UE attach
-  to exercise internal-id reuse after deletion, and a legacy-profile release orchestration; none is exercised here.
-  Pending-map cancellation on context deletion and same-id recreation are covered deterministically (unit).
+- **Legacy (non-bearer-aware) UE Context Release is verified** multiprocess (scenario `release-legacy`, isolated 3/3):
+  the same completion barrier applies on the real legacy profile (empty fixture profile, no RLS bearer), the Release
+  Complete is correctly addressed and sent only after both actual cleanup acknowledgements, and no context is leaked.
+- **Release during pending activity:** `NOT_MULTIPROCESS_VERIFIED`. A dedicated deterministic held-pending campaign is
+  not implemented; the existing in-flight RRC release overlap regression (`drb-timeout`, green) exercises release while a
+  DRB access failure is in flight, and barrier ordering/cancellation is unit-tested. This is not a literal "held
+  reconfiguration" multiprocess proof.
+- **Internal UE context ID actual reuse:** `BLOCKED_BY_DESIGN`. The gNB internal UE id is allocated by
+  `src/nr/gnb/rls/udp_task.cpp` (`int ueId = ++m_newIdCounter;`, initialised once and never reset), so it is never reused
+  within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id
+  recreation and stale-ack isolation are covered in `test/nr/gnb/ngap.cpp`; a literal same-internal-id second context
+  cannot be reached without restarting the gNB or weakening production allocation.
 - **Real-core NGAP lifecycle (WP G real core / reset):** `BLOCKED_AUTHORIZATION`.

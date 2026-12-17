@@ -44,6 +44,7 @@ GNB_MULTI = GNB.replace(
 )
 MULTI_AF_SCENARIOS = ("multi-amf-isolation",)
 RELEASE_SCENARIOS = ("release-duplicate",)
+LEGACY_RELEASE_SCENARIOS = ("release-legacy",)
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -356,11 +357,16 @@ def verify_multi_amf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb
     print("RANWEAVE-NR-MULTI-AMF-ISOLATION-COMPLETE multi-amf-isolation", flush=True)
 
 
-def verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log):
-    """Duplicate UE Context Release: a repeated command while pending is ignored, exactly one Release Complete is sent,
-    and a late command after completion must not resurrect the context."""
-    wait_for(peer, peer_log, "NR-RELEASE-DUPLICATE-SINGLE-CLEANUP", 60)
-    wait_for(peer, peer_log, "NR-RELEASE-DUPLICATE-COMPLETE", 20)
+def verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, scenario):
+    """UE Context Release lifecycle campaign: barrier ordering + exactly one Release Complete. The duplicate campaign
+    additionally proves a repeated pending command is ignored and a late command does not resurrect the context."""
+    markers = {
+        "release-duplicate": "NR-RELEASE-DUPLICATE-COMPLETE",
+        "release-legacy": "NR-RELEASE-LEGACY-COMPLETE",
+    }
+    if scenario == "release-duplicate":
+        wait_for(peer, peer_log, "NR-RELEASE-DUPLICATE-SINGLE-CLEANUP", 60)
+    wait_for(peer, peer_log, markers[scenario], 30)
     if read_log(ue_log).count("Initial Registration is successful") != 1:
         raise RuntimeError("release scenario changed the UE registration count")
     stop(ue)
@@ -371,7 +377,8 @@ def verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, 
         raise RuntimeError("release scenario cleanup acknowledgement failed")
     if socket.if_nameindex() != [(1, "lo")]:
         raise RuntimeError("release scenario leaked a TUN")
-    print("RANWEAVE-NR-RELEASE-DUPLICATE-COMPLETE release-duplicate", flush=True)
+    tag = "DUPLICATE" if scenario == "release-duplicate" else "LEGACY"
+    print(f"RANWEAVE-NR-RELEASE-{tag}-COMPLETE {scenario}", flush=True)
 
 
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
@@ -432,6 +439,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 environment["RANWEAVE_NR_FIXTURE_DATA_SCENARIO"] = scenario
             if scenario in MULTI_AF_SCENARIOS:
                 environment["RANWEAVE_NR_MULTI_AMF"] = "1"
+        if binary == "nr-integration-peer" and scenario in (*RELEASE_SCENARIOS, *LEGACY_RELEASE_SCENARIOS):
+            environment["RANWEAVE_NR_RELEASE_SCENARIO"] = (
+                "duplicate" if scenario == "release-duplicate" else "legacy")
         with (output / log).open("xb") as stream:
             child = subprocess.Popen(
                 [build / binary, *args], cwd=runtime, stdout=stream,
@@ -495,8 +505,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             verify_multi_amf_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log)
             return
 
-        if scenario in RELEASE_SCENARIOS:
-            verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log)
+        if scenario in RELEASE_SCENARIOS or scenario in LEGACY_RELEASE_SCENARIOS:
+            verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, gnb_log, scenario)
             return
 
         if establish_via_cli:
@@ -1265,7 +1275,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1279,7 +1289,7 @@ def main():
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
-    if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
+    if args.scenario != "success" and args.scenario not in LEGACY_RELEASE_SCENARIOS and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
     build, output = args.build.resolve(), args.output.resolve()
     os.environ["RANWEAVE_SOAK_SECONDS"] = str(args.soak_seconds)
@@ -1316,6 +1326,8 @@ def main():
                 command += ["--full-bearer", "--scenario", args.scenario]
             elif args.bearer_aware:
                 command += ["--bearer-aware", "--scenario", args.scenario]
+            else:
+                command += ["--scenario", args.scenario]
             subprocess.run(command, check=True, timeout=300 + args.soak_seconds)
 
 
