@@ -269,34 +269,42 @@ class NgapReleaseFixture
         CHECK(w.ueId == 1);
         return w.transaction;
     }
-    uint64_t takeGtpRequest()
+    uint64_t takeGtpRequest(uint64_t epoch = 7)
     {
         auto m = NtsTaskDriver::take(gtp);
         REQUIRE(m);
         auto &w = dynamic_cast<NmGnbNgapToGtp &>(*m);
         CHECK(w.present == NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
         CHECK(w.ueId == 1);
-        CHECK(w.epoch == 7);
+        CHECK(w.epoch == epoch);
         return w.transaction;
     }
-    void rrcAck(uint64_t token)
+    void rrcAck(uint64_t token, uint64_t epoch = 7)
     {
         auto m = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::AN_RELEASE_COMPLETE);
         m->ueId = 1;
-        m->radioEpoch = 7;
+        m->radioEpoch = epoch;
         m->transaction = token;
         ngap.push(std::move(m));
         REQUIRE(NtsTaskDriver::runOnce(ngap));
     }
-    void gtpAck(uint64_t token)
+    void gtpAck(uint64_t token, uint64_t epoch = 7)
     {
         auto m = std::make_unique<NmGnbGtpToNgap>();
         m->ueReleased = true;
         m->ueId = 1;
-        m->epoch = 7;
+        m->epoch = epoch;
         m->transaction = token;
         ngap.push(std::move(m));
         REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    // Drop the context and recreate a live context that reuses the same internal id but a new RAN id/epoch, so stale
+    // acknowledgements from the previous lifecycle can be tested against the new one.
+    void dropAndRecreateContext(uint32_t newRan, uint64_t newEpoch)
+    {
+        NgapContextProbe::delUe(ngap, 1);
+        NgapContextProbe::addUe(ngap, 1, newRan, 0, 100);
+        NgapContextProbe::setUe(ngap, 1, 0, newEpoch, 1);
     }
     bool contextPresent() { return NgapContextProbe::byId(ngap, 1) != nullptr; }
     size_t pending() { return NgapContextProbe::pendingCount(ngap); }
@@ -376,5 +384,40 @@ TEST_CASE("nr/gnb/ngap: stale and duplicate release acknowledgements never compl
 
     f.gtpAck(token); // duplicate acknowledgement after completion: no second Release Complete
     CHECK(f.noSctp());
+    CHECK(f.pending() == 0);
+}
+
+TEST_CASE("nr/gnb/ngap: same internal id recreation isolates stale acknowledgements from the live context")
+{
+    NgapReleaseFixture f;
+    const uint64_t tokenA = f.begin();
+    CHECK(f.takeRrcRequest() == tokenA);
+    CHECK(f.takeGtpRequest() == tokenA);
+
+    // The context is dropped and a new live context reuses the same internal id with a new RAN id and epoch.
+    f.dropAndRecreateContext(11, 9);
+    const uint64_t tokenB = f.begin();
+    CHECK(tokenB != tokenA);
+    CHECK(f.takeRrcRequest() == tokenB);
+    CHECK(f.takeGtpRequest(9) == tokenB);
+    CHECK(f.contextPresent());
+
+    // Stale acknowledgements from lifecycle A (old token + old epoch) must not complete lifecycle B.
+    f.rrcAck(tokenA, 7);
+    f.gtpAck(tokenA, 7);
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    // A stale token with the current epoch and a stale epoch with the current token are both ignored.
+    f.rrcAck(tokenB + 1000, 9);
+    f.gtpAck(tokenB, 7);
+    CHECK(f.contextPresent());
+    CHECK(f.noSctp());
+
+    // The live B lifecycle completes with exactly one correctly addressed Release Complete.
+    f.gtpAck(tokenB, 9);
+    f.rrcAck(tokenB, 9);
+    CHECK_FALSE(f.contextPresent());
+    CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
     CHECK(f.pending() == 0);
 }
