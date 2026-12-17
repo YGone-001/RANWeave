@@ -110,10 +110,12 @@ proves AMF-association-scoped identity isolation on the real gNB.
 - **Legacy (non-bearer-aware) UE Context Release is verified** multiprocess (scenario `release-legacy`, isolated 3/3):
   the same completion barrier applies on the real legacy profile (empty fixture profile, no RLS bearer), the Release
   Complete is correctly addressed and sent only after both actual cleanup acknowledgements, and no context is leaked.
-- **Release during pending activity:** `NOT_MULTIPROCESS_VERIFIED`. A dedicated deterministic held-pending campaign is
-  not implemented; the existing in-flight RRC release overlap regression (`drb-timeout`, green) exercises release while a
-  DRB access failure is in flight, and barrier ordering/cancellation is unit-tested. This is not a literal "held
-  reconfiguration" multiprocess proof.
+- **Release during pending activity is multiprocess verified** (scenario `release-during-pending-activity`, isolated
+  3/3): a held Profile 2 DRB/RRC reconfiguration transaction is pending (the relay holds the pending-configuration
+  boundary) and a valid UE Context Release Command is injected into that pending state instead of waiting for the gNB to
+  time out. The gNB's own interleaved UE Context Release Request is tolerated (observed, not a fabricated success); the
+  barrier still emits exactly one correctly addressed Release Complete only after both RRC and GTP cleanup acks, the
+  retained session returns to CM-IDLE, and no stale user-plane delivery/TEID reinstallation occurs.
 - **Internal UE context ID actual reuse:** `BLOCKED_BY_DESIGN`. The gNB internal UE id is allocated by
   `src/nr/gnb/rls/udp_task.cpp` (`int ueId = ++m_newIdCounter;`, initialised once and never reset), so it is never reused
   within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id

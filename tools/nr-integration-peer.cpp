@@ -531,6 +531,31 @@ void N2::expectReleaseComplete() const
     checkIds(response->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
 }
 
+void N2::expectReleaseCompleteTolerant() const
+{
+    // While a DRB/reconfiguration transaction is pending the gNB itself may emit a UE Context Release Request first;
+    // tolerate such interleaved signalling and keep waiting for the single UE Context Release Complete.
+    for (int i = 0; i < 200; ++i)
+    {
+        require(readable(fd, 20000), "N2 receive deadline while awaiting Release Complete");
+        uint8_t data[8192];
+        sctp_sndrcvinfo info{};
+        int flags{};
+        const auto length = sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
+        require(length >= 4 && (flags & MSG_EOR), "invalid N2 SCTP record");
+        auto pdu = asn::WrapUnique(codec::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, data, length),
+                                   asn_DEF_ASN_NGAP_NGAP_PDU);
+        require(pdu != nullptr, "production NGAP decode failed");
+        if (data[0] == 0x20 && data[1] == 41)
+        {
+            checkIds(pdu->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+            return;
+        }
+        // Ignore interleaved UE Context Release Request (0x00/42) or Error Indication.
+    }
+    require(false, "did not receive UE Context Release Complete");
+}
+
 void N2::expectErrorIndication() const
 {
     uint16_t stream{};
@@ -1609,7 +1634,12 @@ int main(int argc, char **argv)
         const bool tamper = dataScenario && std::strcmp(dataScenario, "drb-tamper") == 0;
         const bool loss = dataScenario && std::strcmp(dataScenario, "drb-loss") == 0;
         const bool pressure = dataScenario && std::strcmp(dataScenario, "drb-pressure") == 0;
-        const std::string scenario = dataScenario ? dataScenario : "";
+        // "release-during-pending-activity" reuses the drb-timeout held-DRB mechanism internally (the relay keys its
+        // pending-configuration behaviour off the scenario name) but injects the Release Command while the transaction
+        // is still pending instead of waiting for the gNB to request release.
+        const bool pendingActivity = dataScenario && std::strcmp(dataScenario, "release-during-pending-activity") == 0;
+        const std::string scenario = pendingActivity ? std::string("drb-timeout")
+                                                     : std::string(dataScenario ? dataScenario : "");
         const bool controlFault = scenario == "drb-timeout" || scenario == "drb-transaction" ||
                                   scenario == "drb-release-config" || scenario == "drb-nas-qfi" ||
                                   scenario == "drb-invalid-lcid" || scenario == "drb-unsupported-pdcp" ||
@@ -1625,6 +1655,17 @@ int main(int argc, char **argv)
         auto aTeid = nas.establish(1, aPti, "alpha", OctetString::FromHex("0a460102"), full, controlFault ? scenario : "");
         if (controlFault)
         {
+            if (pendingActivity)
+            {
+                // Release while the held DRB/RRC reconfiguration transaction is still pending: do NOT wait for the gNB
+                // to time out and request release; send the UE Context Release Command straight into the pending state.
+                n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
+                n2.expectReleaseCompleteTolerant();
+                std::cout << "NR-PENDING-ACTIVITY-RELEASE-COMPLETE" << std::endl;
+                waitForTun(endpoint("10.70.1.2", 0), true);
+                require(std::cin.get() == 'q', "pending-activity cleanup acknowledgement missing");
+                return 0;
+            }
             n2.waitForContextReleaseRequest();
             n2.releaseContext();
             // drb-timeout, drb-transaction and drb-release-config deliver the

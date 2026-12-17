@@ -46,6 +46,7 @@ MULTI_AF_SCENARIOS = ("multi-amf-isolation",)
 RELEASE_SCENARIOS = ("release-duplicate",)
 LEGACY_RELEASE_SCENARIOS = ("release-legacy",)
 SEQ_SCENARIOS = ("release-sequential-context-isolation",)
+PENDING_ACTIVITY_SCENARIOS = ("release-during-pending-activity",)
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -456,7 +457,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
 
     with contextlib.ExitStack() as cleanup:
         cleanup.callback(cleanup_children, children)
-        relay = cleanup.enter_context(Relay(output, scenario, full,
+        # The relay keys its held-DRB-configuration behaviour off the scenario name; the pending-activity campaign reuses
+        # the drb-timeout mechanism while the peer injects the release itself.
+        relay_scenario = "drb-timeout" if scenario in PENDING_ACTIVITY_SCENARIOS else scenario
+        relay = cleanup.enter_context(Relay(output, relay_scenario, full,
                                             runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
         ip_socket = None
         if ipv6_case:
@@ -543,6 +547,22 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if scenario in REGISTRATION_SCENARIOS:
             verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log, gnb)
             return
+        if scenario in PENDING_ACTIVITY_SCENARIOS:
+            wait_for(peer, peer_log, "NR-PENDING-ACTIVITY-RELEASE-COMPLETE", 30)
+            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 15)
+            wait_for(ue, ue_log, "UE switches to state [CM-IDLE]", 15)
+            tun_for("10.70.1.2", present=True)
+            stop(ue)
+            stop(gnb)
+            if socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("pending-activity release retained a TUN after process cleanup")
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=8):
+                raise RuntimeError("pending-activity cleanup acknowledgement failed")
+            print("RANWEAVE-NR-RELEASE-DURING-PENDING-ACTIVITY-COMPLETE release-during-pending-activity", flush=True)
+            return
+
         if scenario in DATA_CONTROL_FAULTS:
             retained = scenario in ("drb-timeout", "drb-transaction", "drb-release-config")
             expected = ("NR-DRB-ACCESS-FAILURE-SESSION-RETAINED" if retained
@@ -1302,7 +1322,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1310,11 +1330,11 @@ def main():
     args = parser.parse_args()
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
-                                                  *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS):
+                                                  *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
     if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
-                                                  *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS):
+                                                  *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and args.scenario not in (*LEGACY_RELEASE_SCENARIOS, *SEQ_SCENARIOS) and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")

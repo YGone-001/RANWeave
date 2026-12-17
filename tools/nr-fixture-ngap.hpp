@@ -285,6 +285,7 @@ class N2
     bool dataReady(int timeout) const { return readable(fd, timeout); }
     void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;
     void expectReleaseComplete() const;
+    void expectReleaseCompleteTolerant() const;
     void expectErrorIndication() const;
     void drainPending(int timeout) const;
 };
