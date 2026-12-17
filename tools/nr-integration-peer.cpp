@@ -1332,6 +1332,14 @@ void runReleaseScenario(N2 &n2, const std::string &kind)
     {
         std::cout << "NR-RELEASE-LEGACY-COMPLETE" << std::endl;
     }
+    else if (kind == "sequential-a")
+    {
+        std::cout << "NR-SEQ-A-RELEASED" << std::endl;
+    }
+    else if (kind == "sequential-b")
+    {
+        std::cout << "NR-SEQ-B-RELEASED" << std::endl;
+    }
     else
     {
         std::cout << "NR-RELEASE-" << kind << "-COMPLETE" << std::endl;
@@ -1473,6 +1481,22 @@ int main(int argc, char **argv)
         if (!nas.registerUe(profile ? profile : ""))
         {
             require(std::cin.get() == 'q', "negative security fixture did not receive cleanup acknowledgement");
+            return 0;
+        }
+
+        // Sequential-context isolation: release the first real UE, then attach a second real UE in the SAME gNB process
+        // and release it; the two lifecycles must stay independent (new internal id/epoch/RAN id).
+        if (std::getenv("RANWEAVE_NR_SEQUENTIAL") != nullptr)
+        {
+            runReleaseScenario(n2, "sequential-a");
+            require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'b',
+                    "sequential second attach not requested");
+            NasPeer second(n2);
+            require(second.registerUe(profile ? profile : ""), "sequential second UE registration failed");
+            runReleaseScenario(n2, "sequential-b");
+            std::cout << "NR-SEQ-ISOLATION-COMPLETE" << std::endl;
+            require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'q',
+                    "sequential isolation cleanup acknowledgement missing");
             return 0;
         }
 

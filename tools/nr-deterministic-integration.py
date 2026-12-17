@@ -45,6 +45,7 @@ GNB_MULTI = GNB.replace(
 MULTI_AF_SCENARIOS = ("multi-amf-isolation",)
 RELEASE_SCENARIOS = ("release-duplicate",)
 LEGACY_RELEASE_SCENARIOS = ("release-legacy",)
+SEQ_SCENARIOS = ("release-sequential-context-isolation",)
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -442,6 +443,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if binary == "nr-integration-peer" and scenario in (*RELEASE_SCENARIOS, *LEGACY_RELEASE_SCENARIOS):
             environment["RANWEAVE_NR_RELEASE_SCENARIO"] = (
                 "duplicate" if scenario == "release-duplicate" else "legacy")
+        if binary == "nr-integration-peer" and scenario in SEQ_SCENARIOS:
+            environment["RANWEAVE_NR_SEQUENTIAL"] = "1"
         with (output / log).open("xb") as stream:
             child = subprocess.Popen(
                 [build / binary, *args], cwd=runtime, stdout=stream,
@@ -485,6 +488,30 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 [build / "nr-cli", "imsi-999700000070001", "-e", "ps-establish IPv4 --dnn beta --sst 1"],
                 cwd=runtime, check=True, timeout=6,
             )
+
+        if scenario in SEQ_SCENARIOS:
+            wait_for(peer, peer_log, "NR-SEQ-A-RELEASED", 90)
+            stop(ue)
+            ue2 = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue.yaml")
+            peer.stdin.write(b"b")
+            peer.stdin.flush()
+            wait_for(peer, peer_log, "NR-SEQ-B-RELEASED", 90)
+            wait_for(peer, peer_log, "NR-SEQ-ISOLATION-COMPLETE", 20)
+            if read_log(ue_log).count("Initial Registration is successful") != 1:
+                raise RuntimeError("sequential lifecycle A registration count wrong")
+            if read_log(output / "ue2.log").count("Initial Registration is successful") != 1:
+                raise RuntimeError("sequential lifecycle B registration count wrong")
+            stop(ue2)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=8):
+                raise RuntimeError("sequential isolation cleanup acknowledgement failed")
+            if socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("sequential isolation leaked a TUN")
+            print("RANWEAVE-NR-RELEASE-SEQUENTIAL-CONTEXT-ISOLATION-COMPLETE "
+                  "release-sequential-context-isolation", flush=True)
+            return
 
         if scenario in QOS_SCENARIOS:
             verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
@@ -1275,7 +1302,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1289,7 +1316,7 @@ def main():
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
-    if args.scenario != "success" and args.scenario not in LEGACY_RELEASE_SCENARIOS and not (args.bearer_aware or args.full_bearer):
+    if args.scenario != "success" and args.scenario not in (*LEGACY_RELEASE_SCENARIOS, *SEQ_SCENARIOS) and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
     build, output = args.build.resolve(), args.output.resolve()
     os.environ["RANWEAVE_SOAK_SECONDS"] = str(args.soak_seconds)

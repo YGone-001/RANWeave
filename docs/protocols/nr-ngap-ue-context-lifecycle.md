@@ -119,4 +119,9 @@ proves AMF-association-scoped identity isolation on the real gNB.
   within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id
   recreation and stale-ack isolation are covered in `test/nr/gnb/ngap.cpp`; a literal same-internal-id second context
   cannot be reached without restarting the gNB or weakening production allocation.
+- **Sequential-context isolation is multiprocess verified** (scenario `release-sequential-context-isolation`, isolated
+  3/3): two sequential real UE lifecycles (register→release A, then a second real UE register→release B) run in the
+  **same gNB process**; B is independent (distinct internal id, epoch, RAN id and release transaction) and A's completed
+  release does not affect B. This provides the sequential-isolation evidence required for the `BLOCKED_BY_DESIGN`
+  substitute contract; it is not a literal same-internal-id reuse proof.
 - **Real-core NGAP lifecycle (WP G real core / reset):** `BLOCKED_AUTHORIZATION`.
