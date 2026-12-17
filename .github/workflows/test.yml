@@ -316,6 +316,15 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/release-during-pending-activity \
             --full-bearer --scenario release-during-pending-activity --repeat 3 | tee release-pending.log
           test "$(grep -c "^RANWEAVE-NR-RELEASE-DURING-PENDING-ACTIVITY-COMPLETE release-during-pending-activity$" release-pending.log)" = 3
+      - name: Run release after failed setup (pending-oracle negative control)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/release-after-setup-failure \
+            --full-bearer --scenario release-after-setup-failure --repeat 1 | tee release-after-failure.log
+          test "$(grep -c "^RANWEAVE-NR-RELEASE-AFTER-FAILURE-REJECTED release-after-setup-failure$" release-after-failure.log)" = 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:

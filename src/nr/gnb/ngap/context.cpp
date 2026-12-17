@@ -362,6 +362,12 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
     pending.amfId = ue->associatedAmfId;
     m_pendingRelease.emplace(ue->ctxId, pending);
 
+    // A UE Context Release cancels any in-flight PDU session setup/modify data transaction for this UE. The RRC task
+    // reports the cancelled reconfiguration back through completeData; without erasing the pending entry that late
+    // DRB_RESULT would re-enter completeData and emit a stray Setup Response (and could re-commit a queued GTP batch)
+    // after release has already started. Removing it here makes the late callback a no-op.
+    m_pendingData.erase(ue->ctxId);
+
     // Ask the real RRC and GTP tasks to clean up. Release Complete is withheld until both acknowledge.
     auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
     release->ueId = ue->ctxId;

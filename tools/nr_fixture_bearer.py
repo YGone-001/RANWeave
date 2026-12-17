@@ -178,6 +178,29 @@ class Relay:
             raise RuntimeError("RLS fixture event bound exceeded")
         self.events.append(event)
 
+    def _decrypt_srb_clear(self, direction, epoch, sn):
+        # The synthetic AS oracle key only exists once the UE has registered; skip decryption before then.
+        if self.reference is None or not self.reference.exists():
+            return None
+        wire = self.sealed.get((direction, epoch, sn))
+        if wire is None or len(wire) < 6:
+            return None
+        header, body = wire[:2], wire[2:]
+        if int.from_bytes(header, "big") != sn:
+            return None
+        try:
+            root = self.reference.read_bytes()
+            prefix = sn.to_bytes(4, "big") + bytes((direction << 2, 0, 0, 0))
+            ctr = ("enc", "-aes-128-ctr", "-K", algorithm_key(root, 3).hex(), "-iv", (prefix + bytes(8)).hex())
+            return openssl(ctr, body)
+        except Exception:
+            return None
+
+    def _is_reconfiguration_complete(self, direction, epoch, sn):
+        clear = self._decrypt_srb_clear(direction, epoch, sn)
+        # UL-DCCH c1 RRCReconfigurationComplete: the top five bits of the first UPER octet are 0b00001 (0x08).
+        return bool(clear) and len(clear) >= 5 and (clear[0] & 0xF8) == 0x08
+
     def _capture(self, packet):
         """Capture the first genuine old-epoch SRB1 and DRB frame per direction for later stale-frame replay."""
         if self.scenario != "radio-link-failure-recovery":
@@ -334,6 +357,19 @@ class Relay:
             return tuple(head + self.changed_config[offset:offset + size]
                          for head, offset, size in self.held_config)
 
+        if self.scenario == "release-during-pending-activity" and direction == 0 and \
+                self._is_reconfiguration_complete(direction, epoch, sn):
+            # Hold (do not forward) the UE's RRCReconfigurationComplete toward the gNB, identified by content rather
+            # than a fixed PDCP COUNT. The UE has already received the RRCReconfiguration, so its downlink PDCP COUNT
+            # stays contiguous and the later RRCRelease is delivered and drives it to CM-IDLE. The gNB never sees the
+            # completion, so its DRB setup transaction stays genuinely pending with no Setup Response. This campaign's
+            # UE establishes only Alpha and does not retry a session. Retransmissions of the same SN are swallowed
+            # without buffering.
+            self.record("release-during-pending-activity", direction, sn)
+            if "pending-observed" not in self.changed:
+                self.changed.add("pending-observed")
+                (self.reference.parent / "rrc-config-pending").touch(exist_ok=False)
+            return ()
         if self.scenario == "drb-release-config" and direction == 1:
             if sn == 4 and "config-forwarded" not in self.changed:
                 if len(self.held_config) >= 16:

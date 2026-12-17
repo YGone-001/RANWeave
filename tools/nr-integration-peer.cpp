@@ -41,9 +41,11 @@
 #include <lib/crypt/milenage.hpp>
 #include <asn/ngap/ASN_NGAP_UnsuccessfulOutcome.h>
 #include <asn/ngap/ASN_NGAP_InitialContextSetupFailure.h>
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <nr/ue/nas/enc.hpp>
 #include <nr/ue/nas/keys.hpp>
 #include <platform/qos/rate.hpp>
@@ -233,7 +235,7 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection, int
 }
 
 uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool full, bool requireProtection,
-                          bool releaseWhilePending, int ipType) const
+                          bool releaseWhilePending, int ipType, bool deferResponse) const
 {
     auto pdu = makePdu<ASN_NGAP_PDUSessionResourceSetupRequest>();
     addIds(*pdu);
@@ -258,6 +260,10 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
             asn::SequenceAdd(list, item);
         });
     send(pdu, ueStream);
+    if (deferResponse)
+        // Request is on the wire but its terminal Response is deliberately not awaited here: the release path owns
+        // the pending window, and any later Setup Response is audited by awaitUniqueReleaseComplete().
+        return 0;
     if (releaseWhilePending)
     {
         const auto deadline = std::chrono::steady_clock::now() + 2s;
@@ -556,6 +562,78 @@ void N2::expectReleaseCompleteTolerant() const
     require(false, "did not receive UE Context Release Complete");
 }
 
+std::string N2::awaitUniqueReleaseComplete() const
+{
+    // Strict full-window audit: keep decoding N2 records on this association until a bounded quiet window follows the
+    // single expected UE Context Release Complete. Classify PDU type, procedure, UE identity and SCTP stream; count
+    // any interleaved gNB-initiated UE Context Release Request; and reject a duplicate Complete, an unexpected
+    // message, or any PDU Session Setup Response (the cancelled DRB transaction must never surface one).
+    int complete = 0;
+    int releaseRequest = 0;
+    int unexpected = 0;
+    const auto hardDeadline = std::chrono::steady_clock::now() + 15s;
+    std::optional<std::chrono::steady_clock::time_point> quietUntil;
+    while (std::chrono::steady_clock::now() < hardDeadline)
+    {
+        int waitMs = 500;
+        if (quietUntil)
+        {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                *quietUntil - std::chrono::steady_clock::now()).count();
+            if (left <= 0)
+                break;
+            waitMs = static_cast<int>(left);
+        }
+        if (!readable(fd, waitMs))
+        {
+            if (quietUntil)
+                break; // bounded quiet window after the single Complete elapsed
+            continue;
+        }
+        uint8_t data[8192];
+        sctp_sndrcvinfo info{};
+        int flags{};
+        const auto length = sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
+        require(length >= 4 && (flags & MSG_EOR), "invalid N2 SCTP record during release audit");
+        auto pdu = asn::WrapUnique(codec::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, data, length),
+                                   asn_DEF_ASN_NGAP_NGAP_PDU);
+        require(pdu != nullptr, "production NGAP decode failed during release audit");
+        const uint8_t category = data[0];
+        const uint8_t procedure = data[1];
+        if (category == 0x20 && procedure == 41)
+        {
+            checkIds(pdu->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+            require(info.sinfo_stream == ueStream, "Release Complete arrived on the wrong SCTP stream");
+            ++complete;
+            require(complete == 1, "duplicate UE Context Release Complete in the pending-activity window");
+            quietUntil = std::chrono::steady_clock::now() + 600ms;
+        }
+        else if (category == 0x00 && procedure == 42)
+        {
+            auto &request = pdu->choice.initiatingMessage->value.choice.UEContextReleaseRequest;
+            const auto *ran = asn::ngap::GetProtocolIe(&request, ASN_NGAP_ProtocolIE_ID_id_RAN_UE_NGAP_ID);
+            require(ran && ran->RAN_UE_NGAP_ID == ranId, "interleaved Release Request names a different RAN UE NGAP ID");
+            require(info.sinfo_stream == ueStream, "interleaved Release Request on the wrong SCTP stream");
+            ++releaseRequest;
+        }
+        else if (category == 0x20 && procedure == 29)
+        {
+            // The release cancelled the DRB setup transaction; a Setup Response (success or failure) after the release
+            // command is an out-of-order emission and must fail the run rather than be tolerated.
+            require(false, "DRB setup transaction surfaced a Setup Response during UE Context Release");
+        }
+        else
+        {
+            ++unexpected;
+        }
+    }
+    require(complete == 1, "expected exactly one UE Context Release Complete within the release window");
+    require(unexpected == 0, "unexpected NGAP message observed during the pending-activity release window");
+    std::ostringstream summary;
+    summary << "complete=" << complete << " release-request=" << releaseRequest << " unexpected=" << unexpected;
+    return summary.str();
+}
+
 void N2::expectErrorIndication() const
 {
     uint16_t stream{};
@@ -806,6 +884,28 @@ class NasPeer
                   << "/" << ueRates.downlink << " session-ambr-bps-ul-dl=" << rates.uplink << "/" << rates.downlink
                   << std::endl;
         return teid;
+    }
+
+    // Send a DRB setup request for a session that should reach a genuine PDU-session-established state, but do NOT
+    // await its terminal Response. The pending-activity campaign uses this to inject a UE Context Release Command
+    // while the gNB's DRB reconfiguration transaction is still live (the relay holds the RRCReconfiguration).
+    void establishDeferred(int psi, int pti, const char *dnn, const OctetString &address, bool full, int ipType = 1)
+    {
+        nas::PduSessionEstablishmentAccept accept;
+        accept.pduSessionId = psi;
+        accept.pti = pti;
+        const auto type = static_cast<nas::EPduSessionType>(ipType);
+        accept.selectedPduSessionType.pduSessionType = type;
+        accept.selectedSscMode.sscMode = nas::ESscMode::SSC_MODE_1;
+        accept.pduAddress = nas::IEPduAddress{type, address.copy()};
+        auto rules = OctetString::FromHex(full ? "0100063130010120" : "0100033020");
+        rules.appendOctet(sessionQfi(psi, full));
+        accept.authorizedQoSRules = nas::IEQoSRules{std::move(rules)};
+        accept.sessionAmbr = nas::IESessionAmbr{nas::EUnitForSessionAmbr::MULT_4Kbps, octet2{1},
+                                                nas::EUnitForSessionAmbr::MULT_1Kbps, octet2{1}};
+        accept.sNssai.emplace(1, std::nullopt, std::nullopt, std::nullopt);
+        accept.dnn.emplace(std::string(dnn));
+        n2.sessionSetup(psi, wrapSm(accept), false, full, true, false, ipType, /*deferResponse=*/true);
     }
 
     template <typename T> std::unique_ptr<T> protectedUplinkInitial()
@@ -1634,16 +1734,56 @@ int main(int argc, char **argv)
         const bool tamper = dataScenario && std::strcmp(dataScenario, "drb-tamper") == 0;
         const bool loss = dataScenario && std::strcmp(dataScenario, "drb-loss") == 0;
         const bool pressure = dataScenario && std::strcmp(dataScenario, "drb-pressure") == 0;
-        // "release-during-pending-activity" reuses the drb-timeout held-DRB mechanism internally (the relay keys its
-        // pending-configuration behaviour off the scenario name) but injects the Release Command while the transaction
-        // is still pending instead of waiting for the gNB to request release.
-        const bool pendingActivity = dataScenario && std::strcmp(dataScenario, "release-during-pending-activity") == 0;
-        const std::string scenario = pendingActivity ? std::string("drb-timeout")
-                                                     : std::string(dataScenario ? dataScenario : "");
+        // "release-during-pending-activity" opens a genuine pending window: the relay holds the gNB's
+        // RRCReconfiguration toward the UE (see nr_fixture_bearer.py), so the DRB setup transaction never completes and
+        // no Setup Response is produced. The peer sends its Setup Request without awaiting the terminal Response, waits
+        // until the gNB has emitted the reconfiguration (relay signals rrc-config-pending), and only then injects the
+        // UE Context Release Command into the still-pending transaction.
+        const bool pendingActivity = dataScenario &&
+            (std::strcmp(dataScenario, "release-during-pending-activity") == 0 ||
+             std::strcmp(dataScenario, "release-after-setup-failure") == 0);
+        const std::string scenario = std::string(dataScenario ? dataScenario : "");
         const bool controlFault = scenario == "drb-timeout" || scenario == "drb-transaction" ||
                                   scenario == "drb-release-config" || scenario == "drb-nas-qfi" ||
                                   scenario == "drb-invalid-lcid" || scenario == "drb-unsupported-pdcp" ||
                                   scenario == "drb-unsupported-rlc";
+        if (pendingActivity)
+        {
+            // This campaign establishes only Alpha (the harness removes Beta). The UE sends its PDU session
+            // establishment request; the AMF answers it with an explicit AMF-initiated DRB setup, sending the Setup
+            // Request without awaiting the terminal Response. The relay holds the UE's RRCReconfigurationComplete
+            // toward the gNB, so the DRB setup transaction stays genuinely pending (session established, access not yet
+            // confirmed) with no Setup Response; the release is injected into this real pending window.
+            const int pti = nas.receiveEstablishment(1, "alpha");
+            nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
+            if (dataScenario && std::strcmp(dataScenario, "release-after-setup-failure") == 0)
+            {
+                // Negative control: with the relay in drb-timeout mode the setup fails (the gNB's reconfiguration times
+                // out) and the pending marker never appears. Poll boundedly and report the oracle rejecting the old
+                // "setup fails first, then release" ordering, then wait for the harness to stop the peers (staying
+                // alive avoids a gNB send to a closed association).
+                const auto deadline = std::chrono::steady_clock::now() + 3s;
+                while (std::chrono::steady_clock::now() < deadline)
+                {
+                    require(!std::filesystem::exists("rrc-config-pending"),
+                            "post-failure ordering wrongly produced a pending marker");
+                    std::this_thread::sleep_for(10ms);
+                }
+                std::cout << "NR-PENDING-ORACLE-REJECTED no-pending-marker" << std::endl;
+                require(std::cin.get() == 'q', "negative-order cleanup acknowledgement missing");
+                return 0;
+            }
+            waitForFixtureEvent("rrc-config-pending");
+            std::cout << "NR-PENDING-AT-RELEASE observed=1" << std::endl;
+            n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
+            const auto audit = n2.awaitUniqueReleaseComplete();
+            std::cout << "NR-PENDING-ACTIVITY-AUDIT " << audit << std::endl;
+            std::cout << "NR-PENDING-ACTIVITY-RELEASE-COMPLETE" << std::endl;
+            // Alpha is an established logical session: the access is released but the CM-IDLE session/TUN is retained.
+            waitForTun(endpoint("10.70.1.2", 0), true);
+            require(std::cin.get() == 'q', "pending-activity cleanup acknowledgement missing");
+            return 0;
+        }
         int aPti = nas.receiveEstablishment(1, "alpha");
         int bPti = nas.receiveEstablishment(2, "beta");
         if (full)
@@ -1655,17 +1795,6 @@ int main(int argc, char **argv)
         auto aTeid = nas.establish(1, aPti, "alpha", OctetString::FromHex("0a460102"), full, controlFault ? scenario : "");
         if (controlFault)
         {
-            if (pendingActivity)
-            {
-                // Release while the held DRB/RRC reconfiguration transaction is still pending: do NOT wait for the gNB
-                // to time out and request release; send the UE Context Release Command straight into the pending state.
-                n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
-                n2.expectReleaseCompleteTolerant();
-                std::cout << "NR-PENDING-ACTIVITY-RELEASE-COMPLETE" << std::endl;
-                waitForTun(endpoint("10.70.1.2", 0), true);
-                require(std::cin.get() == 'q', "pending-activity cleanup acknowledgement missing");
-                return 0;
-            }
             n2.waitForContextReleaseRequest();
             n2.releaseContext();
             // drb-timeout, drb-transaction and drb-release-config deliver the

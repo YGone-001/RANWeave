@@ -3,11 +3,10 @@
 Status: partial closure. The AMF-association-scoped UE identity, AMF UE NGAP ID zero support, idempotent UE/AMF
 context deletion and the **UE Context Release completion barrier** are `DETERMINISTICALLY_VERIFIED` (the barrier is
 additionally exercised by the existing multiprocess release paths). `MULTIPROCESS_VERIFIED` (isolated 3/3 each): the
-minimal **two-AMF association-isolation** scenario, the **duplicate release idempotency** scenario and the **legacy
-(non-bearer-aware) release** scenario. Remaining WP E items: **release-during-pending-activity** is
-`NOT_MULTIPROCESS_VERIFIED` (only the in-flight RRC release overlap regression `drb-timeout` plus barrier-ordering unit
-tests), and **internal UE-id actual reuse** is `BLOCKED_BY_DESIGN` (the gNB internal UE ID is a monotonic, never-reset
-counter). Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
+minimal **two-AMF association-isolation** scenario, the **duplicate release idempotency** scenario, the **legacy
+(non-bearer-aware) release** scenario and the reinforced **release-during-pending-activity** scenario (genuine pending
+window + strict full-window audit; see below). **Internal UE-id actual reuse** remains `BLOCKED_BY_DESIGN` (the gNB
+internal UE ID is a monotonic, never-reset counter). Real-core NGAP lifecycle remains `BLOCKED_AUTHORIZATION`.
 
 ## UE Context ownership
 
@@ -110,12 +109,20 @@ proves AMF-association-scoped identity isolation on the real gNB.
 - **Legacy (non-bearer-aware) UE Context Release is verified** multiprocess (scenario `release-legacy`, isolated 3/3):
   the same completion barrier applies on the real legacy profile (empty fixture profile, no RLS bearer), the Release
   Complete is correctly addressed and sent only after both actual cleanup acknowledgements, and no context is leaked.
-- **Release during pending activity is multiprocess verified** (scenario `release-during-pending-activity`, isolated
-  3/3): a held Profile 2 DRB/RRC reconfiguration transaction is pending (the relay holds the pending-configuration
-  boundary) and a valid UE Context Release Command is injected into that pending state instead of waiting for the gNB to
-  time out. The gNB's own interleaved UE Context Release Request is tolerated (observed, not a fabricated success); the
-  barrier still emits exactly one correctly addressed Release Complete only after both RRC and GTP cleanup acks, the
-  retained session returns to CM-IDLE, and no stale user-plane delivery/TEID reinstallation occurs.
+- **Release during pending activity is multiprocess verified with a reinforced, falsifiable oracle** (scenario
+  `release-during-pending-activity`, isolated 3/3 plus ASan/UBSan and Coverage). Corpus correction: the previous
+  implementation reused the `drb-timeout` mechanism, whose relay *dropped* the uplink RRCReconfigurationComplete and
+  forced the setup to *fail* before the Release Command was sent (a "release after failure" ordering, not a pending
+  overlap). The corrected mechanism sends the PDU Session Resource Setup Request without awaiting its terminal Response,
+  the relay *holds* (does not drop) the UE's RRCReconfigurationComplete so the gNB's DRB setup transaction stays genuinely
+  pending with no Setup Response, and only then injects a valid UE Context Release Command. A strict full-window audit
+  requires exactly one correctly addressed Release Complete, counts any interleaved UE Context Release Request, and
+  rejects a duplicate Complete or any PDU Session Resource Setup Response from the cancelled transaction. The retained
+  session returns to CM-IDLE with no stale delivery/TEID reinstallation. A production defect was found and fixed:
+  `NgapTask::beginContextRelease` now cancels the UE's in-flight `m_pendingData` transaction, so the RRC task's late
+  failure result becomes a no-op instead of emitting a stray Setup Response. A dedicated negative control
+  (`release-after-setup-failure`, relay in `drb-timeout` mode) proves the pending oracle **rejects** the old
+  "setup fails first, then release" ordering (`NR-PENDING-ORACLE-REJECTED`, no `NR-PENDING-AT-RELEASE`).
 - **Internal UE context ID actual reuse:** `BLOCKED_BY_DESIGN`. The gNB internal UE id is allocated by
   `src/nr/gnb/rls/udp_task.cpp` (`int ueId = ++m_newIdCounter;`, initialised once and never reset), so it is never reused
   within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id

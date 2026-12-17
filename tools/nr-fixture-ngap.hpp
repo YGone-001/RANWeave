@@ -265,7 +265,8 @@ class N2
 
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
-                          bool requireProtection = true, bool releaseWhilePending = false, int ipType = 1) const;
+                          bool requireProtection = true, bool releaseWhilePending = false, int ipType = 1,
+                          bool deferResponse = false) const;
     void sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas,
                            bool duplicate = false, uint64_t rate = 0) const;
     void receiveSessionModify(int psi, int qfi, bool failure) const;
@@ -286,6 +287,10 @@ class N2
     void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;
     void expectReleaseComplete() const;
     void expectReleaseCompleteTolerant() const;
+    // Strict full-window audit of the UE Context Release outcome on this association: exactly one Release Complete,
+    // interleaved UE Context Release Requests classified and counted, no second Complete, and no successful PDU
+    // Session Setup Response from the cancelled transaction. Returns a compact "key=value ..." audit summary.
+    std::string awaitUniqueReleaseComplete() const;
     void expectErrorIndication() const;
     void drainPending(int timeout) const;
 };
