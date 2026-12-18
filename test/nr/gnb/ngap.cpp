@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <unordered_map>
+#include <unistd.h>
 
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
 #include <asn/ngap/ASN_NGAP_ProcedureCode.h>
@@ -68,6 +69,26 @@ struct NgapContextProbe
         task.m_pendingData[ueId] = std::move(pd);
     }
     static bool hasPendingData(NgapTask &task, int ueId) { return task.m_pendingData.count(ueId) != 0; }
+
+    static void seedPendingGtpSetup(NgapTask &task, int ueId, uint64_t token, const bearer::Binding &binding,
+                                    std::unique_ptr<PduSessionResource> resource)
+    {
+        seedPendingData(task, ueId, token, binding.epoch);
+        auto &pending = task.m_pendingData.at(ueId);
+        pending.additions.push_back({binding.map.session, std::move(resource), OctetString::FromHex("00"), binding});
+    }
+
+    static bool isAwaitingGtp(NgapTask &task, int ueId)
+    {
+        const auto it = task.m_pendingData.find(ueId);
+        return it != task.m_pendingData.end() && it->second.awaitingGtp;
+    }
+
+    static bool hasSession(NgapTask &task, int ueId, int psi)
+    {
+        const auto *ue = task.findUeContext(ueId);
+        return ue && (ue->pduSessions.count(psi) || ue->qosSessions.count(psi));
+    }
 };
 
 } // namespace nr::gnb
@@ -308,6 +329,69 @@ class NgapReleaseFixture
         ngap.push(std::move(m));
         REQUIRE(NtsTaskDriver::runOnce(ngap));
     }
+    void startD06Transport()
+    {
+        const auto pid = static_cast<unsigned>(getpid());
+        config.gtpIp = "127.78." + std::to_string((pid >> 8) & 255) + "." + std::to_string(pid & 255);
+        // The batch path requires its normal UDP task to exist. The fixture invokes no network sends.
+        NtsTaskDriver::start(gtp);
+    }
+
+    void addGtpOwner(int ue, uint64_t epoch)
+    {
+        auto m = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_UPDATE);
+        m->update = std::make_unique<GtpUeContextUpdate>(true, ue, AggregateMaximumBitRate{}, epoch);
+        REQUIRE(gtp.push(std::move(m)));
+        REQUIRE(NtsTaskDriver::runOnce(gtp));
+    }
+
+    void queueGtpSetup(int ue, uint64_t epoch, uint64_t transaction, uint32_t teid, bool target = false)
+    {
+        const nr::bearer::Binding binding{{1, 9, 1, 4, 0}, epoch, 1};
+        auto resource = std::make_unique<PduSessionResource>(ue, 1);
+        resource->sessionType = PduSessionType::IPv4;
+        resource->upTunnel.address = OctetString::FromHex("7f000001");
+        resource->upTunnel.teid = teid;
+        resource->downTunnel.teid = teid;
+        resource->radioBinding = binding;
+        if (target)
+        {
+            NgapContextProbe::seedPendingGtpSetup(ngap, ue, transaction, binding, std::move(resource));
+            auto r = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::DRB_RESULT);
+            r->ueId = ue;
+            r->radioEpoch = epoch;
+            r->transaction = transaction;
+            r->securityAccepted = true;
+            r->dataBindings.push_back(binding);
+            REQUIRE(ngap.push(std::move(r)));
+            REQUIRE(NtsTaskDriver::runOnce(ngap));
+            REQUIRE(NgapContextProbe::isAwaitingGtp(ngap, ue));
+            return;
+        }
+        auto m = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::DATA_TRANSACTION);
+        m->ueId = ue;
+        m->epoch = epoch;
+        m->transaction = transaction;
+        m->additions.push_back(std::move(resource));
+        REQUIRE(gtp.push(std::move(m)));
+    }
+
+    std::unique_ptr<NtsMessage> stepGtpAndTakeResult()
+    {
+        REQUIRE(NtsTaskDriver::runOnce(gtp));
+        auto r = NtsTaskDriver::take(ngap);
+        REQUIRE(r);
+        return r;
+    }
+
+    void dispatchGtpResult(std::unique_ptr<NtsMessage> r)
+    {
+        REQUIRE(ngap.push(std::move(r)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+
+    bool noPendingGtpWork() { return NtsTaskDriver::take(gtp) == nullptr; }
+
     // Drop the context and recreate a live context that reuses the same internal id but a new RAN id/epoch, so stale
     // acknowledgements from the previous lifecycle can be tested against the new one.
     void dropAndRecreateContext(uint32_t newRan, uint64_t newEpoch)
@@ -435,7 +519,7 @@ TEST_CASE("nr/gnb/ngap: same internal id recreation isolates stale acknowledgeme
 
 TEST_CASE("nr/gnb/ngap: release cancels the pending data transaction and a late DRB result is a no-op")
 {
-    // D05/D06 at the deterministic component layer: a genuine pending data transaction exists at the acceptance point,
+    // D05 at the deterministic component layer: a genuine pending data transaction exists at the acceptance point,
     // the release cancels it, and a late RRC DRB result for the cancelled transaction neither emits a Setup Response
     // nor resurrects state, and does not block the normal barrier/Complete.
     NgapReleaseFixture f;
@@ -465,4 +549,82 @@ TEST_CASE("nr/gnb/ngap: release cancels the pending data transaction and a late 
     f.gtpAck(token);
     CHECK_FALSE(f.contextPresent());
     CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
+}
+
+TEST_CASE("nr/gnb/ngap: D06 queued GTP setup and in-flight completion cannot resurrect a released context")
+{
+    for (const bool callbackAlreadyProduced : {false, true})
+    {
+        CAPTURE(callbackAlreadyProduced);
+        NgapReleaseFixture f;
+        f.startD06Transport();
+        f.addGtpOwner(1, 7);
+        f.addGtpOwner(2, 8);
+        constexpr uint32_t targetTeid = 101;
+        constexpr uint32_t siblingTeid = 202;
+        constexpr uint64_t setupToken = 4242;
+        f.queueGtpSetup(2, 8, 41, siblingTeid);
+        auto sibling = f.stepGtpAndTakeResult();
+        REQUIRE(dynamic_cast<const NmGnbGtpToNgap &>(*sibling).accepted);
+
+        f.queueGtpSetup(1, 7, setupToken, targetTeid, true);
+        REQUIRE(NgapContextProbe::hasPendingData(f.task(), 1));
+        std::unique_ptr<NtsMessage> old;
+        if (callbackAlreadyProduced)
+            old = f.stepGtpAndTakeResult();
+
+        // A batch still queued at release acceptance remains ahead of cleanup in the GTP FIFO.
+        // Otherwise hold the authentic result at the task boundary until NGAP accepts Release.
+        const auto releaseToken = f.begin();
+        REQUIRE(releaseToken != 0);
+        CHECK(releaseToken != setupToken);
+        CHECK(f.takeRrcRequest() == releaseToken);
+        CHECK_FALSE(NgapContextProbe::hasPendingData(f.task(), 1));
+        if (!old)
+            old = f.stepGtpAndTakeResult();
+
+        const auto &oldResult = dynamic_cast<const NmGnbGtpToNgap &>(*old);
+        REQUIRE(oldResult.accepted);
+        CHECK_FALSE(oldResult.ueReleased);
+        CHECK(oldResult.ueId == 1);
+        CHECK(oldResult.epoch == 7);
+        CHECK(oldResult.transaction == setupToken);
+
+        std::unique_ptr<NtsMessage> cleanup;
+        if (callbackAlreadyProduced)
+            cleanup = f.stepGtpAndTakeResult();
+        f.dispatchGtpResult(std::move(old));
+        CHECK(f.contextPresent());
+        CHECK(f.pending() == 1);
+        CHECK_FALSE(NgapContextProbe::hasSession(f.task(), 1, 1));
+        CHECK_FALSE(NgapContextProbe::hasPendingData(f.task(), 1));
+        CHECK(f.noSctp());
+
+        if (!cleanup)
+            cleanup = f.stepGtpAndTakeResult();
+        const auto &ack = dynamic_cast<const NmGnbGtpToNgap &>(*cleanup);
+        REQUIRE(ack.ueReleased);
+        CHECK(ack.ueId == 1);
+        CHECK(ack.epoch == 7);
+        CHECK(ack.transaction == releaseToken);
+        f.dispatchGtpResult(std::move(cleanup));
+        CHECK(f.contextPresent());
+        CHECK(f.noSctp());
+        f.rrcAck(releaseToken);
+        CHECK_FALSE(f.contextPresent());
+        CHECK(f.pending() == 0);
+        CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
+        CHECK(f.noSctp());
+        CHECK(f.noPendingGtpWork());
+
+        // Numeric TEID reuse under a distinct owner witnesses cleanup via the same admission path.
+        // This does not exercise the production TEID allocator or send a user-plane packet.
+        f.addGtpOwner(3, 9);
+        f.queueGtpSetup(3, 9, 42, siblingTeid);
+        auto conflict = f.stepGtpAndTakeResult();
+        CHECK_FALSE(dynamic_cast<const NmGnbGtpToNgap &>(*conflict).accepted);
+        f.queueGtpSetup(3, 9, 43, targetTeid);
+        auto restored = f.stepGtpAndTakeResult();
+        CHECK(dynamic_cast<const NmGnbGtpToNgap &>(*restored).accepted);
+    }
 }
