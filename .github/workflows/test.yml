@@ -361,6 +361,10 @@ jobs:
           sudo test -c /dev/net/tun
           sudo python3 tools/nr-deterministic-integration.py cmake-build-witness-ci witness-pos --full-bearer --scenario release-during-pending-activity --repeat 3 | tee witness-pos.log
           sudo python3 tools/nr-deterministic-integration.py cmake-build-witness-ci witness-neg --full-bearer --scenario release-after-setup-failure --repeat 1 | tee witness-neg.log
+          # The harness runs as root (netns/TUN) and writes root-owned evidence dirs (incl. the 0600 oracle key). Hand
+          # them back to the unprivileged runner so the next steps can write validator.json without sudo, and so the
+          # whitelisted-artifact upload never has to read the 0600 key.
+          sudo chown -R "$(id -u):$(id -g)" witness-pos witness-neg
       - name: Validate witness per run with the shared predicate
         timeout-minutes: 10
         run: |
@@ -377,8 +381,14 @@ jobs:
         with:
           name: nr-witness-acceptance
           path: |
-            witness-pos/
-            witness-neg/
+            witness-pos/**/manifest.json
+            witness-pos/**/ngap-witness.jsonl
+            witness-pos/**/peer.log
+            witness-pos/**/validator.json
+            witness-neg/**/manifest.json
+            witness-neg/**/ngap-witness.jsonl
+            witness-neg/**/peer.log
+            witness-neg/**/validator.json
             witness-pos.log
             witness-neg.log
             witness-selftest.log
