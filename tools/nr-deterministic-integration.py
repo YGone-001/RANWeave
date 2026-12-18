@@ -386,6 +386,9 @@ def verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, 
 
 
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
+    # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
+    # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
+    run_id = f"{scenario}-{os.getpid()}-{output.name}"
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
     if socket.if_nameindex() != [(1, "lo")]:
@@ -415,7 +418,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
         if scenario in (*IDLE_SCENARIOS, *REGISTRATION_SCENARIOS, *FAILURE_SCENARIOS) and kind == "ue":
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
-        if scenario in PENDING_ACTIVITY_SCENARIOS and kind == "ue":
+        if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS) and kind == "ue":
             # Only Alpha: Beta is never established in this campaign, so drop it to avoid an unrelated pending session
             # retrying after the release (Alpha is established and deliberately retained in CM-IDLE).
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
@@ -434,6 +437,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
 
     def start(binary, log, *args, input_pipe=False):
         environment = os.environ.copy()
+        environment["RANWEAVE_NR_RUN_ID"] = run_id
+        if binary == "nr-gnb":
+            environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
         environment.pop("RANWEAVE_NR_FIXTURE_DATA_SCENARIO", None)
         environment.pop("RANWEAVE_NR_FIXTURE_CELL_CHANGE", None)
@@ -466,7 +472,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # The relay keys its behaviour off the scenario name. The pending-activity campaign needs the relay to hold the
         # gNB's RRCReconfiguration (touching rrc-config-pending) so the setup transaction stays genuinely pending while
         # the peer injects the UE Context Release Command.
-        relay_scenario = "drb-timeout" if scenario in NEGATIVE_ORDER_SCENARIOS else scenario
+        relay_scenario = scenario
         relay = cleanup.enter_context(Relay(output, relay_scenario, full,
                                             runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
         ip_socket = None
@@ -555,16 +561,18 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log, gnb)
             return
         if scenario in NEGATIVE_ORDER_SCENARIOS:
-            # Negative control: with the relay in drb-timeout mode the DRB setup fails (the gNB's reconfiguration times
-            # out) and the relay never touches rrc-config-pending, so the pending window cannot open. The peer must
-            # report the oracle rejecting the old "setup fails first, then release" ordering and must never emit
-            # NR-PENDING-AT-RELEASE. The gNB log must show the failed reconfiguration (the failed-to-setup path).
-            wait_for(peer, peer_log, "NR-PENDING-ORACLE-REJECTED no-pending-marker", 20)
+            # WP-B same-oracle negative control: the target setup fails first (a decodable failed-to-setup Response is
+            # consumed), then a full UE Context Release Command is accepted and completes normally. The SHARED pending
+            # predicate must reject because no pending data transaction existed at acceptance; case_ok (the release ran
+            # to a normal terminal outcome) and the pending predicate are two distinct returns. The witness validator
+            # (tools/nr_pending_release_witness.py --mode negative) checks the acceptance-point truth.
+            wait_for(peer, peer_log, "NR-SETUP-FAILED-BEFORE-RELEASE", 60)
+            wait_for(peer, peer_log, "NR-RELEASE-AFTER-FAILURE-COMPLETE", 30)
             peer_evidence = read_log(peer_log)
             require("NR-PENDING-AT-RELEASE" not in peer_evidence,
-                    "negative control wrongly observed the pending marker after a failed setup")
-            require("timed out" in read_log(gnb_log),
-                    "negative control did not observe the failed DRB reconfiguration (expected gNB timeout)")
+                    "negative control wrongly opened a pending window after a failed setup")
+            require("NR-RELEASE-AFTER-FAILURE-AUDIT complete=1" in peer_evidence,
+                    "negative control release did not complete normally (case_ok)")
             stop(ue)
             stop(gnb)
             peer.stdin.write(b"q")

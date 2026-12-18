@@ -370,6 +370,14 @@ class Relay:
                 self.changed.add("pending-observed")
                 (self.reference.parent / "rrc-config-pending").touch(exist_ok=False)
             return ()
+        if self.scenario == "release-after-setup-failure" and direction == 0 and \
+                self._is_reconfiguration_complete(direction, epoch, sn):
+            # WP-B negative control: DROP the UE's RRCReconfigurationComplete (no forward, no buffer, no marker) so the
+            # gNB's DRB setup times out and settles as a failure BEFORE the release. The peer then consumes the
+            # decodable failed-to-setup Response and sends a full UE Context Release; the acceptance witness shows that
+            # no pending data transaction existed at acceptance.
+            self.record("release-after-setup-failure", direction, sn)
+            return ()
         if self.scenario == "drb-release-config" and direction == 1:
             if sn == 4 and "config-forwarded" not in self.changed:
                 if len(self.held_config) >= 16:

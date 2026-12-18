@@ -50,6 +50,40 @@
 #include <asn/ngap/ASN_NGAP_UEContextReleaseComplete.h>
 #include <asn/ngap/ASN_NGAP_UEContextReleaseRequest.h>
 
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+#include <cstdlib>
+#include <fcntl.h>
+#include <sstream>
+#include <string>
+#include <unistd.h>
+
+namespace
+{
+// Test-only, read-only witness sink. Compiled only into an isolated witness build (RANWEAVE_NGAP_RELEASE_WITNESS) and
+// inert unless RANWEAVE_NGAP_WITNESS_FILE is set. It appends one JSON line per witnessed event at the production NGAP
+// task's single-threaded dispatch point and never mutates a protocol decision, payload, timer or routing choice.
+void EmitReleaseWitness(const std::string &json)
+{
+    const char *path = std::getenv("RANWEAVE_NGAP_WITNESS_FILE");
+    if (path == nullptr || *path == '\0')
+        return;
+    const int fd = ::open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    if (fd < 0)
+        return;
+    const std::string line = json + "\n";
+    ssize_t ignored = ::write(fd, line.data(), line.size());
+    (void)ignored;
+    ::close(fd);
+}
+
+std::string WitnessRunId()
+{
+    const char *r = std::getenv("RANWEAVE_NR_RUN_ID");
+    return r != nullptr ? std::string(r) : std::string();
+}
+} // namespace
+#endif
+
 namespace nr::gnb
 {
 
@@ -362,6 +396,36 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
     pending.amfId = ue->associatedAmfId;
     m_pendingRelease.emplace(ue->ctxId, pending);
 
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+    {
+        // Read the still-live pending data transaction BEFORE it is cancelled: this is the acceptance-point truth.
+        const auto pit = m_pendingData.find(ue->ctxId);
+        std::ostringstream j;
+        j << "{\"run_id\":\"" << WitnessRunId() << "\",\"event\":\"release_accept\""
+          << ",\"assoc\":" << ue->associatedAmfId << ",\"ran_id\":" << ue->ranUeNgapId
+          << ",\"amf_id\":" << ue->amfUeNgapId << ",\"ctx_id\":" << ue->ctxId
+          << ",\"radio_epoch\":" << ue->radioEpoch << ",\"release_token\":" << pending.token;
+        if (pit != m_pendingData.end())
+        {
+            const auto &pd = pit->second;
+            j << ",\"pending\":{\"exists\":true,\"data_token\":" << pd.token
+              << ",\"data_epoch\":" << pd.epoch
+              << ",\"awaiting_gtp\":" << (pd.awaitingGtp ? "true" : "false") << ",\"psi\":[";
+            bool first = true;
+            for (const auto &s : pd.additions)
+            {
+                j << (first ? "" : ",") << s.psi;
+                first = false;
+            }
+            j << "]}";
+        }
+        else
+            j << ",\"pending\":{\"exists\":false}";
+        j << "}";
+        EmitReleaseWitness(j.str());
+    }
+#endif
+
     // A UE Context Release cancels any in-flight PDU session setup/modify data transaction for this UE. The RRC task
     // reports the cancelled reconfiguration back through completeData; without erasing the pending entry that late
     // DRB_RESULT would re-enter completeData and emit a stray Setup Response (and could re-commit a queued GTP batch)
@@ -389,6 +453,11 @@ void NgapTask::completeReleaseFromRrc(const NmGnbRrcToNgap &result)
         it->second.epoch != result.radioEpoch)
         return; // stale or duplicate acknowledgement: never completes another/newer release
     it->second.rrcDone = true;
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+    EmitReleaseWitness("{\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"rrc_ack\",\"ctx_id\":" +
+        std::to_string(result.ueId) + ",\"release_token\":" + std::to_string(result.transaction) +
+        ",\"radio_epoch\":" + std::to_string(result.radioEpoch) + "}");
+#endif
     finishReleaseIfComplete(result.ueId);
 }
 
@@ -399,6 +468,11 @@ void NgapTask::completeReleaseFromGtp(const NmGnbGtpToNgap &result)
         it->second.epoch != result.epoch)
         return;
     it->second.gtpDone = true;
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+    EmitReleaseWitness("{\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"gtp_ack\",\"ctx_id\":" +
+        std::to_string(result.ueId) + ",\"release_token\":" + std::to_string(result.transaction) +
+        ",\"radio_epoch\":" + std::to_string(result.epoch) + "}");
+#endif
     finishReleaseIfComplete(result.ueId);
 }
 
@@ -417,6 +491,11 @@ void NgapTask::finishReleaseIfComplete(int ueId)
     // Both cleanups confirmed. Send Release Complete with the original identifiers while the context still exists.
     auto *response = asn::ngap::NewMessagePdu<ASN_NGAP_UEContextReleaseComplete>({});
     sendNgapUeAssociated(ueId, response);
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+    EmitReleaseWitness("{\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"release_complete\",\"ctx_id\":" +
+        std::to_string(ueId) + ",\"release_token\":" + std::to_string(it->second.token) +
+        ",\"radio_epoch\":" + std::to_string(it->second.epoch) + "}");
+#endif
     m_pendingRelease.erase(it);
     deleteUeContext(ueId);
 }

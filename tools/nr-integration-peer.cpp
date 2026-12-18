@@ -1749,31 +1749,31 @@ int main(int argc, char **argv)
                                   scenario == "drb-unsupported-rlc";
         if (pendingActivity)
         {
-            // This campaign establishes only Alpha (the harness removes Beta). The UE sends its PDU session
-            // establishment request; the AMF answers it with an explicit AMF-initiated DRB setup, sending the Setup
-            // Request without awaiting the terminal Response. The relay holds the UE's RRCReconfigurationComplete
-            // toward the gNB, so the DRB setup transaction stays genuinely pending (session established, access not yet
-            // confirmed) with no Setup Response; the release is injected into this real pending window.
             const int pti = nas.receiveEstablishment(1, "alpha");
-            nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
+            const char *runIdEnv = std::getenv("RANWEAVE_NR_RUN_ID");
+            const std::string runId = runIdEnv ? runIdEnv : "";
             if (dataScenario && std::strcmp(dataScenario, "release-after-setup-failure") == 0)
             {
-                // Negative control: with the relay in drb-timeout mode the setup fails (the gNB's reconfiguration times
-                // out) and the pending marker never appears. Poll boundedly and report the oracle rejecting the old
-                // "setup fails first, then release" ordering, then wait for the harness to stop the peers (staying
-                // alive avoids a gNB send to a closed association).
-                const auto deadline = std::chrono::steady_clock::now() + 3s;
-                while (std::chrono::steady_clock::now() < deadline)
-                {
-                    require(!std::filesystem::exists("rrc-config-pending"),
-                            "post-failure ordering wrongly produced a pending marker");
-                    std::this_thread::sleep_for(10ms);
-                }
-                std::cout << "NR-PENDING-ORACLE-REJECTED no-pending-marker" << std::endl;
+                // WP-B negative control: consume a decodable failed-to-setup Response for the SAME target PSI, then send
+                // a full UE Context Release Command and require a normal barrier/Complete. The gNB acceptance witness
+                // must show NO pending data transaction (target already terminal); the shared pending predicate rejects
+                // while the release itself runs to a normal terminal outcome. case_ok and pending_predicate are distinct.
+                nas.establish(1, pti, "alpha", OctetString::FromHex("0a460102"), full, "drb-timeout");
+                std::cout << "NR-SETUP-FAILED-BEFORE-RELEASE run_id=" << runId << std::endl;
+                n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
+                const auto audit = n2.awaitUniqueReleaseComplete();
+                std::cout << "NR-RELEASE-AFTER-FAILURE-AUDIT " << audit << std::endl;
+                std::cout << "NR-RELEASE-AFTER-FAILURE-COMPLETE run_id=" << runId << std::endl;
                 require(std::cin.get() == 'q', "negative-order cleanup acknowledgement missing");
                 return 0;
             }
+            // Positive: AMF-initiated DRB setup without awaiting the terminal Response; the relay holds the UE's
+            // RRCReconfigurationComplete toward the gNB so the setup transaction stays genuinely pending and only then
+            // is the UE Context Release Command injected into the real pending window.
+            nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
             waitForFixtureEvent("rrc-config-pending");
+            std::cout << "NR-PEER-RELEASE run_id=" << runId << " ran=" << n2.ranIdValue()
+                      << " amf=" << N2::fixtureAmfId() << " stream=" << n2.ueStreamValue() << std::endl;
             std::cout << "NR-PENDING-AT-RELEASE observed=1" << std::endl;
             n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
             const auto audit = n2.awaitUniqueReleaseComplete();

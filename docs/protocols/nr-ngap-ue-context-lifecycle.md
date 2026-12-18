@@ -109,20 +109,26 @@ proves AMF-association-scoped identity isolation on the real gNB.
 - **Legacy (non-bearer-aware) UE Context Release is verified** multiprocess (scenario `release-legacy`, isolated 3/3):
   the same completion barrier applies on the real legacy profile (empty fixture profile, no RLS bearer), the Release
   Complete is correctly addressed and sent only after both actual cleanup acknowledgements, and no context is leaked.
-- **Release during pending activity is multiprocess verified with a reinforced, falsifiable oracle** (scenario
-  `release-during-pending-activity`, isolated 3/3 plus ASan/UBSan and Coverage). Corpus correction: the previous
-  implementation reused the `drb-timeout` mechanism, whose relay *dropped* the uplink RRCReconfigurationComplete and
-  forced the setup to *fail* before the Release Command was sent (a "release after failure" ordering, not a pending
-  overlap). The corrected mechanism sends the PDU Session Resource Setup Request without awaiting its terminal Response,
-  the relay *holds* (does not drop) the UE's RRCReconfigurationComplete so the gNB's DRB setup transaction stays genuinely
-  pending with no Setup Response, and only then injects a valid UE Context Release Command. A strict full-window audit
-  requires exactly one correctly addressed Release Complete, counts any interleaved UE Context Release Request, and
-  rejects a duplicate Complete or any PDU Session Resource Setup Response from the cancelled transaction. The retained
-  session returns to CM-IDLE with no stale delivery/TEID reinstallation. A production defect was found and fixed:
-  `NgapTask::beginContextRelease` now cancels the UE's in-flight `m_pendingData` transaction, so the RRC task's late
-  failure result becomes a no-op instead of emitting a stray Setup Response. A dedicated negative control
-  (`release-after-setup-failure`, relay in `drb-timeout` mode) proves the pending oracle **rejects** the old
-  "setup fails first, then release" ordering (`NR-PENDING-ORACLE-REJECTED`, no `NR-PENDING-AT-RELEASE`).
+- **Release during pending activity: acceptance-point witness + same-oracle positive/negative — isolated; user-plane
+  live-resource control PARTIAL** (scenarios `release-during-pending-activity` 3/3 and `release-after-setup-failure` 1/1,
+  plus ASan/UBSan and Coverage; witness build `RANWEAVE_NGAP_RELEASE_WITNESS=ON`, default off). The gNB appends a
+  read-only witness line at the real release-acceptance point (`beginContextRelease`, before the pending data
+  transaction is cancelled) and at the RRC-ack, GTP-ack and Release-Complete points. A shared validator
+  (`tools/nr_pending_release_witness.py`) joins the witness to the peer-decoded N2 evidence of the SAME `run_id` and
+  applies ONE pending predicate: the positive scenario requires it true (the gNB still held a matching pending data
+  transaction when it accepted the Release Command) while the negative control requires it false with an explicit reason
+  (`no_pending_data_transaction`), and separately that the release itself reached a normal terminal outcome (`case_ok`).
+  Corpus correction kept: the previous `drb-timeout` reuse *dropped* the completion and released only *after* failure;
+  the corrected positive path *holds* it so the transaction is genuinely pending, and positive and negative now go
+  through the same acceptance-point predicate. Deterministic unit tests prove the acceptance-point cancellation and that
+  a late RRC DRB result for the cancelled transaction is a no-op (no Setup Response, no resurrection) and does not block
+  the barrier. **HONESTY / LIMITS:** the earlier blanket "no stale delivery / TEID reinstallation" claim is
+  **downgraded to PARTIAL** — this round proves the NGAP data transaction is cancelled and a late RRC result is inert,
+  but it does **not** run an independent protected user-plane (D10) positive control, nor snapshot live
+  GTP/RRC/AS/limiter indices before/after the release, so user-plane stale-delivery immunity is NOT_OBSERVED. The bounded
+  observation is the peer's 600 ms post-Complete quiet window under a 15 s hard deadline; "a required late event was
+  actually processed before the quiet window" is not yet event-sourced. `release-after-setup-failure` must no longer be
+  cited as proof of the data plane.
 - **Internal UE context ID actual reuse:** `BLOCKED_BY_DESIGN`. The gNB internal UE id is allocated by
   `src/nr/gnb/rls/udp_task.cpp` (`int ueId = ++m_newIdCounter;`, initialised once and never reset), so it is never reused
   within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id

@@ -30,6 +30,11 @@ endif ()
 # Instruments the first-party libraries for gcov; meant for a Debug build. Applied once the targets exist, below.
 option(RANWEAVE_COVERAGE "Instrument the first-party code for coverage reports" OFF)
 
+# Test-only, read-only witness sink for the NGAP UE Context Release acceptance point. Default OFF: release builds carry
+# no witness code. When ON, the gNB appends structured JSON lines to $RANWEAVE_NGAP_WITNESS_FILE at the real
+# release-acceptance / RRC-ack / GTP-ack / Release-Complete points. It never changes a protocol decision.
+option(RANWEAVE_NGAP_RELEASE_WITNESS "Enable the read-only NGAP release witness sink for isolated tests" OFF)
+
 #################### SUB DIRECTORIES ####################
 
 add_subdirectory(src/ext)

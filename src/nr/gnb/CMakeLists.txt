@@ -22,3 +22,7 @@ target_link_libraries(gnb PUBLIC
     asn-ngap
     asn-rrc
 )
+
+if(RANWEAVE_NGAP_RELEASE_WITNESS)
+    target_compile_definitions(gnb PRIVATE RANWEAVE_NGAP_RELEASE_WITNESS=1)
+endif()

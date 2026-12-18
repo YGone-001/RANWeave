@@ -58,6 +58,16 @@ struct NgapContextProbe
         return it == task.m_pendingRelease.end() ? 0 : it->second.token;
     }
     static size_t pendingCount(NgapTask &task) { return task.m_pendingRelease.size(); }
+    // Seed/observe a genuine pending data transaction so the release cancellation and late-result isolation can be
+    // asserted deterministically on the real NgapTask dispatch (not by wall-clock time or log strings).
+    static void seedPendingData(NgapTask &task, int ueId, uint64_t token, uint64_t epoch)
+    {
+        NgapTask::PendingData pd;
+        pd.token = token;
+        pd.epoch = epoch;
+        task.m_pendingData[ueId] = std::move(pd);
+    }
+    static bool hasPendingData(NgapTask &task, int ueId) { return task.m_pendingData.count(ueId) != 0; }
 };
 
 } // namespace nr::gnb
@@ -308,6 +318,7 @@ class NgapReleaseFixture
     }
     bool contextPresent() { return NgapContextProbe::byId(ngap, 1) != nullptr; }
     size_t pending() { return NgapContextProbe::pendingCount(ngap); }
+    NgapTask &task() { return ngap; }
     bool noSctp() { return NtsTaskDriver::take(sctp) == nullptr; }
     int takeReleaseComplete()
     {
@@ -420,4 +431,38 @@ TEST_CASE("nr/gnb/ngap: same internal id recreation isolates stale acknowledgeme
     CHECK_FALSE(f.contextPresent());
     CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
     CHECK(f.pending() == 0);
+}
+
+TEST_CASE("nr/gnb/ngap: release cancels the pending data transaction and a late DRB result is a no-op")
+{
+    // D05/D06 at the deterministic component layer: a genuine pending data transaction exists at the acceptance point,
+    // the release cancels it, and a late RRC DRB result for the cancelled transaction neither emits a Setup Response
+    // nor resurrects state, and does not block the normal barrier/Complete.
+    NgapReleaseFixture f;
+    NgapContextProbe::seedPendingData(f.task(), 1, 4242, 7);
+    REQUIRE(NgapContextProbe::hasPendingData(f.task(), 1));
+    const uint64_t token = f.begin(); // beginContextRelease observes then cancels (erases) the pending data transaction
+    CHECK(token != 0);
+    CHECK_FALSE(NgapContextProbe::hasPendingData(f.task(), 1)); // acceptance-point cancellation observed
+
+    // A late DRB result for the cancelled transaction must be a no-op: no Setup Response, no resurrection.
+    {
+        auto m = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::DRB_RESULT);
+        m->ueId = 1;
+        m->radioEpoch = 7;
+        m->transaction = 4242;
+        m->securityAccepted = false;
+        f.task().push(std::move(m));
+        REQUIRE(NtsTaskDriver::runOnce(f.task()));
+    }
+    CHECK(f.noSctp());         // no PDU Session Resource Setup Response emitted for the cancelled transaction
+    CHECK(f.contextPresent()); // context still present: the release is awaiting both ACKs (late result did not block)
+
+    // The release still completes normally with exactly one correctly addressed Release Complete.
+    CHECK(f.takeRrcRequest() == token);
+    CHECK(f.takeGtpRequest() == token);
+    f.rrcAck(token);
+    f.gtpAck(token);
+    CHECK_FALSE(f.contextPresent());
+    CHECK(f.takeReleaseComplete() == ASN_NGAP_ProcedureCode_id_UEContextRelease);
 }
