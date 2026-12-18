@@ -99,6 +99,9 @@ class N2
     };
     mutable std::optional<Deferred> deferred;
     mutable bool modifying{};
+    // Set by sessionSetup(reject=true) to the PSI actually decoded from the failed-to-setup item, so the peer can emit
+    // the real decoded value (never a constant) for a fail-closed negative control.
+    mutable int m_lastFailedPsi{-1};
 
     void send(const Pdu &pdu, uint16_t stream) const
     {
@@ -283,6 +286,7 @@ class N2
     uint32_t ranIdValue() const { return ranId; }
     static uint64_t fixtureAmfId() { return amfId; }
     uint16_t ueStreamValue() const { return ueStream; }
+    int lastFailedPsi() const { return m_lastFailedPsi; }
     bool dataReady(int timeout) const { return readable(fd, timeout); }
     void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;
     void expectReleaseComplete() const;

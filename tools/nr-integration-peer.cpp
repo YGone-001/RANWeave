@@ -289,6 +289,7 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
         const auto *failedItem = failure->PDUSessionResourceFailedToSetupListSURes.list.array[0];
         require(failedItem != nullptr && failedItem->pDUSessionID == psi,
                 "failed-to-setup item PSI does not equal the requested target PSI");
+        m_lastFailedPsi = static_cast<int>(failedItem->pDUSessionID);
         return 0;
     }
     require(!failure && success && success->PDUSessionResourceSetupListSURes.list.count == 1,
@@ -570,14 +571,16 @@ void N2::expectReleaseCompleteTolerant() const
 
 std::string N2::awaitUniqueReleaseComplete() const
 {
-    // Strict full-window audit: keep decoding N2 records on this association until a bounded quiet window follows the
-    // single expected UE Context Release Complete. Classify PDU type, procedure, UE identity and SCTP stream; count
-    // any interleaved gNB-initiated UE Context Release Request; and reject a duplicate Complete, an unexpected
-    // message, or any PDU Session Setup Response (the cancelled DRB transaction must never surface one).
+    // Fail-closed finite-window audit: after the single expected Complete, prove a full nominal quiet window on ONE
+    // monotonic clock. Record actual duration, end reason and unexpected count so a third party can recompute whether
+    // the window was complete or cut early. Interleaved UE Context Release Requests are classified (not unexpected); a
+    // duplicate Complete, an unexpected message, or any post-release Setup Response fails the run.
     int complete = 0;
     int releaseRequest = 0;
     int unexpected = 0;
+    const char *endReason = "no_complete";
     const auto hardDeadline = std::chrono::steady_clock::now() + 15s;
+    std::optional<std::chrono::steady_clock::time_point> completeAt;
     std::optional<std::chrono::steady_clock::time_point> quietUntil;
     while (std::chrono::steady_clock::now() < hardDeadline)
     {
@@ -587,13 +590,19 @@ std::string N2::awaitUniqueReleaseComplete() const
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
                 *quietUntil - std::chrono::steady_clock::now()).count();
             if (left <= 0)
+            {
+                endReason = "quiet_full";
                 break;
+            }
             waitMs = static_cast<int>(left);
         }
         if (!readable(fd, waitMs))
         {
             if (quietUntil)
-                break; // bounded quiet window after the single Complete elapsed
+            {
+                endReason = "quiet_full";
+                break; // full nominal quiet window after the single Complete elapsed
+            }
             continue;
         }
         uint8_t data[8192];
@@ -612,7 +621,8 @@ std::string N2::awaitUniqueReleaseComplete() const
             require(info.sinfo_stream == ueStream, "Release Complete arrived on the wrong SCTP stream");
             ++complete;
             require(complete == 1, "duplicate UE Context Release Complete in the pending-activity window");
-            quietUntil = std::chrono::steady_clock::now() + 600ms;
+            completeAt = std::chrono::steady_clock::now();
+            quietUntil = *completeAt + 600ms;
         }
         else if (category == 0x00 && procedure == 42)
         {
@@ -624,8 +634,6 @@ std::string N2::awaitUniqueReleaseComplete() const
         }
         else if (category == 0x20 && procedure == 29)
         {
-            // The release cancelled the DRB setup transaction; a Setup Response (success or failure) after the release
-            // command is an out-of-order emission and must fail the run rather than be tolerated.
             require(false, "DRB setup transaction surfaced a Setup Response during UE Context Release");
         }
         else
@@ -635,8 +643,17 @@ std::string N2::awaitUniqueReleaseComplete() const
     }
     require(complete == 1, "expected exactly one UE Context Release Complete within the release window");
     require(unexpected == 0, "unexpected NGAP message observed during the pending-activity release window");
+    int windowMs = 0;
+    if (completeAt)
+    {
+        windowMs = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - *completeAt).count());
+        if (std::strcmp(endReason, "quiet_full") != 0)
+            endReason = "hard_deadline";
+    }
     std::ostringstream summary;
-    summary << "complete=" << complete << " release-request=" << releaseRequest << " unexpected=" << unexpected;
+    summary << "complete=" << complete << " release-request=" << releaseRequest
+            << " unexpected=" << unexpected << " window_ms=" << windowMs << " end=" << endReason;
     return summary.str();
 }
 
@@ -1760,14 +1777,17 @@ int main(int argc, char **argv)
             const std::string runId = runIdEnv ? runIdEnv : "";
             if (dataScenario && std::strcmp(dataScenario, "release-after-setup-failure") == 0)
             {
-                // WP-B negative control: consume a decodable failed-to-setup Response for the SAME target PSI, then send
-                // a full UE Context Release Command and require a normal barrier/Complete. The gNB acceptance witness
-                // must show NO pending data transaction (target already terminal); the shared pending predicate rejects
-                // while the release itself runs to a normal terminal outcome. case_ok and pending_predicate are distinct.
+                // Fail-closed negative control: consume the ACTUALLY decoded failed-to-setup Response for the SAME target
+                // PSI (recorded before the Release is sent), then send a real Release and require a normal terminal
+                // outcome. Emit the real decoded failed PSI (not a constant) plus a post-send Release record so an
+                // offline reader can verify the failed item strictly precedes the send and equals the target.
                 nas.establish(1, pti, "alpha", OctetString::FromHex("0a460102"), full, "drb-timeout");
                 std::cout << "NR-SETUP-FAILED-BEFORE-RELEASE run_id=" << runId
-                          << " failed_psi=" << 1 << " target_psi=" << 1 << std::endl;
+                          << " failed_psi=" << n2.lastFailedPsi() << " target_psi=" << 1 << std::endl;
                 n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
+                std::cout << "NR-PEER-RELEASE run_id=" << runId << " ran=" << n2.ranIdValue()
+                          << " amf=" << N2::fixtureAmfId() << " stream=" << n2.ueStreamValue()
+                          << " psi=" << 1 << std::endl;
                 const auto audit = n2.awaitUniqueReleaseComplete();
                 std::cout << "NR-RELEASE-AFTER-FAILURE-AUDIT " << audit << std::endl;
                 std::cout << "NR-RELEASE-AFTER-FAILURE-COMPLETE run_id=" << runId << std::endl;

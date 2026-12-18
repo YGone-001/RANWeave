@@ -401,7 +401,7 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
         // Read the still-live pending data transaction BEFORE it is cancelled: this is the acceptance-point truth.
         const auto pit = m_pendingData.find(ue->ctxId);
         std::ostringstream j;
-        j << "{\"schema\":\"ngap-release-witness/2\",\"run_id\":\"" << WitnessRunId() << "\",\"event\":\"release_accept\""
+        j << "{\"schema\":\"ngap-release-witness/3\",\"run_id\":\"" << WitnessRunId() << "\",\"event\":\"release_accept\""
           << ",\"assoc\":" << ue->associatedAmfId << ",\"ran_id\":" << ue->ranUeNgapId
           << ",\"amf_id\":" << ue->amfUeNgapId << ",\"ctx_id\":" << ue->ctxId
           << ",\"radio_epoch\":" << ue->radioEpoch << ",\"release_token\":" << pending.token;
@@ -454,7 +454,7 @@ void NgapTask::completeReleaseFromRrc(const NmGnbRrcToNgap &result)
         return; // stale or duplicate acknowledgement: never completes another/newer release
     it->second.rrcDone = true;
 #ifdef RANWEAVE_NGAP_RELEASE_WITNESS
-    EmitReleaseWitness("{\"schema\":\"ngap-release-witness/2\",\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"rrc_ack\",\"ctx_id\":" +
+    EmitReleaseWitness("{\"schema\":\"ngap-release-witness/3\",\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"rrc_ack\",\"ctx_id\":" +
         std::to_string(result.ueId) + ",\"release_token\":" + std::to_string(result.transaction) +
         ",\"radio_epoch\":" + std::to_string(result.radioEpoch) + "}");
 #endif
@@ -469,7 +469,7 @@ void NgapTask::completeReleaseFromGtp(const NmGnbGtpToNgap &result)
         return;
     it->second.gtpDone = true;
 #ifdef RANWEAVE_NGAP_RELEASE_WITNESS
-    EmitReleaseWitness("{\"schema\":\"ngap-release-witness/2\",\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"gtp_ack\",\"ctx_id\":" +
+    EmitReleaseWitness("{\"schema\":\"ngap-release-witness/3\",\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"gtp_ack\",\"ctx_id\":" +
         std::to_string(result.ueId) + ",\"release_token\":" + std::to_string(result.transaction) +
         ",\"radio_epoch\":" + std::to_string(result.epoch) + "}");
 #endif
@@ -492,7 +492,7 @@ void NgapTask::finishReleaseIfComplete(int ueId)
     auto *response = asn::ngap::NewMessagePdu<ASN_NGAP_UEContextReleaseComplete>({});
     sendNgapUeAssociated(ueId, response);
 #ifdef RANWEAVE_NGAP_RELEASE_WITNESS
-    EmitReleaseWitness("{\"schema\":\"ngap-release-witness/2\",\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"release_complete\",\"ctx_id\":" +
+    EmitReleaseWitness("{\"schema\":\"ngap-release-witness/3\",\"run_id\":\"" + WitnessRunId() + "\",\"event\":\"release_complete\",\"ctx_id\":" +
         std::to_string(ueId) + ",\"release_token\":" + std::to_string(it->second.token) +
         ",\"radio_epoch\":" + std::to_string(it->second.epoch) + "}");
 #endif

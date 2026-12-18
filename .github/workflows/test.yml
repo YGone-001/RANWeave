@@ -365,16 +365,17 @@ jobs:
           # them back to the unprivileged runner so the next steps can write validator.json without sudo, and so the
           # whitelisted-artifact upload never has to read the 0600 key.
           sudo chown -R "$(id -u):$(id -g)" witness-pos witness-neg
-      - name: Validate witness per run with the shared predicate
+      - name: Validate witness batch with the shared predicate
         timeout-minutes: 10
         run: |
           set -euo pipefail
           PYTHONPATH=tools python3 tools/nr_witness_selftest.py | tee witness-selftest.log
           fail=0
           for r in witness-pos/run-*; do
-            python3 tools/nr_pending_release_witness.py --mode positive --manifest "$r/manifest.json" --witness "$r/ngap-witness.jsonl" --peer-log "$r/peer.log" | tee "$r/validator.json" || fail=1
+            python3 tools/nr_pending_release_witness.py --mode positive --manifest "$r/manifest.json" --witness "$r/ngap-witness.jsonl" --peer-log "$r/peer.log" > "$r/validator.json" 2>&1 || fail=1
           done
-          python3 tools/nr_pending_release_witness.py --mode negative --manifest witness-neg/run-1/manifest.json --witness witness-neg/run-1/ngap-witness.jsonl --peer-log witness-neg/run-1/peer.log | tee witness-neg/run-1/validator.json || fail=1
+          python3 tools/nr_pending_release_witness.py --mode negative --manifest witness-neg/run-1/manifest.json --witness witness-neg/run-1/ngap-witness.jsonl --peer-log witness-neg/run-1/peer.log > witness-neg/run-1/validator.json 2>&1 || fail=1
+          PYTHONPATH=tools python3 tools/nr_witness_batch.py --root-dir . | tee witness-batch.json || fail=1
           test "$fail" = 0
       - uses: actions/upload-artifact@v7
         if: always()
@@ -392,6 +393,7 @@ jobs:
             witness-pos.log
             witness-neg.log
             witness-selftest.log
+            witness-batch.json
 
   coverage:
     name: Coverage

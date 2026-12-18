@@ -129,19 +129,28 @@ proves AMF-association-scoped identity isolation on the real gNB.
   observation is the peer's 600 ms post-Complete quiet window under a 15 s hard deadline; "a required late event was
   actually processed before the quiet window" is not yet event-sourced. `release-after-setup-failure` must no longer be
   cited as proof of the data plane.
-  - **Target-transaction attribution + strict CI witness (schema `ngap-release-witness/2`)**: a read-only
+  - **Target-transaction attribution + fail-closed CI witness (schema `ngap-release-witness/3`)**: a read-only
     `setup_anchored` event is emitted at the real setup-registration point (`session.cpp`, before `m_pendingData.emplace`)
-    with the local data token/epoch and target PSI; the release-acceptance snapshot is joined to THAT anchor, so the
-    acceptance snapshot never proves "this is the original setup" by itself. The shared validator
-    (`tools/nr_pending_release_witness.py`, versioned schema) rejects bad JSON, unknown schema, missing/duplicate/
-    conflicting identity, missing ACK, Complete-before-ACK, cross-run reuse and a failed-item PSI that is not the target;
-    it outputs `evidence_valid / target_pending / case_ok / verdict / reason` and treats invalid evidence as INVALID
-    (never a "false" negative). Four evidence packages (3 positive + 1 negative), each with `manifest.json`
-    (case/mode/run/target PSI), `ngap-witness.jsonl` and the peer log, are re-checked per run and replayed offline in a
-    clean directory with the same validator. Default-OFF builds carry no witness code and keep the marker checks; the
-    witness build (`RANWEAVE_NGAP_RELEASE_WITNESS=ON`) is an additional CI step. Offline self-test
-    `tools/nr_witness_selftest.py` proves the old predicate (exists+epoch only) mis-accepts wrong PSI/token while the
-    new one rejects them.
+    with the local data token/epoch, owner (assoc/RAN/AMF/ctx) and target PSI; the acceptance snapshot is joined to THAT
+    anchor, so the acceptance snapshot never proves "this is the original setup" by itself. The shared validator
+    (`tools/nr_pending_release_witness.py`, schema v3) is fail-closed: it rejects bad JSON / unknown schema / missing or
+    duplicate/conflicting authoritative records; binds every ACK and the Complete to the same run_id AND owner ctx_id
+    AND token/epoch; requires the strict single-process order anchor < acceptance < each ACK < Complete; requires the
+    setup anchor to carry the SAME owner as the acceptance; and for the negative control requires the peer's actually
+    decoded failed-to-setup PSI (not a constant) to equal the target and to precede the Release send record. It records a
+    provable finite window (`window_ms`/`end`/`unexpected` on one monotonic clock); only `end=quiet_full` with
+    `window_ms >= nominal` (10 ms measurement slack) and zero unexpected passes — a truncated/hard-deadline window is
+    INVALID. It outputs `evidence_valid / target_pending / case_ok / verdict / reason`; invalid evidence is
+    INVALID/INSUFFICIENT, never a business "false". A v2 package is unknown-schema INSUFFICIENT and never a new-gate PASS.
+    `tools/nr_witness_batch.py` independently enforces exactly 3 positive + 1 negative, four unique run_ids,
+    manifest/dir mode agreement and full re-validation; `witness-pos/run-*` glob counts are never trusted. Default-OFF
+    builds carry no witness code and keep the marker checks; the witness build (`RANWEAVE_NGAP_RELEASE_WITNESS=ON`) is an
+    additional CI step. Offline self-test `tools/nr_witness_selftest.py` rejects the four previously-accepted invalid
+    synthetic inputs (cross-run/ctx ACK, substituted setup owner, ACK-before-acceptance, conflicting duplicate peer
+    records) plus missing-send / wrong-failed-PSI / truncated-window / old-schema. **CI root-cause correction:** the first
+    hosted red (run `50235796147`) was a **Permission denied** reading `ngap-witness.jsonl` / writing `validator.json`
+    (sudo-owned evidence dirs), not a 30-minute timeout; the fix hands those dirs back to the runner and whitelists the
+    upload.
 - **Internal UE context ID actual reuse:** `BLOCKED_BY_DESIGN`. The gNB internal UE id is allocated by
   `src/nr/gnb/rls/udp_task.cpp` (`int ueId = ++m_newIdCounter;`, initialised once and never reset), so it is never reused
   within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id
