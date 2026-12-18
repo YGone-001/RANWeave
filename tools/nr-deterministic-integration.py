@@ -389,6 +389,14 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
     run_id = f"{scenario}-{os.getpid()}-{output.name}"
+    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS):
+        # Versioned run manifest for the strict witness validator: states the case/mode/run and the target the four
+        # evidence packages are judged against. Only the witness-ON CI step consumes it; OFF runs keep their marker
+        # checks and remain unchanged.
+        witness_mode = "negative" if scenario in NEGATIVE_ORDER_SCENARIOS else "positive"
+        (output / "manifest.json").write_text(json.dumps({
+            "schema": "ngap-release-witness/2", "case": scenario, "mode": witness_mode,
+            "run_id": run_id, "target_psi": 1, "target_amf_id": 301}, indent=2))
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
     if socket.if_nameindex() != [(1, "lo")]:

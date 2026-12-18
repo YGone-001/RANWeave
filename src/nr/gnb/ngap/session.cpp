@@ -38,11 +38,40 @@
 #include <asn/ngap/ASN_NGAP_QosFlowSetupRequestList.h>
 #include <asn/ngap/ASN_NGAP_QosFlowWithCauseItem.h>
 
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+#include <cstdlib>
+#include <fcntl.h>
+#include <sstream>
+#include <string>
+#include <unistd.h>
+namespace
+{
+// Same read-only witness sink as context.cpp (separate TU, internal linkage). Used to anchor the *setup* that the later
+// release will be joined to: the local data token/epoch created at the real setup-registration point.
+void EmitReleaseWitness(const std::string &json)
+{
+    const char *path = std::getenv("RANWEAVE_NGAP_WITNESS_FILE");
+    if (path == nullptr || *path == '\0')
+        return;
+    const int fd = ::open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    if (fd < 0)
+        return;
+    const std::string line = json + "\n";
+    ssize_t ignored = ::write(fd, line.data(), line.size());
+    (void)ignored;
+    ::close(fd);
+}
+std::string WitnessRunId()
+{
+    const char *r = std::getenv("RANWEAVE_NR_RUN_ID");
+    return r != nullptr ? std::string(r) : std::string();
+}
+} // namespace
+#endif
+
 namespace nr::gnb
 {
 
-// Tells if the given standardised 5QI value is mapped to a GBR or to a delay critical GBR resource type.
-// (See 3GPP TS 23.501, Table 5.7.4-1)
 static bool IsGbrFiveQi(int64_t fiveQi)
 {
     return (fiveQi >= 1 && fiveQi <= 4) || (fiveQi >= 65 && fiveQi <= 67) || (fiveQi >= 71 && fiveQi <= 76) ||
@@ -385,6 +414,27 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
         configure->dedicatedNas = std::move(dedicatedNas);
         for (const auto &session : pending.additions)
             configure->dataAdds.emplace_back(session.resource->psi, session.resource->radioBinding.map.flow);
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+        {
+            // Independent setup anchor: the local setup data token/epoch created at this real registration point, with
+            // the exact target PSI(s) and owner. The release-acceptance witness is later joined to THIS anchor, so the
+            // acceptance snapshot is not used to prove "this is the original setup".
+            std::ostringstream j;
+            j << "{\"schema\":\"ngap-release-witness/2\",\"run_id\":\"" << WitnessRunId()
+              << "\",\"event\":\"setup_anchored\",\"assoc\":" << ue->associatedAmfId
+              << ",\"ran_id\":" << ue->ranUeNgapId << ",\"amf_id\":" << ue->amfUeNgapId
+              << ",\"ctx_id\":" << ue->ctxId << ",\"data_token\":" << pending.token
+              << ",\"data_epoch\":" << pending.epoch << ",\"psi\":[";
+            bool first = true;
+            for (const auto &session : pending.additions)
+            {
+                j << (first ? "" : ",") << session.psi;
+                first = false;
+            }
+            j << "]}";
+            EmitReleaseWitness(j.str());
+        }
+#endif
         m_pendingData.emplace(ue->ctxId, std::move(pending));
         m_base->rrcTask->push(std::move(configure));
         return;

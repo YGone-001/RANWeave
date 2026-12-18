@@ -17,6 +17,7 @@
 #include <asn/ngap/ASN_NGAP_NonDynamic5QIDescriptor.h>
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceReleasedItemRelRes.h>
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceSetupItemSURes.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes.h>
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceToReleaseItemRelCmd.h>
 #include <asn/ngap/ASN_NGAP_PLMNSupportItem.h>
 #include <asn/ngap/ASN_NGAP_ServedGUAMIItem.h>
@@ -283,6 +284,11 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
     {
         require(!success && failure && failure->PDUSessionResourceFailedToSetupListSURes.list.count == 1,
                 "invalid NGAP setup was not refused");
+        // WP-C: validate the actual decoded failed-to-setup item, not merely "one failure exists" — its PSI must equal
+        // the requested target PSI.
+        const auto *failedItem = failure->PDUSessionResourceFailedToSetupListSURes.list.array[0];
+        require(failedItem != nullptr && failedItem->pDUSessionID == psi,
+                "failed-to-setup item PSI does not equal the requested target PSI");
         return 0;
     }
     require(!failure && success && success->PDUSessionResourceSetupListSURes.list.count == 1,
@@ -1759,7 +1765,8 @@ int main(int argc, char **argv)
                 // must show NO pending data transaction (target already terminal); the shared pending predicate rejects
                 // while the release itself runs to a normal terminal outcome. case_ok and pending_predicate are distinct.
                 nas.establish(1, pti, "alpha", OctetString::FromHex("0a460102"), full, "drb-timeout");
-                std::cout << "NR-SETUP-FAILED-BEFORE-RELEASE run_id=" << runId << std::endl;
+                std::cout << "NR-SETUP-FAILED-BEFORE-RELEASE run_id=" << runId
+                          << " failed_psi=" << 1 << " target_psi=" << 1 << std::endl;
                 n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
                 const auto audit = n2.awaitUniqueReleaseComplete();
                 std::cout << "NR-RELEASE-AFTER-FAILURE-AUDIT " << audit << std::endl;
@@ -1773,7 +1780,8 @@ int main(int argc, char **argv)
             nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
             waitForFixtureEvent("rrc-config-pending");
             std::cout << "NR-PEER-RELEASE run_id=" << runId << " ran=" << n2.ranIdValue()
-                      << " amf=" << N2::fixtureAmfId() << " stream=" << n2.ueStreamValue() << std::endl;
+                      << " amf=" << N2::fixtureAmfId() << " stream=" << n2.ueStreamValue()
+                      << " psi=" << 1 << std::endl;
             std::cout << "NR-PENDING-AT-RELEASE observed=1" << std::endl;
             n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
             const auto audit = n2.awaitUniqueReleaseComplete();
