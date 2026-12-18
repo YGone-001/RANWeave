@@ -129,18 +129,20 @@ proves AMF-association-scoped identity isolation on the real gNB.
   observation is the peer's 600 ms post-Complete quiet window under a 15 s hard deadline; "a required late event was
   actually processed before the quiet window" is not yet event-sourced. `release-after-setup-failure` must no longer be
   cited as proof of the data plane.
-  - **Target-transaction attribution + fail-closed CI witness (schema `ngap-release-witness/3`)**: a read-only
+  - **Target-transaction attribution + provenance/scenario CI witness (schema `ngap-release-witness/4`)**: a read-only
     `setup_anchored` event is emitted at the real setup-registration point (`session.cpp`, before `m_pendingData.emplace`)
     with the local data token/epoch, owner (assoc/RAN/AMF/ctx) and target PSI; the acceptance snapshot is joined to THAT
     anchor, so the acceptance snapshot never proves "this is the original setup" by itself. The shared validator
-    (`tools/nr_pending_release_witness.py`, schema v3) is fail-closed: it rejects bad JSON / unknown schema / missing or
+    (`tools/nr_pending_release_witness.py`, schema v4) is fail-closed: it rejects bad JSON / unknown schema / missing or
     duplicate/conflicting authoritative records; binds every ACK and the Complete to the same run_id AND owner ctx_id
     AND token/epoch; requires the strict single-process order anchor < acceptance < each ACK < Complete; requires the
     setup anchor to carry the SAME owner as the acceptance; and for the negative control requires the peer's actually
     decoded failed-to-setup PSI (not a constant) to equal the target and to precede the Release send record. It records a
-    provable finite window (`window_ms`/`end`/`unexpected` on one monotonic clock); only `end=quiet_full` with
-    `window_ms >= nominal` (10 ms measurement slack) and zero unexpected passes — a truncated/hard-deadline window is
-    INVALID. It outputs `evidence_valid / target_pending / case_ok / verdict / reason`; invalid evidence is
+    provable finite window with single-peer-monotonic-ns endpoints (`window_start_ns`/`window_target_ns`/`window_hard_ns`/
+    `window_end_ns`); only `end=quiet_full`, quiet target reached within the 10 ms slack, and `end_ns <= hard_ns` (within
+    the 15 s hard budget) with zero unexpected passes; a truncated/hard-deadline/over-budget window is INVALID. It also
+    binds the peer SENT record (after a real send) before RECV, requires recv UE-id+sinfo_stream == accept owner and
+    sent stream, rejects a positive carrying a target failed record, and enforces canonical case/slot in the batch. It outputs `evidence_valid / target_pending / case_ok / verdict / reason`; invalid evidence is
     INVALID/INSUFFICIENT, never a business "false". A v2 package is unknown-schema INSUFFICIENT and never a new-gate PASS.
     `tools/nr_witness_batch.py` independently enforces exactly 3 positive + 1 negative, four unique run_ids,
     manifest/dir mode agreement and full re-validation; `witness-pos/run-*` glob counts are never trusted. Default-OFF
@@ -150,7 +152,8 @@ proves AMF-association-scoped identity isolation on the real gNB.
     records) plus missing-send / wrong-failed-PSI / truncated-window / old-schema. **CI root-cause correction:** the first
     hosted red (run `50235796147`) was a **Permission denied** reading `ngap-witness.jsonl` / writing `validator.json`
     (sudo-owned evidence dirs), not a 30-minute timeout; the fix hands those dirs back to the runner and whitelists the
-    upload.
+    upload. Old v3 packages are INSUFFICIENT and never a new-gate PASS; the earlier 599 ms samples stay under the old
+    590 ms floor and are not re-judged.
 - **Internal UE context ID actual reuse:** `BLOCKED_BY_DESIGN`. The gNB internal UE id is allocated by
   `src/nr/gnb/rls/udp_task.cpp` (`int ueId = ++m_newIdCounter;`, initialised once and never reset), so it is never reused
   within a live process; the RAN UE NGAP id (`++m_ueNgapIdCounter`) is likewise monotonic. Deterministic same-id

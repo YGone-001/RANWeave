@@ -395,7 +395,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # checks and remain unchanged.
         witness_mode = "negative" if scenario in NEGATIVE_ORDER_SCENARIOS else "positive"
         (output / "manifest.json").write_text(json.dumps({
-            "schema": "ngap-release-witness/3", "case": scenario, "mode": witness_mode,
+            "schema": "ngap-release-witness/4", "case": scenario, "mode": witness_mode, "slot": output.name,
             "run_id": run_id, "target_psi": 1, "target_amf_id": 301}, indent=2))
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")

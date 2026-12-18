@@ -420,7 +420,7 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             // the exact target PSI(s) and owner. The release-acceptance witness is later joined to THIS anchor, so the
             // acceptance snapshot is not used to prove "this is the original setup".
             std::ostringstream j;
-            j << "{\"schema\":\"ngap-release-witness/3\",\"run_id\":\"" << WitnessRunId()
+            j << "{\"schema\":\"ngap-release-witness/4\",\"run_id\":\"" << WitnessRunId()
               << "\",\"event\":\"setup_anchored\",\"assoc\":" << ue->associatedAmfId
               << ",\"ran_id\":" << ue->ranUeNgapId << ",\"amf_id\":" << ue->amfUeNgapId
               << ",\"ctx_id\":" << ue->ctxId << ",\"data_token\":" << pending.token

@@ -571,32 +571,43 @@ void N2::expectReleaseCompleteTolerant() const
 
 std::string N2::awaitUniqueReleaseComplete() const
 {
-    // Fail-closed finite-window audit: after the single expected Complete, prove a full nominal quiet window on ONE
-    // monotonic clock. Record actual duration, end reason and unexpected count so a third party can recompute whether
-    // the window was complete or cut early. Interleaved UE Context Release Requests are classified (not unexpected); a
-    // duplicate Complete, an unexpected message, or any post-release Setup Response fails the run.
+    // Fail-closed finite-window audit on ONE peer monotonic clock (nanoseconds, relative to this call's start). After
+    // the single expected Complete decode we require a full nominal 600ms quiet window that is ALWAYS bounded by the
+    // 15s hard deadline (each wait uses min(remaining quiet, remaining hard)), and record the real decoded receive
+    // UE-id pair + sinfo_stream plus the window endpoints so a third party can recompute start/target/hard/end.
+    const auto base = std::chrono::steady_clock::now();
+    const auto hardDeadline = base + 15s;
+    auto relNs = [&](std::chrono::steady_clock::time_point t) -> long long
+    {
+        return static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(t - base).count());
+    };
     int complete = 0;
     int releaseRequest = 0;
     int unexpected = 0;
     const char *endReason = "no_complete";
-    const auto hardDeadline = std::chrono::steady_clock::now() + 15s;
     std::optional<std::chrono::steady_clock::time_point> completeAt;
     std::optional<std::chrono::steady_clock::time_point> quietUntil;
+    long long recvRan = -1;
+    long long recvAmf = -1;
+    long long recvStream = -1;
     while (std::chrono::steady_clock::now() < hardDeadline)
     {
-        int waitMs = 500;
+        const auto now = std::chrono::steady_clock::now();
+        auto waitMs = std::chrono::duration_cast<std::chrono::milliseconds>(hardDeadline - now).count();
         if (quietUntil)
         {
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
-                *quietUntil - std::chrono::steady_clock::now()).count();
-            if (left <= 0)
+            const auto leftQuiet = std::chrono::duration_cast<std::chrono::milliseconds>(*quietUntil - now).count();
+            if (leftQuiet <= 0)
             {
                 endReason = "quiet_full";
                 break;
             }
-            waitMs = static_cast<int>(left);
+            if (leftQuiet < waitMs)
+                waitMs = leftQuiet;
         }
-        if (!readable(fd, waitMs))
+        if (waitMs < 1)
+            waitMs = 1;
+        if (!readable(fd, static_cast<int>(waitMs)))
         {
             if (quietUntil)
             {
@@ -617,8 +628,15 @@ std::string N2::awaitUniqueReleaseComplete() const
         const uint8_t procedure = data[1];
         if (category == 0x20 && procedure == 41)
         {
-            checkIds(pdu->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+            auto &comp = pdu->choice.successfulOutcome->value.choice.UEContextReleaseComplete;
+            checkIds(comp);
             require(info.sinfo_stream == ueStream, "Release Complete arrived on the wrong SCTP stream");
+            const auto *ranIe = asn::ngap::GetProtocolIe(&comp, ASN_NGAP_ProtocolIE_ID_id_RAN_UE_NGAP_ID);
+            const auto *amfIe = asn::ngap::GetProtocolIe(&comp, ASN_NGAP_ProtocolIE_ID_id_AMF_UE_NGAP_ID);
+            require(ranIe != nullptr && amfIe != nullptr, "Release Complete missing UE id IEs");
+            recvRan = static_cast<long long>(ranIe->RAN_UE_NGAP_ID);
+            recvAmf = static_cast<long long>(asn::GetUnsigned64(amfIe->AMF_UE_NGAP_ID));
+            recvStream = static_cast<long long>(info.sinfo_stream);
             ++complete;
             require(complete == 1, "duplicate UE Context Release Complete in the pending-activity window");
             completeAt = std::chrono::steady_clock::now();
@@ -643,17 +661,24 @@ std::string N2::awaitUniqueReleaseComplete() const
     }
     require(complete == 1, "expected exactly one UE Context Release Complete within the release window");
     require(unexpected == 0, "unexpected NGAP message observed during the pending-activity release window");
-    int windowMs = 0;
+    long long startNs = -1;
+    long long targetNs = -1;
+    const long long hardNs = relNs(hardDeadline);
+    const long long endNs = relNs(std::chrono::steady_clock::now());
     if (completeAt)
     {
-        windowMs = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - *completeAt).count());
+        startNs = relNs(*completeAt);
+        targetNs = startNs + 600LL * 1000 * 1000;
         if (std::strcmp(endReason, "quiet_full") != 0)
             endReason = "hard_deadline";
     }
     std::ostringstream summary;
     summary << "complete=" << complete << " release-request=" << releaseRequest
-            << " unexpected=" << unexpected << " window_ms=" << windowMs << " end=" << endReason;
+            << " unexpected=" << unexpected
+            << " window_start_ns=" << startNs << " window_target_ns=" << targetNs
+            << " window_hard_ns=" << hardNs << " window_end_ns=" << endNs
+            << " end=" << endReason
+            << " recv_ran=" << recvRan << " recv_amf=" << recvAmf << " recv_stream=" << recvStream;
     return summary.str();
 }
 
@@ -1783,7 +1808,8 @@ int main(int argc, char **argv)
                 // offline reader can verify the failed item strictly precedes the send and equals the target.
                 nas.establish(1, pti, "alpha", OctetString::FromHex("0a460102"), full, "drb-timeout");
                 std::cout << "NR-SETUP-FAILED-BEFORE-RELEASE run_id=" << runId
-                          << " failed_psi=" << n2.lastFailedPsi() << " target_psi=" << 1 << std::endl;
+                          << " failed_psi=" << n2.lastFailedPsi() << " target_psi=" << 1
+                          << " ran=" << n2.ranIdValue() << " amf=" << N2::fixtureAmfId() << std::endl;
                 n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
                 std::cout << "NR-PEER-RELEASE run_id=" << runId << " ran=" << n2.ranIdValue()
                           << " amf=" << N2::fixtureAmfId() << " stream=" << n2.ueStreamValue()
@@ -1799,11 +1825,12 @@ int main(int argc, char **argv)
             // is the UE Context Release Command injected into the real pending window.
             nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
             waitForFixtureEvent("rrc-config-pending");
+            std::cout << "NR-PENDING-AT-RELEASE observed=1" << std::endl;
+            n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
+            // Emit the SENT record only AFTER sendReleaseCommandFor returned success (a real send, not an intent).
             std::cout << "NR-PEER-RELEASE run_id=" << runId << " ran=" << n2.ranIdValue()
                       << " amf=" << N2::fixtureAmfId() << " stream=" << n2.ueStreamValue()
                       << " psi=" << 1 << std::endl;
-            std::cout << "NR-PENDING-AT-RELEASE observed=1" << std::endl;
-            n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
             const auto audit = n2.awaitUniqueReleaseComplete();
             std::cout << "NR-PENDING-ACTIVITY-AUDIT " << audit << std::endl;
             std::cout << "NR-PENDING-ACTIVITY-RELEASE-COMPLETE" << std::endl;
