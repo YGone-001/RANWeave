@@ -325,6 +325,32 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/release-after-setup-failure \
             --full-bearer --scenario release-after-setup-failure --repeat 1 | tee release-after-failure.log
           test "$(grep -c "^RANWEAVE-NR-RELEASE-AFTER-FAILURE-REJECTED release-after-setup-failure$" release-after-failure.log)" = 1
+      - name: Build witness-ON profile (isolated, default-OFF unchanged)
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          cmake -S . -B cmake-build-witness-ci -DCMAKE_BUILD_TYPE=Release -DRANWEAVE_NGAP_RELEASE_WITNESS=ON
+          grep -q 'RANWEAVE_NGAP_RELEASE_WITNESS:BOOL=ON' cmake-build-witness-ci/CMakeCache.txt
+          cmake --build cmake-build-witness-ci --parallel 2 --target nr-gnb nr-ue nr-integration-peer
+      - name: Run witness acceptance (3 positive + 1 negative)
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-witness-ci witness-pos --full-bearer --scenario release-during-pending-activity --repeat 3 | tee witness-pos.log
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-witness-ci witness-neg --full-bearer --scenario release-after-setup-failure --repeat 1 | tee witness-neg.log
+      - name: Validate witness per run with the shared predicate
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 tools/nr_witness_selftest.py | tee witness-selftest.log
+          fail=0
+          for r in witness-pos/run-*; do
+            python3 tools/nr_pending_release_witness.py --mode positive --manifest "$r/manifest.json" --witness "$r/ngap-witness.jsonl" --peer-log "$r/peer.log" | tee "$r/validator.json" || fail=1
+          done
+          python3 tools/nr_pending_release_witness.py --mode negative --manifest witness-neg/run-1/manifest.json --witness witness-neg/run-1/ngap-witness.jsonl --peer-log witness-neg/run-1/peer.log | tee witness-neg/run-1/validator.json || fail=1
+          test "$fail" = 0
       - uses: actions/upload-artifact@v7
         if: always()
         with:
