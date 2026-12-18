@@ -325,13 +325,34 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-access nr-access/release-after-setup-failure \
             --full-bearer --scenario release-after-setup-failure --repeat 1 | tee release-after-failure.log
           test "$(grep -c "^RANWEAVE-NR-RELEASE-AFTER-FAILURE-REJECTED release-after-setup-failure$" release-after-failure.log)" = 1
-      - name: Build witness-ON profile (isolated, default-OFF unchanged)
-        timeout-minutes: 30
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-access-failure-recovery
+          path: |
+            nr-access/
+            *.log
+
+  nr-witness-acceptance:
+    name: NR Pending-Release Target-Transaction Witness (blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 && exit 0
+            sleep 5
+          done
+          exit 1
+      - name: Build witness-ON profile (default-OFF unchanged)
+        timeout-minutes: 40
         run: |
           set -euo pipefail
           cmake -S . -B cmake-build-witness-ci -DCMAKE_BUILD_TYPE=Release -DRANWEAVE_NGAP_RELEASE_WITNESS=ON
           grep -q 'RANWEAVE_NGAP_RELEASE_WITNESS:BOOL=ON' cmake-build-witness-ci/CMakeCache.txt
-          cmake --build cmake-build-witness-ci --parallel 2 --target nr-gnb nr-ue nr-integration-peer
+          cmake --build cmake-build-witness-ci --parallel "$(nproc)" --target nr-gnb nr-ue nr-integration-peer
       - name: Run witness acceptance (3 positive + 1 negative)
         timeout-minutes: 20
         run: |
@@ -354,10 +375,13 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: nr-access-failure-recovery
+          name: nr-witness-acceptance
           path: |
-            nr-access/
-            *.log
+            witness-pos/
+            witness-neg/
+            witness-pos.log
+            witness-neg.log
+            witness-selftest.log
 
   coverage:
     name: Coverage
