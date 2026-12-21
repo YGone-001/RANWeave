@@ -1788,22 +1788,54 @@ int main(int argc, char **argv)
             const std::string runId = runIdEnv ? runIdEnv : "";
             const char *gateDir = std::getenv("RANWEAVE_D06_GATE_DIR");
             require(gateDir && *gateDir, "D06 gate dir missing");
+            const std::filesystem::path gatePath(gateDir);
             const int pti = nas.receiveEstablishment(1, "alpha");
             // Normal setup to GTP (do NOT await the terminal Setup Response: the injected Release cancels it).
             nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
-            // Wait until the gNB GTP seam reaches the legal gate point (absolute path in the run output dir, so the
-            // gate evidence persists for offline recompute; the loop is bounded, not a wall-clock causal proof).
-            const std::filesystem::path reachedPath = std::filesystem::path(gateDir) / ("reached-" + point);
-            const auto waitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            // Wait until the gNB GTP seam reaches its legal gate point (still in FIFO for A / produced-not-enqueued
+            // for B). The gate file persists for offline recompute; this wait is a bounded readiness loop, not a proof.
+            const std::filesystem::path reachedPath = gatePath / ("reached-" + point);
+            const auto waitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(40);
             while (std::chrono::steady_clock::now() < waitDeadline && !std::filesystem::exists(reachedPath))
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             require(std::filesystem::exists(reachedPath), "D06 gate reached file missing");
             std::cout << "NR-D06-REACHED point=" << point << " run_id=" << runId << std::endl;
-            // Inject a real UE Context Release while the target transaction is at the legal gate.
+            // Inject a real UE Context Release while the target is at the legal gate (the batch is blocked, so
+            // acceptance happens with the target still pending). Emit SENT only after the real send returned success.
             n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
             std::cout << "NR-D06-RELEASE-SENT run_id=" << runId << " point=" << point << std::endl;
-            // Release the gate so the original batch executes / produces, its old result is consumed and cleanup runs.
-            std::ofstream(std::filesystem::path(gateDir) / ("release-" + point)).close();
+            // Do NOT release the gate on "sent": wait for the gNB's real acceptance receipt, written by the release
+            // branch only AFTER it cancelled the target pending. The receipt token carried here proves the peer learned
+            // acceptance causally (not by sleeping/sending), and lets the gNB gate_released witness anchor the order.
+            const std::filesystem::path receiptPath = gatePath / "accept-receipt";
+            const auto receiptDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
+            while (std::chrono::steady_clock::now() < receiptDeadline && !std::filesystem::exists(receiptPath))
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            require(std::filesystem::exists(receiptPath), "D06 acceptance receipt missing");
+            std::string receipt;
+            {
+                std::ifstream in(receiptPath);
+                std::stringstream ss;
+                ss << in.rdbuf();
+                receipt = ss.str();
+            }
+            const auto receiptInt = [&](const char *key) -> long long {
+                const std::string needle = std::string("\"") + key + "\":";
+                const auto at = receipt.find(needle);
+                return at == std::string::npos ? -1 : std::strtoll(receipt.c_str() + at + needle.size(), nullptr, 10);
+            };
+            require(receipt.find("\"run_id\":\"" + runId + "\"") != std::string::npos,
+                    "D06 receipt run_id does not match this run");
+            const long long releaseToken = receiptInt("release_token");
+            require(releaseToken > 0, "D06 receipt did not carry a release token");
+            std::cout << "NR-D06-ACCEPTED run_id=" << runId << " point=" << point
+                      << " receipt_token=" << releaseToken << std::endl;
+            // Release the gate only now, recording the observed token so acceptance->gate order stays causally auditable.
+            {
+                std::ofstream rel(gatePath / ("release-" + point), std::ios::trunc);
+                rel << "{\"schema\":\"ngap-d06/1\",\"run_id\":\"" << runId << "\",\"point\":\"" << point
+                    << "\",\"observed_release_token\":" << releaseToken << "}";
+            }
             const auto audit = n2.awaitUniqueReleaseComplete();
             std::cout << "NR-D06-AUDIT " << audit << std::endl;
             std::cout << "NR-D06-COMPLETE run_id=" << runId << " point=" << point << std::endl;

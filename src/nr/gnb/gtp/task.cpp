@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -44,32 +45,119 @@ bool AcceptsPacket(PduSessionType sessionType, const OctetString &pdu, bool full
 #ifdef RANWEAVE_D06_SEAM
 namespace
 {
-// Default-OFF, test-build-only scheduling gate. Blocks the GTP task at a LEGAL boundary until the harness writes the
-// release file (bounded by a 15s timeout). It records "reached" only AFTER the real enqueue/execute point has happened,
-// never reorders the FIFO, never drops/duplicates a message, and is inert in default builds (macro off / env unset).
-void D06Gate(const char *point, uint32_t ueId, uint64_t transaction)
+namespace fs = std::filesystem;
+
+std::string D06RunId()
+{
+    const char *r = std::getenv("RANWEAVE_NR_RUN_ID");
+    return r != nullptr ? std::string(r) : std::string();
+}
+
+// Writes a small JSON record atomically (tmp + rename) so a concurrent reader (the peer) never observes a partial file.
+void D06WriteRecord(const fs::path &dir, const std::string &name, const std::string &json)
+{
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path tmp = dir / (name + ".tmp");
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        out << json;
+    }
+    fs::rename(tmp, dir / name, ec);
+}
+
+long long D06JsonInt(const std::string &text, const std::string &key)
+{
+    const std::string needle = "\"" + key + "\":";
+    const std::size_t at = text.find(needle);
+    if (at == std::string::npos)
+        return -1;
+    return std::strtoll(text.c_str() + at + needle.size(), nullptr, 10);
+}
+
+bool D06GateEnabled(const char *point)
 {
     const char *dir = std::getenv("RANWEAVE_D06_GATE_DIR");
     const char *mode = std::getenv("RANWEAVE_D06_GATE_MODE");
-    if (dir == nullptr || *dir == '\0' || mode == nullptr || std::strcmp(mode, point) != 0)
-        return;
+    return dir != nullptr && *dir != '\0' && mode != nullptr && std::strcmp(mode, point) == 0;
+}
+
+bool D06GateUeMatches(int ueId)
+{
     const char *ue = std::getenv("RANWEAVE_D06_GATE_UE");
-    if (ue != nullptr && *ue != '\0' && std::strtoul(ue, nullptr, 10) != ueId)
+    return ue == nullptr || *ue == '\0' || std::strtoul(ue, nullptr, 10) == static_cast<unsigned long>(ueId);
+}
+
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+void EmitGtpWitness(const std::string &json)
+{
+    const char *path = std::getenv("RANWEAVE_NGAP_WITNESS_FILE");
+    if (path == nullptr || *path == '\0')
         return;
-    const std::filesystem::path base(dir);
-    std::error_code ec;
-    {
-        std::ofstream reached(base / (std::string("reached-") + point));
-        reached << transaction;
-    }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    std::ofstream out(path, std::ios::app);
+    out << json << "\n";
+}
+#endif
+
+// Waits (bounded) for the peer's release file, then emits a same-process "gate_released" witness event carrying the
+// observed release token. The peer only writes that token after it read the gNB's real acceptance receipt, so its
+// presence in this process's witness is a causal anchor that gate-release happened AFTER acceptance (never wall-clock).
+// Holds no queue lock while waiting and does not touch the FIFO; only this (selected) GTP task is paused.
+void D06AwaitReleaseAndWitness(const char *point, int ueId, uint64_t transaction, uint64_t epoch)
+{
+    const fs::path base(std::getenv("RANWEAVE_D06_GATE_DIR"));
+    const fs::path releasePath = base / (std::string("release-") + point);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (std::chrono::steady_clock::now() < deadline)
     {
-        if (std::filesystem::exists(base / (std::string("release-") + point), ec))
+        if (fs::exists(releasePath))
+        {
+            std::ifstream in(releasePath);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            const long long observed = D06JsonInt(ss.str(), "observed_release_token");
+#ifdef RANWEAVE_NGAP_RELEASE_WITNESS
+            std::ostringstream w;
+            w << "{\"schema\":\"ngap-release-witness/4\",\"run_id\":\"" << D06RunId()
+              << "\",\"event\":\"gate_released\",\"point\":\"" << point << "\",\"ue_id\":" << ueId
+              << ",\"transaction\":" << transaction << ",\"epoch\":" << epoch
+              << ",\"observed_release_token\":" << observed << "}";
+            EmitGtpWitness(w.str());
+#endif
             return;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    throw std::runtime_error("D06 seam gate timed out waiting for release file");
+    throw std::runtime_error("D06 gate timed out waiting for release file");
+}
+
+// D06A: called from onLoop() BEFORE take(); the setup DATA_TRANSACTION is provably still at the FIFO head
+// (pre-dequeue).
+void D06GatePreDequeue(const char *point, int ueId, uint64_t transaction, uint64_t epoch)
+{
+    if (!D06GateEnabled(point) || !D06GateUeMatches(ueId))
+        return;
+    const fs::path base(std::getenv("RANWEAVE_D06_GATE_DIR"));
+    std::ostringstream j;
+    j << "{\"schema\":\"ngap-d06/1\",\"run_id\":\"" << D06RunId() << "\",\"point\":\"" << point
+      << "\",\"ue_id\":" << ueId << ",\"transaction\":" << transaction << ",\"epoch\":" << epoch
+      << ",\"in_fifo\":true,\"dequeued\":false}";
+    D06WriteRecord(base, std::string("reached-") + point, j.str());
+    D06AwaitReleaseAndWitness(point, ueId, transaction, epoch);
+}
+
+// D06B: called from handleDataTransaction() after the ordinary result is produced but before it is pushed to NGAP.
+void D06GateResultProduced(const char *point, int ueId, uint64_t transaction, uint64_t epoch, bool accepted)
+{
+    if (!D06GateEnabled(point) || !D06GateUeMatches(ueId))
+        return;
+    const fs::path base(std::getenv("RANWEAVE_D06_GATE_DIR"));
+    std::ostringstream j;
+    j << "{\"schema\":\"ngap-d06/1\",\"run_id\":\"" << D06RunId() << "\",\"point\":\"" << point
+      << "\",\"ue_id\":" << ueId << ",\"transaction\":" << transaction << ",\"epoch\":" << epoch
+      << ",\"produced\":true,\"enqueued\":false,\"accepted\":" << (accepted ? "true" : "false") << "}";
+    D06WriteRecord(base, std::string("reached-") + point, j.str());
+    D06AwaitReleaseAndWitness(point, ueId, transaction, epoch);
 }
 } // namespace
 #endif
@@ -109,6 +197,28 @@ void GtpTask::onQuit()
 
 void GtpTask::onLoop()
 {
+#ifdef RANWEAVE_D06_SEAM
+    // D06A: pause BEFORE the real dequeue while the target setup DATA_TRANSACTION is provably still at the FIFO head.
+    // We cannot rely on a single peekFront()+take() because take() pops a message that arrives while it is blocked. So
+    // wait for the head WITHOUT popping; if it is the target setup transaction (non-empty additions, never a rate
+    // transaction), run the legal pre-dequeue gate; otherwise fall through to take() to process that message normally.
+    if (D06GateEnabled("a"))
+    {
+        for (;;)
+        {
+            const NtsMessage *front = peekFront();
+            if (front != nullptr)
+            {
+                const auto *w = dynamic_cast<const NmGnbNgapToGtp *>(front);
+                if (w != nullptr && w->present == NmGnbNgapToGtp::DATA_TRANSACTION && !w->additions.empty())
+                    D06GatePreDequeue("a", w->ueId, w->transaction, w->epoch);
+                break;
+            }
+            if (!waitForFront(200))
+                return; // idle or quitting: let the run loop re-enter (also lets quit() proceed)
+        }
+    }
+#endif
     auto msg = take();
     if (!msg)
         return;
@@ -139,10 +249,6 @@ void GtpTask::onLoop()
             break;
         }
         case NmGnbNgapToGtp::DATA_TRANSACTION:
-#ifdef RANWEAVE_D06_SEAM
-            // D06A: the message is already dequeued from the FIFO; pause before the target transaction is consumed.
-            D06Gate("a", w.ueId, w.transaction);
-#endif
             handleDataTransaction(w);
             break;
         case NmGnbNgapToGtp::SESSION_RELEASE: {
@@ -293,8 +399,8 @@ void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
     }
     result->accepted = valid;
 #ifdef RANWEAVE_D06_SEAM
-    // D06B: the ordinary result is produced but not yet enqueued onto the NGAP FIFO; pause before enqueue.
-    D06Gate("b", message.ueId, message.transaction);
+    // D06B: the ordinary result is produced (accepted reflects the real validation) but not yet enqueued onto NGAP.
+    D06GateResultProduced("b", message.ueId, message.transaction, message.epoch, result->accepted);
 #endif
     m_base->ngapTask->push(std::move(result));
 }

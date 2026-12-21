@@ -130,6 +130,16 @@ class NtsTask
     bool setTimer(int timerId, int64_t delayMs);
     bool setTimerAbsolute(int timerId, int64_t timeMs);
 
+    // Test-only inspection seam: return the current FIFO head WITHOUT dequeuing, reordering, or mutating any state, or
+    // nullptr when the queue is empty. Production scheduling never calls this, so default behaviour is unchanged; it
+    // exists so a default-OFF D06 test build can prove a target message is still enqueued at a legal pre-dequeue gate.
+    const NtsMessage *peekFront();
+
+    // Test-only wait seam: block (without dequeuing anything) until the FIFO is non-empty, a message arrives, the
+    // timeout elapses, or the task is quitting. Returns true iff a message is now available. Production scheduling never
+    // calls this; it lets the D06 pre-dequeue gate wait for a message without take() popping it first.
+    bool waitForFront(int64_t timeoutMs);
+
   protected:
     std::unique_ptr<NtsMessage> poll();
     std::unique_ptr<NtsMessage> poll(int64_t timeout);

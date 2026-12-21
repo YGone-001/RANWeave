@@ -82,6 +82,22 @@ bool NtsTask::pushFront(std::unique_ptr<NtsMessage> &&msg)
     return true;
 }
 
+const NtsMessage *NtsTask::peekFront()
+{
+    std::unique_lock<std::mutex> lock(mutex);
+    return msgQueue.empty() ? nullptr : msgQueue.front().get();
+}
+
+bool NtsTask::waitForFront(int64_t timeoutMs)
+{
+    std::unique_lock<std::mutex> lock(mutex);
+    if (!msgQueue.empty())
+        return true;
+    cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                [this]() { return !msgQueue.empty() || isQuiting.load(); });
+    return !msgQueue.empty();
+}
+
 bool NtsTask::setTimer(int timerId, int64_t delayMs)
 {
     return setTimerAbsolute(timerId, utils::CurrentTimeMillis() + delayMs);

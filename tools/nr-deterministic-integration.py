@@ -399,6 +399,11 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         (output / "manifest.json").write_text(json.dumps({
             "schema": "ngap-release-witness/4", "case": scenario, "mode": witness_mode, "slot": output.name,
             "run_id": run_id, "target_psi": 1, "target_amf_id": 301}, indent=2))
+        if scenario in D06_SCENARIOS:
+            # Structured D06 run manifest for the causal validator/batch (schema ngap-d06/1).
+            (output / "d06-manifest.json").write_text(json.dumps({
+                "schema": "ngap-d06/1", "case": scenario, "mode": "b" if scenario == "d06-b" else "a",
+                "slot": output.name, "run_id": run_id, "target_psi": 1}, indent=2))
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
     if socket.if_nameindex() != [(1, "lo")]:
@@ -576,17 +581,22 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if scenario in D06_SCENARIOS:
             point = "b" if scenario == "d06-b" else "a"
             wait_for(peer, peer_log, f"NR-D06-REACHED point={point}", 60)
+            wait_for(peer, peer_log, "NR-D06-ACCEPTED", 40)
             wait_for(peer, peer_log, "NR-D06-COMPLETE", 30)
             d06 = read_log(peer_log)
             require(f"NR-D06-REACHED point={point}" in d06, "D06 did not reach the legal gate")
             require("NR-D06-RELEASE-SENT" in d06, "D06 release was not sent")
+            require("NR-D06-ACCEPTED" in d06, "D06 gate released without observing the gNB acceptance receipt")
             audit = [ln for ln in d06.splitlines() if ln.startswith("NR-D06-AUDIT ")]
             require(len(audit) == 1 and "complete=1" in audit[0] and "unexpected=0" in audit[0],
                     f"D06 release audit was not a single clean Complete: {audit}")
+            for name in (f"reached-{point}", "accept-receipt", f"release-{point}"):
+                require((output / name).is_file(), f"D06 structured record missing: {name}")
             witness = output / "ngap-witness.jsonl"
             wtext = read_log(witness) if witness.is_file() else ""
-            for ev in ('"event":"release_accept"', '"event":"rrc_ack"', '"event":"gtp_ack"',
-                       '"event":"release_complete"', '"event":"old_result_dropped"'):
+            for ev in ('"event":"release_accept"', '"event":"release_accepted"', '"event":"gate_released"',
+                       '"event":"rrc_ack"', '"event":"gtp_ack"', '"event":"release_complete"',
+                       '"event":"old_result_dropped"'):
                 require(ev in wtext, f"D06 gNB witness missing {ev}")
             require(wtext.count('"event":"release_complete"') == 1, "D06 must have exactly one Release Complete")
             stop(ue)

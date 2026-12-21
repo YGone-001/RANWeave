@@ -53,6 +53,8 @@
 #ifdef RANWEAVE_NGAP_RELEASE_WITNESS
 #include <cstdlib>
 #include <fcntl.h>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -396,6 +398,10 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
     pending.amfId = ue->associatedAmfId;
     m_pendingRelease.emplace(ue->ctxId, pending);
 
+#if defined(RANWEAVE_D06_SEAM) && defined(RANWEAVE_NGAP_RELEASE_WITNESS)
+    long long d06CancelledToken = -1;
+    long long d06CancelledEpoch = -1;
+#endif
 #ifdef RANWEAVE_NGAP_RELEASE_WITNESS
     {
         // Read the still-live pending data transaction BEFORE it is cancelled: this is the acceptance-point truth.
@@ -408,6 +414,10 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
         if (pit != m_pendingData.end())
         {
             const auto &pd = pit->second;
+#if defined(RANWEAVE_D06_SEAM) && defined(RANWEAVE_NGAP_RELEASE_WITNESS)
+            d06CancelledToken = static_cast<long long>(pd.token);
+            d06CancelledEpoch = static_cast<long long>(pd.epoch);
+#endif
             j << ",\"pending\":{\"exists\":true,\"data_token\":" << pd.token
               << ",\"data_epoch\":" << pd.epoch
               << ",\"awaiting_gtp\":" << (pd.awaitingGtp ? "true" : "false") << ",\"psi\":[";
@@ -431,6 +441,38 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
     // DRB_RESULT would re-enter completeData and emit a stray Setup Response (and could re-commit a queued GTP batch)
     // after release has already started. Removing it here makes the late callback a no-op.
     m_pendingData.erase(ue->ctxId);
+
+#if defined(RANWEAVE_D06_SEAM) && defined(RANWEAVE_NGAP_RELEASE_WITNESS)
+    {
+        // Acceptance receipt, emitted AFTER cancellation (m_pendingData.erase above) has taken effect. It carries the
+        // release token/epoch and the data token/epoch this release cancelled, so the peer only learns them once
+        // the gNB has really accepted the release, and an offline reader can bind acceptance<->cancelled transaction.
+        std::ostringstream j;
+        j << "{\"schema\":\"ngap-release-witness/4\",\"run_id\":\"" << WitnessRunId()
+          << "\",\"event\":\"release_accepted\",\"ctx_id\":" << ue->ctxId << ",\"release_token\":" << pending.token
+          << ",\"radio_epoch\":" << pending.epoch << ",\"cancelled_data_token\":" << d06CancelledToken
+          << ",\"cancelled_data_epoch\":" << d06CancelledEpoch << "}";
+        EmitReleaseWitness(j.str());
+        const char *gateDir = std::getenv("RANWEAVE_D06_GATE_DIR");
+        if (gateDir != nullptr && *gateDir != '\0')
+        {
+            const std::filesystem::path dir(gateDir);
+            const std::filesystem::path tmp = dir / "accept-receipt.tmp";
+            const std::filesystem::path fin = dir / "accept-receipt";
+            std::ostringstream rec;
+            rec << "{\"schema\":\"ngap-d06/1\",\"run_id\":\"" << WitnessRunId() << "\",\"ctx_id\":" << ue->ctxId
+                << ",\"release_token\":" << pending.token << ",\"radio_epoch\":" << pending.epoch
+                << ",\"cancelled_data_token\":" << d06CancelledToken
+                << ",\"cancelled_data_epoch\":" << d06CancelledEpoch << "}";
+            {
+                std::ofstream out(tmp, std::ios::trunc);
+                out << rec.str();
+            }
+            std::error_code ec;
+            std::filesystem::rename(tmp, fin, ec);
+        }
+    }
+#endif
 
     // Ask the real RRC and GTP tasks to clean up. Release Complete is withheld until both acknowledge.
     auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
