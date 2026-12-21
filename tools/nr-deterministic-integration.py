@@ -49,6 +49,8 @@ SEQ_SCENARIOS = ("release-sequential-context-isolation",)
 PENDING_ACTIVITY_SCENARIOS = ("release-during-pending-activity",)
 # Negative control: the old "setup fails first, then release" ordering must be rejected by the pending oracle.
 NEGATIVE_ORDER_SCENARIOS = ("release-after-setup-failure",)
+# D06 GTP configuration-transaction seam scenarios (need the default-OFF RANWEAVE_D06_SEAM build).
+D06_SCENARIOS = ("d06-a", "d06-b")
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -389,7 +391,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
     run_id = f"{scenario}-{os.getpid()}-{output.name}"
-    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS):
+    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS):
         # Versioned run manifest for the strict witness validator: states the case/mode/run and the target the four
         # evidence packages are judged against. Only the witness-ON CI step consumes it; OFF runs keep their marker
         # checks and remain unchanged.
@@ -426,7 +428,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
         if scenario in (*IDLE_SCENARIOS, *REGISTRATION_SCENARIOS, *FAILURE_SCENARIOS) and kind == "ue":
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
-        if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS) and kind == "ue":
+        if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS) and kind == "ue":
             # Only Alpha: Beta is never established in this campaign, so drop it to avoid an unrelated pending session
             # retrying after the release (Alpha is established and deliberately retained in CM-IDLE).
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
@@ -446,6 +448,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     def start(binary, log, *args, input_pipe=False):
         environment = os.environ.copy()
         environment["RANWEAVE_NR_RUN_ID"] = run_id
+        if scenario in D06_SCENARIOS:
+            environment["RANWEAVE_D06_GATE_DIR"] = str(output)
+            environment["RANWEAVE_D06_GATE_MODE"] = "b" if scenario == "d06-b" else "a"
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -568,6 +573,33 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if scenario in REGISTRATION_SCENARIOS:
             verify_registration_run(build, runtime, scenario, peer, peer_log, ue, ue_log, gnb)
             return
+        if scenario in D06_SCENARIOS:
+            point = "b" if scenario == "d06-b" else "a"
+            wait_for(peer, peer_log, f"NR-D06-REACHED point={point}", 60)
+            wait_for(peer, peer_log, "NR-D06-COMPLETE", 30)
+            d06 = read_log(peer_log)
+            require(f"NR-D06-REACHED point={point}" in d06, "D06 did not reach the legal gate")
+            require("NR-D06-RELEASE-SENT" in d06, "D06 release was not sent")
+            audit = [ln for ln in d06.splitlines() if ln.startswith("NR-D06-AUDIT ")]
+            require(len(audit) == 1 and "complete=1" in audit[0] and "unexpected=0" in audit[0],
+                    f"D06 release audit was not a single clean Complete: {audit}")
+            witness = output / "ngap-witness.jsonl"
+            wtext = read_log(witness) if witness.is_file() else ""
+            for ev in ('"event":"release_accept"', '"event":"rrc_ack"', '"event":"gtp_ack"',
+                       '"event":"release_complete"', '"event":"old_result_dropped"'):
+                require(ev in wtext, f"D06 gNB witness missing {ev}")
+            require(wtext.count('"event":"release_complete"') == 1, "D06 must have exactly one Release Complete")
+            stop(ue)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=8):
+                raise RuntimeError("D06 cleanup acknowledgement failed")
+            if socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("D06 left a TUN behind")
+            print(f"RANWEAVE-NR-D06-COMPLETE {scenario}", flush=True)
+            return
+
         if scenario in NEGATIVE_ORDER_SCENARIOS:
             # WP-B same-oracle negative control: the target setup fails first (a decodable failed-to-setup Response is
             # consumed), then a full UE Context Release Command is accepted and completes normally. The SHARED pending
@@ -1378,7 +1410,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS + NEGATIVE_ORDER_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS + NEGATIVE_ORDER_SCENARIOS + D06_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1387,12 +1419,12 @@ def main():
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS,
-                                                  *NEGATIVE_ORDER_SCENARIOS):
+                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
     if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS,
-                                                  *NEGATIVE_ORDER_SCENARIOS):
+                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and args.scenario not in (*LEGACY_RELEASE_SCENARIOS, *SEQ_SCENARIOS) and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")

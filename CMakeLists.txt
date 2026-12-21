@@ -35,6 +35,11 @@ option(RANWEAVE_COVERAGE "Instrument the first-party code for coverage reports" 
 # release-acceptance / RRC-ack / GTP-ack / Release-Complete points. It never changes a protocol decision.
 option(RANWEAVE_NGAP_RELEASE_WITNESS "Enable the read-only NGAP release witness sink for isolated tests" OFF)
 
+# Test-only, default-OFF GTP scheduling seam for isolated D06 (GTP configuration transaction) tests. When ON, the gNB GTP
+# task can be paused at a legal boundary (D06A before consuming a DATA_TRANSACTION; D06B right before enqueueing its
+# ordinary result) via an env-file gate. It never reorders the FIFO, drops/duplicates or changes default scheduling.
+option(RANWEAVE_D06_SEAM "Enable the default-OFF GTP scheduling seam for isolated D06 tests" OFF)
+
 #################### SUB DIRECTORIES ####################
 
 add_subdirectory(src/ext)

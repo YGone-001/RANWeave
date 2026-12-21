@@ -1779,6 +1779,37 @@ int main(int argc, char **argv)
             require(readable(STDIN_FILENO, 12000) && std::cin.get() == 'q', "IP fixture cleanup acknowledgement missing");
             return 0;
         }
+        const bool d06 = dataScenario && (std::strcmp(dataScenario, "d06-a") == 0 ||
+                                          std::strcmp(dataScenario, "d06-b") == 0);
+        if (d06)
+        {
+            const std::string point = std::strcmp(dataScenario, "d06-b") == 0 ? "b" : "a";
+            const char *runIdEnv = std::getenv("RANWEAVE_NR_RUN_ID");
+            const std::string runId = runIdEnv ? runIdEnv : "";
+            const char *gateDir = std::getenv("RANWEAVE_D06_GATE_DIR");
+            require(gateDir && *gateDir, "D06 gate dir missing");
+            const int pti = nas.receiveEstablishment(1, "alpha");
+            // Normal setup to GTP (do NOT await the terminal Setup Response: the injected Release cancels it).
+            nas.establishDeferred(1, pti, "alpha", OctetString::FromHex("0a460102"), full);
+            // Wait until the gNB GTP seam reaches the legal gate point (absolute path in the run output dir, so the
+            // gate evidence persists for offline recompute; the loop is bounded, not a wall-clock causal proof).
+            const std::filesystem::path reachedPath = std::filesystem::path(gateDir) / ("reached-" + point);
+            const auto waitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            while (std::chrono::steady_clock::now() < waitDeadline && !std::filesystem::exists(reachedPath))
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            require(std::filesystem::exists(reachedPath), "D06 gate reached file missing");
+            std::cout << "NR-D06-REACHED point=" << point << " run_id=" << runId << std::endl;
+            // Inject a real UE Context Release while the target transaction is at the legal gate.
+            n2.sendReleaseCommandFor(n2.ranIdValue(), N2::fixtureAmfId(), n2.ueStreamValue());
+            std::cout << "NR-D06-RELEASE-SENT run_id=" << runId << " point=" << point << std::endl;
+            // Release the gate so the original batch executes / produces, its old result is consumed and cleanup runs.
+            std::ofstream(std::filesystem::path(gateDir) / ("release-" + point)).close();
+            const auto audit = n2.awaitUniqueReleaseComplete();
+            std::cout << "NR-D06-AUDIT " << audit << std::endl;
+            std::cout << "NR-D06-COMPLETE run_id=" << runId << " point=" << point << std::endl;
+            require(std::cin.get() == 'q', "D06 cleanup acknowledgement missing");
+            return 0;
+        }
         const bool tamper = dataScenario && std::strcmp(dataScenario, "drb-tamper") == 0;
         const bool loss = dataScenario && std::strcmp(dataScenario, "drb-loss") == 0;
         const bool pressure = dataScenario && std::strcmp(dataScenario, "drb-pressure") == 0;

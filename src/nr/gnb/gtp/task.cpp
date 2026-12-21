@@ -9,6 +9,17 @@
 #include <utils/constants.hpp>
 #include <utils/libc_error.hpp>
 
+#ifdef RANWEAVE_D06_SEAM
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#endif
+
 #include <asn/ngap/ASN_NGAP_QosFlowSetupRequestItem.h>
 
 namespace nr::gnb
@@ -29,6 +40,39 @@ bool AcceptsPacket(PduSessionType sessionType, const OctetString &pdu, bool full
            (sessionType == PduSessionType::IPv6 && packet->family == platform::ip::Family::IPv6);
 }
 } // namespace
+
+#ifdef RANWEAVE_D06_SEAM
+namespace
+{
+// Default-OFF, test-build-only scheduling gate. Blocks the GTP task at a LEGAL boundary until the harness writes the
+// release file (bounded by a 15s timeout). It records "reached" only AFTER the real enqueue/execute point has happened,
+// never reorders the FIFO, never drops/duplicates a message, and is inert in default builds (macro off / env unset).
+void D06Gate(const char *point, uint32_t ueId, uint64_t transaction)
+{
+    const char *dir = std::getenv("RANWEAVE_D06_GATE_DIR");
+    const char *mode = std::getenv("RANWEAVE_D06_GATE_MODE");
+    if (dir == nullptr || *dir == '\0' || mode == nullptr || std::strcmp(mode, point) != 0)
+        return;
+    const char *ue = std::getenv("RANWEAVE_D06_GATE_UE");
+    if (ue != nullptr && *ue != '\0' && std::strtoul(ue, nullptr, 10) != ueId)
+        return;
+    const std::filesystem::path base(dir);
+    std::error_code ec;
+    {
+        std::ofstream reached(base / (std::string("reached-") + point));
+        reached << transaction;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        if (std::filesystem::exists(base / (std::string("release-") + point), ec))
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::runtime_error("D06 seam gate timed out waiting for release file");
+}
+} // namespace
+#endif
 
 GtpTask::GtpTask(TaskBase *base, qos::Tick (*clock)())
     : m_base{base}, m_now{clock}, m_udpServer{}, m_ueContexts{},
@@ -95,6 +139,10 @@ void GtpTask::onLoop()
             break;
         }
         case NmGnbNgapToGtp::DATA_TRANSACTION:
+#ifdef RANWEAVE_D06_SEAM
+            // D06A: the message is already dequeued from the FIFO; pause before the target transaction is consumed.
+            D06Gate("a", w.ueId, w.transaction);
+#endif
             handleDataTransaction(w);
             break;
         case NmGnbNgapToGtp::SESSION_RELEASE: {
@@ -244,6 +292,10 @@ void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
             handleSessionRelease(message.ueId, psi);
     }
     result->accepted = valid;
+#ifdef RANWEAVE_D06_SEAM
+    // D06B: the ordinary result is produced but not yet enqueued onto the NGAP FIFO; pause before enqueue.
+    D06Gate("b", message.ueId, message.transaction);
+#endif
     m_base->ngapTask->push(std::move(result));
 }
 

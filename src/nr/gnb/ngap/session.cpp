@@ -588,7 +588,21 @@ void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
     const auto it = m_pendingData.find(result.ueId);
     if (!ue || it == m_pendingData.end() || !it->second.awaitingGtp || it->second.token != result.transaction ||
         it->second.epoch != result.epoch || ue->radioEpoch != result.epoch)
+    {
+#if defined(RANWEAVE_D06_SEAM) && defined(RANWEAVE_NGAP_RELEASE_WITNESS)
+        // D06: a late ordinary GTP data result for a cancelled transaction is consumed by the NGAP dispatcher but must
+        // change no session state and emit no Setup Response. Record it (read-only) so an offline reader can prove the
+        // old result was consumed and dropped.
+        {
+            std::ostringstream j;
+            j << "{\"schema\":\"ngap-release-witness/4\",\"event\":\"old_result_dropped\",\"run_id\":\""
+              << WitnessRunId() << "\",\"ue_id\":" << result.ueId << ",\"transaction\":" << result.transaction
+              << ",\"epoch\":" << result.epoch << "}";
+            EmitReleaseWitness(j.str());
+        }
+#endif
         return;
+    }
     auto pending = std::move(it->second);
     m_pendingData.erase(it);
     if (pending.ratePsi)

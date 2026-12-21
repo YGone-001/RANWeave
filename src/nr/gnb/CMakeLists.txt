@@ -26,3 +26,7 @@ target_link_libraries(gnb PUBLIC
 if(RANWEAVE_NGAP_RELEASE_WITNESS)
     target_compile_definitions(gnb PRIVATE RANWEAVE_NGAP_RELEASE_WITNESS=1)
 endif()
+
+if(RANWEAVE_D06_SEAM)
+    target_compile_definitions(gnb PRIVATE RANWEAVE_D06_SEAM=1)
+endif()
