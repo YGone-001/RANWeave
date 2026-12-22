@@ -24,6 +24,7 @@ class SctpTask : public NtsTask
         ScopedThread *receiverThread;
         sctp::ISctpHandler *handler;
         NtsTask *associatedTask;
+        int generation{};
     };
 
   private:
@@ -48,7 +49,7 @@ class SctpTask : public NtsTask
   private:
     void receiveSctpConnectionSetupRequest(int clientId, const std::string &localAddress, uint16_t localPort,
                                            const std::string &remoteAddress, uint16_t remotePort,
-                                           sctp::PayloadProtocolId ppid, NtsTask *associatedTask);
+                                           sctp::PayloadProtocolId ppid, NtsTask *associatedTask, int generation);
     void receiveAssociationSetup(int clientId, int associationId, int inStreams, int outStreams);
     void receiveAssociationShutdown(int clientId);
     void receiveClientReceive(int clientId, uint16_t stream, UniqueBuffer &&buffer);

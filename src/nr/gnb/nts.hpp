@@ -301,6 +301,7 @@ struct NmGnbSctp : NtsMessage
     // SEND_MESSAGE
     // UNHANDLED_NOTIFICATION
     int clientId{};
+    int generation{}; // transport-generation of the attempt this event belongs to (task-internal; never on the wire)
 
     // CONNECTION_REQUEST
     std::string localAddress{};

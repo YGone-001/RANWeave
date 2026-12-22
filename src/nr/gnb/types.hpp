@@ -101,6 +101,7 @@ struct NgapAmfContext
     int generation{};       // local transport-generation counter (task metadata; never encoded on the wire)
     int retryAttempt{};     // consecutive reconnect attempts (bounded backoff)
     bool retryScheduled{};  // a reconnect timer is pending for this endpoint
+    int setupDeadlineGen{}; // generation that armed the current NG Setup deadline (stale-deadline guard)
     OverloadInfo overloadInfo{};
     std::vector<ServedGuami *> servedGuamiList{};
     std::vector<PlmnSupport *> plmnSupportList{};

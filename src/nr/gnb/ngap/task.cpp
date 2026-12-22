@@ -74,6 +74,14 @@ void NgapTask::onLoop()
     }
     case NtsMessageType::GNB_SCTP: {
         auto &w = dynamic_cast<NmGnbSctp &>(*msg);
+        auto *amf = findAmfContext(w.clientId);
+        if (amf == nullptr || (w.generation != 0 && w.generation != amf->generation))
+        {
+            if (amf != nullptr)
+                m_logger->debug("Dropping stale SCTP event (generation %d, current %d) for AMF[%d]", w.generation,
+                                amf->generation, w.clientId);
+            break;
+        }
         switch (w.present)
         {
         case NmGnbSctp::ASSOCIATION_SETUP:
@@ -96,7 +104,10 @@ void NgapTask::onLoop()
     }
     case NtsMessageType::TIMER_EXPIRED: {
         auto &t = static_cast<NmTimerExpired &>(*msg);
-        onReconnectTimer(t.timerId);
+        if (t.timerId >= kSetupDeadlineOffset)
+            onSetupTimeout(t.timerId - kSetupDeadlineOffset);
+        else
+            onReconnectTimer(t.timerId);
         break;
     }
     default: {

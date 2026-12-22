@@ -14,6 +14,8 @@
 #include <nr/gnb/rrc/task.hpp>
 #include <nr/gnb/sctp/task.hpp>
 #include <test/support/nts_driver.hpp>
+#include <test/support/fake_clock.hpp>
+#include <nr/gnb/nts.hpp>
 #include <utils/logger.hpp>
 
 namespace nr::gnb
@@ -41,6 +43,15 @@ struct NgapContextProbe
     static NgapUeContext *byId(NgapTask &task, int id) { return task.findUeContext(id); }
     static void delUe(NgapTask &task, int id) { task.deleteUeContext(id); }
     static void delAmf(NgapTask &task, int id) { task.deleteAmfContext(id); }
+    static NgapAmfContext *addAmfId(NgapTask &task, int amfId)
+    {
+        auto *ctx = new NgapAmfContext();
+        ctx->ctxId = amfId;
+        task.m_amfCtx[amfId] = ctx;
+        return ctx;
+    }
+    static void fireSetupTimeout(NgapTask &task, int amfId) { task.onSetupTimeout(amfId); }
+    static void schedule(NgapTask &task, int amfId) { task.scheduleReconnect(amfId); }
     // Set an AMF UE NGAP ID / radio epoch / uplink stream on a UE prepared with addUe.
     static void setUe(NgapTask &task, int ctxId, int64_t amf, uint64_t epoch, int uplinkStream)
     {
@@ -627,4 +638,104 @@ TEST_CASE("nr/gnb/ngap: D06 queued GTP setup and in-flight completion cannot res
         auto restored = f.stepGtpAndTakeResult();
         CHECK(dynamic_cast<const NmGnbGtpToNgap &>(*restored).accepted);
     }
+}
+
+TEST_CASE("nr/gnb/ngap: stale-generation and unknown SCTP events never touch the current attempt")
+{
+    FakeClock clock;
+    LogBase log{""};
+    GnbConfig config{};
+    TaskBase base{&config, &log};
+    SctpTask sctp{&base};
+    NgapTask ngap{&base};
+    base.sctpTask = &sctp;
+    auto *amf = NgapContextProbe::addAmfId(ngap, 100);
+    amf->generation = 5;
+
+    auto stale = std::make_unique<NmGnbSctp>(NmGnbSctp::ASSOCIATION_SHUTDOWN);
+    stale->clientId = 100;
+    stale->generation = 4; // belongs to the previous attempt
+    ngap.push(std::move(stale));
+    REQUIRE(NtsTaskDriver::runOnce(ngap));
+    CHECK(amf->generation == 5);
+    CHECK(NgapContextProbe::amfCount(ngap) == 1);
+    CHECK(NtsTaskDriver::take(sctp) == nullptr); // stale generation produced no CONNECTION_CLOSE
+
+    auto unknown = std::make_unique<NmGnbSctp>(NmGnbSctp::ASSOCIATION_SHUTDOWN);
+    unknown->clientId = 999;
+    unknown->generation = 5;
+    ngap.push(std::move(unknown));
+    REQUIRE(NtsTaskDriver::runOnce(ngap));
+    CHECK(NgapContextProbe::amfCount(ngap) == 1); // unknown lookup did not insert an entry
+
+    auto current = std::make_unique<NmGnbSctp>(NmGnbSctp::ASSOCIATION_SHUTDOWN);
+    current->clientId = 100;
+    current->generation = 5;
+    ngap.push(std::move(current));
+    REQUIRE(NtsTaskDriver::runOnce(ngap));
+    auto out = NtsTaskDriver::take(sctp);
+    REQUIRE(out);
+    CHECK(dynamic_cast<NmGnbSctp &>(*out).present == NmGnbSctp::CONNECTION_CLOSE);
+    CHECK(amf->state == EAmfState::NOT_CONNECTED);
+
+    NtsTaskDriver::quit(ngap);
+    NtsTaskDriver::quit(sctp);
+}
+
+TEST_CASE("nr/gnb/ngap: bounded NG Setup wait retires a silent attempt and schedules one retry")
+{
+    FakeClock clock;
+    LogBase log{""};
+    GnbConfig config{};
+    TaskBase base{&config, &log};
+    SctpTask sctp{&base};
+    NgapTask ngap{&base};
+    base.sctpTask = &sctp;
+    auto *amf = NgapContextProbe::addAmfId(ngap, 100);
+    amf->generation = 3;
+    amf->state = EAmfState::WAITING_NG_SETUP;
+
+    // A deadline armed by a previous attempt (stale generation) must not retire the current attempt.
+    amf->setupDeadlineGen = 2;
+    NgapContextProbe::fireSetupTimeout(ngap, 100);
+    CHECK(amf->state == EAmfState::WAITING_NG_SETUP);
+    CHECK(NtsTaskDriver::take(sctp) == nullptr);
+
+    // The current attempt's deadline retires it (CONNECTION_CLOSE) and schedules exactly one bounded retry.
+    amf->setupDeadlineGen = 3;
+    NgapContextProbe::fireSetupTimeout(ngap, 100);
+    CHECK(amf->state == EAmfState::NOT_CONNECTED);
+    CHECK(amf->retryAttempt == 1);
+    auto out = NtsTaskDriver::take(sctp);
+    REQUIRE(out);
+    CHECK(dynamic_cast<NmGnbSctp &>(*out).present == NmGnbSctp::CONNECTION_CLOSE);
+    CHECK(NtsTaskDriver::nextTimerIn(ngap) > 0); // a bounded retry timer is armed
+
+    NtsTaskDriver::quit(ngap);
+    NtsTaskDriver::quit(sctp);
+}
+
+TEST_CASE("nr/gnb/ngap: reconnect scheduling is a single pending attempt (no duplicate timer)")
+{
+    FakeClock clock;
+    LogBase log{""};
+    GnbConfig config{};
+    TaskBase base{&config, &log};
+    SctpTask sctp{&base};
+    NgapTask ngap{&base};
+    base.sctpTask = &sctp;
+    auto *amf = NgapContextProbe::addAmfId(ngap, 100);
+    amf->state = EAmfState::NOT_CONNECTED;
+
+    NgapContextProbe::schedule(ngap, 100);
+    CHECK(amf->retryAttempt == 1);
+    CHECK(amf->retryScheduled);
+    const auto armed = NtsTaskDriver::nextTimerIn(ngap);
+    CHECK(armed > 0);
+    NgapContextProbe::schedule(ngap, 100); // second call while a retry is pending must be a no-op
+    CHECK(amf->retryAttempt == 1);
+    CHECK(NtsTaskDriver::nextTimerIn(ngap) == armed);
+
+    NtsTaskDriver::quit(ngap);
+    NtsTaskDriver::quit(sctp);
 }

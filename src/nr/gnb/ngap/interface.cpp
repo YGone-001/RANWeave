@@ -103,7 +103,6 @@ void NgapTask::handleAssociationSetup(int amfId, int ascId, int inCount, int out
         amf->association.associationId = amfId;
         amf->association.inStreams = inCount;
         amf->association.outStreams = outCount;
-        amf->generation++;
         amf->retryAttempt = 0;
         amf->retryScheduled = false;
 
@@ -166,8 +165,12 @@ void NgapTask::connectAmf(int amfId)
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
+    // Allocate a fresh, unmixable transport generation for this attempt BEFORE issuing the connect request; every SCTP
+    // event of this attempt carries it, so a late event from a previous attempt is rejected by generation.
+    amf->generation++;
     auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_REQUEST);
     msg->clientId = amf->ctxId;
+    msg->generation = amf->generation;
     msg->localAddress = m_base->config->ngapIp;
     msg->localPort = 0;
     msg->remoteAddress = amf->address;
@@ -215,6 +218,24 @@ void NgapTask::handleConnectionFailed(int amfId)
     scheduleReconnect(amfId);
 }
 
+void NgapTask::onSetupTimeout(int amfId)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+    if (amf->setupDeadlineGen != amf->generation)
+        return; // stale deadline armed by a previous attempt
+    if (amf->state != EAmfState::WAITING_NG_SETUP)
+        return; // already connected or already down via another path
+    m_logger->warn("AMF[%d] NG Setup not received within deadline; retiring attempt and retrying", amfId);
+    auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
+    w->clientId = amfId;
+    m_base->sctpTask->push(std::move(w));
+    amf->state = EAmfState::NOT_CONNECTED;
+    amf->ngapReady = false;
+    scheduleReconnect(amfId);
+}
+
 void NgapTask::sendNgSetupRequest(int amfId)
 {
     m_logger->debug("Sending NG Setup Request");
@@ -224,6 +245,11 @@ void NgapTask::sendNgSetupRequest(int amfId)
         return;
 
     amf->state = EAmfState::WAITING_NG_SETUP;
+
+    // Bounded Setup wait: a silent/failed peer must not leave the attempt stuck in WAITING forever. The deadline is
+    // tagged with the attempt generation so a stale deadline never retires a newer attempt.
+    amf->setupDeadlineGen = amf->generation;
+    setTimer(amf->ctxId + kSetupDeadlineOffset, 5000);
 
     // TODO: this procedure also re-initialises the NGAP UE-related contexts (if any)
     //  and erases all related signalling connections in the two nodes like an NG Reset procedure would do.

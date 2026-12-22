@@ -56,6 +56,8 @@ D10_BASELINE = ("d10-baseline",)
 D10_RELEASE = ("d10-release",)
 D10_CONTROL = ("d10-control",)
 D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL
+# R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
+AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -396,7 +398,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
     run_id = f"{scenario}-{os.getpid()}-{output.name}"
-    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL):
+    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL, *AMF_RESTART):
         # Versioned run manifest for the strict witness validator: states the case/mode/run and the target the four
         # evidence packages are judged against. Only the witness-ON CI step consumes it; OFF runs keep their marker
         # checks and remain unchanged.
@@ -420,7 +422,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=5)
     print(f"RANWEAVE-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
     ipv6_case = scenario in (*IP_SCENARIOS, *QOS_SCENARIOS)
-    establish_via_cli = full and (scenario == "success" or ipv6_case)
+    establish_via_cli = full and (scenario in ("success", "amf-restart-r07") or ipv6_case)
     enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS
     if enable_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
@@ -523,6 +525,20 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             print("RANWEAVE-NR-BEARER-NEGATIVE-COMPLETE barred", flush=True)
             return
         wait_for(peer, peer_log, "NG-SETUP", 8)
+        if scenario in AMF_RESTART:
+            # R07: same configured endpoint goes down, the gNB (same process) observes the loss and auto-reconnects; only
+            # after a fresh (generation 2) NG Setup is decoded do we start a NEW UE through the otherwise-normal path.
+            peer.terminate()
+            try:
+                peer.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                peer.kill()
+            wait_for(gnb, gnb_log, "Association terminated", 20)
+            peer_log = output / "peer2.log"
+            peer = start("nr-integration-peer", peer_log.name, input_pipe=True)
+            wait_for_count(gnb, gnb_log, "NG Setup procedure is successful", 2, 40)
+            wait_for(peer, peer_log, "NG-SETUP", 20)
+            print("RANWEAVE-NR-AMF-RESTART-RECONNECTED", flush=True)
         if scenario in D10_ALL:
             mode = "baseline" if scenario == "d10-baseline" else "release" if scenario == "d10-release" else "control"
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
@@ -1495,7 +1511,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS + NEGATIVE_ORDER_SCENARIOS + D06_SCENARIOS + D10_ALL)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS + NEGATIVE_ORDER_SCENARIOS + D06_SCENARIOS + D10_ALL + AMF_RESTART)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1504,12 +1520,12 @@ def main():
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS,
-                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL):
+                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL, *AMF_RESTART):
         parser.error("this scenario belongs to the SRB-aware profile")
     if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS,
-                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL):
+                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL, *AMF_RESTART):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and args.scenario not in (*LEGACY_RELEASE_SCENARIOS, *SEQ_SCENARIOS) and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")

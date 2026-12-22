@@ -182,6 +182,8 @@ class NgapTask : public NtsTask
     void scheduleReconnect(int amfId);
     void onReconnectTimer(int amfId);
     void handleConnectionFailed(int amfId);
+    void onSetupTimeout(int amfId);
+    static constexpr int kSetupDeadlineOffset = 1000000;
     void sendErrorIndication(int amfId, NgapCause cause = NgapCause::Protocol_unspecified, int ueId = 0);
     void receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg);
     void receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg);

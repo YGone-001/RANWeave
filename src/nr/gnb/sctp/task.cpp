@@ -123,7 +123,7 @@ void SctpTask::onLoop()
         {
         case NmGnbSctp::CONNECTION_REQUEST: {
             receiveSctpConnectionSetupRequest(w.clientId, w.localAddress, w.localPort, w.remoteAddress,
-                                              w.remotePort, w.ppid, w.associatedTask);
+                                              w.remotePort, w.ppid, w.associatedTask, w.generation);
             break;
         }
         case NmGnbSctp::CONNECTION_CLOSE: {
@@ -183,7 +183,7 @@ void SctpTask::DeleteClientEntry(ClientEntry *entry)
 
 void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string &localAddress, uint16_t localPort,
                                                  const std::string &remoteAddress, uint16_t remotePort,
-                                                 sctp::PayloadProtocolId ppid, NtsTask *associatedTask)
+                                                 sctp::PayloadProtocolId ppid, NtsTask *associatedTask, int generation)
 {
     m_logger->info("Trying to establish SCTP connection... (%s:%d)", remoteAddress.c_str(), remotePort);
 
@@ -201,6 +201,7 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
         {
             auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
             fail->clientId = clientId;
+            fail->generation = generation;
             associatedTask->push(std::move(fail));
         }
         return;
@@ -218,6 +219,7 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
         {
             auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
             fail->clientId = clientId;
+            fail->generation = generation;
             associatedTask->push(std::move(fail));
         }
         return;
@@ -234,6 +236,7 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
     entry->client = client;
     entry->handler = handler;
     entry->associatedTask = associatedTask;
+    entry->generation = generation;
     entry->receiverThread = new ScopedThread(
         [](void *arg) { ReceiverThread(reinterpret_cast<std::pair<sctp::SctpClient *, sctp::ISctpHandler *> *>(arg)); },
         new std::pair<sctp::SctpClient *, sctp::ISctpHandler *>(client, handler));
@@ -243,7 +246,8 @@ void SctpTask::receiveAssociationSetup(int clientId, int associationId, int inSt
 {
     m_logger->debug("SCTP association setup ascId[%d]", associationId);
 
-    ClientEntry *entry = m_clients[clientId];
+    auto it = m_clients.find(clientId);
+    ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)
     {
         m_logger->warn("Client entry not found for id: %d", clientId);
@@ -256,6 +260,7 @@ void SctpTask::receiveAssociationSetup(int clientId, int associationId, int inSt
     msg->associationId = associationId;
     msg->inStreams = inStreams;
     msg->outStreams = outStreams;
+    msg->generation = entry->generation;
     entry->associatedTask->push(std::move(msg));
 }
 
@@ -263,7 +268,8 @@ void SctpTask::receiveAssociationShutdown(int clientId)
 {
     m_logger->debug("SCTP association shutdown (clientId: %d)", clientId);
 
-    ClientEntry *entry = m_clients[clientId];
+    auto it = m_clients.find(clientId);
+    ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)
     {
         m_logger->warn("Client entry not found for id: %d", clientId);
@@ -273,12 +279,14 @@ void SctpTask::receiveAssociationShutdown(int clientId)
     // Notify the relevant task
     auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::ASSOCIATION_SHUTDOWN);
     msg->clientId = clientId;
+    msg->generation = entry->generation;
     entry->associatedTask->push(std::move(msg));
 }
 
 void SctpTask::receiveClientReceive(int clientId, uint16_t stream, UniqueBuffer &&buffer)
 {
-    ClientEntry *entry = m_clients[clientId];
+    auto it = m_clients.find(clientId);
+    ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)
     {
         m_logger->warn("Client entry not found for id: %d", clientId);
@@ -288,6 +296,7 @@ void SctpTask::receiveClientReceive(int clientId, uint16_t stream, UniqueBuffer 
     // Notify the relevant task
     auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::RECEIVE_MESSAGE);
     msg->clientId = clientId;
+    msg->generation = entry->generation;
     msg->stream = stream;
     msg->buffer = std::move(buffer);
     entry->associatedTask->push(std::move(msg));
@@ -304,19 +313,22 @@ void SctpTask::receiveUnhandledNotification(int clientId)
 
 void SctpTask::receiveConnectionClose(int clientId)
 {
-    ClientEntry *entry = m_clients[clientId];
+    auto it = m_clients.find(clientId);
+    ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)
     {
         m_logger->warn("Client entry not found for id: %d", clientId);
         return;
     }
 
+    m_clients.erase(it); // drop the mapping BEFORE free so a stale/unknown lookup cannot see a freed entry
     DeleteClientEntry(entry);
 }
 
 void SctpTask::receiveSendMessage(int clientId, uint16_t stream, UniqueBuffer &&buffer)
 {
-    ClientEntry *entry = m_clients[clientId];
+    auto it = m_clients.find(clientId);
+    ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)
     {
         m_logger->warn("Client entry not found for id: %d", clientId);
