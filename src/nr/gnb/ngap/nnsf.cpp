@@ -89,9 +89,9 @@ NgapAmfContext *NgapTask::selectAmf(int ueId, int32_t requestedSliceType,
     }
 
     if (anyKnown != nullptr)
-        m_logger->warn("No AMF is connected, selecting AMF[%d] for UE[%d]", anyKnown->ctxId, ueId);
+        m_logger->warn("No AMF is connected; dropping initial NAS for UE[%d] until a fresh NG Setup completes", ueId);
 
-    return anyKnown;
+    return nullptr;
 }
 
 NgapAmfContext *NgapTask::selectNewAmfForReAllocation(int ueId, int initiatedAmfId, int amfSetId)

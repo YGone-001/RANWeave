@@ -197,6 +197,12 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
     {
         m_logger->err("Binding to %s:%d failed. %s", localAddress.c_str(), localPort, exc.what());
         delete client;
+        if (associatedTask != nullptr)
+        {
+            auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
+            fail->clientId = clientId;
+            associatedTask->push(std::move(fail));
+        }
         return;
     }
 
@@ -208,6 +214,12 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
     {
         m_logger->err("Connecting to %s:%d failed. %s", remoteAddress.c_str(), remotePort, exc.what());
         delete client;
+        if (associatedTask != nullptr)
+        {
+            auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
+            fail->clientId = clientId;
+            associatedTask->push(std::move(fail));
+        }
         return;
     }
 

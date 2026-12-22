@@ -285,6 +285,7 @@ struct NmGnbSctp : NtsMessage
     {
         CONNECTION_REQUEST,
         CONNECTION_CLOSE,
+        CONNECTION_FAILED,
         ASSOCIATION_SETUP,
         ASSOCIATION_SHUTDOWN,
         RECEIVE_MESSAGE,

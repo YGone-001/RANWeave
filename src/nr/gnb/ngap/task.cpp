@@ -21,17 +21,7 @@ void NgapTask::onStart()
         m_logger->warn("No AMF configuration is provided");
 
     for (auto &amfCtx : m_amfCtx)
-    {
-        auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_REQUEST);
-        msg->clientId = amfCtx.second->ctxId;
-        msg->localAddress = m_base->config->ngapIp;
-        msg->localPort = 0;
-        msg->remoteAddress = amfCtx.second->address;
-        msg->remotePort = amfCtx.second->port;
-        msg->ppid = sctp::PayloadProtocolId::NGAP;
-        msg->associatedTask = this;
-        m_base->sctpTask->push(std::move(msg));
-    }
+        connectAmf(amfCtx.second->ctxId);
 }
 
 void NgapTask::onLoop()
@@ -95,10 +85,18 @@ void NgapTask::onLoop()
         case NmGnbSctp::ASSOCIATION_SHUTDOWN:
             handleAssociationShutdown(w.clientId);
             break;
+        case NmGnbSctp::CONNECTION_FAILED:
+            handleConnectionFailed(w.clientId);
+            break;
         default:
             m_logger->unhandledNts(*msg);
             break;
         }
+        break;
+    }
+    case NtsMessageType::TIMER_EXPIRED: {
+        auto &t = static_cast<NmTimerExpired &>(*msg);
+        onReconnectTimer(t.timerId);
         break;
     }
     default: {

@@ -178,6 +178,10 @@ class NgapTask : public NtsTask
     void handleAssociationSetup(int amfId, int ascId, int inCount, int outCount);
     void handleAssociationShutdown(int amfId);
     void sendNgSetupRequest(int amfId);
+    void connectAmf(int amfId);
+    void scheduleReconnect(int amfId);
+    void onReconnectTimer(int amfId);
+    void handleConnectionFailed(int amfId);
     void sendErrorIndication(int amfId, NgapCause cause = NgapCause::Protocol_unspecified, int ueId = 0);
     void receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg);
     void receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg);

@@ -97,6 +97,10 @@ struct NgapAmfContext
     std::string amfName{};
     int64_t relativeCapacity{};
     EAmfState state{};
+    bool ngapReady{};       // current-generation NG Setup accepted (ready for new UEs)
+    int generation{};       // local transport-generation counter (task metadata; never encoded on the wire)
+    int retryAttempt{};     // consecutive reconnect attempts (bounded backoff)
+    bool retryScheduled{};  // a reconnect timer is pending for this endpoint
     OverloadInfo overloadInfo{};
     std::vector<ServedGuami *> servedGuamiList{};
     std::vector<PlmnSupport *> plmnSupportList{};

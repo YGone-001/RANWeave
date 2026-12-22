@@ -103,6 +103,9 @@ void NgapTask::handleAssociationSetup(int amfId, int ascId, int inCount, int out
         amf->association.associationId = amfId;
         amf->association.inStreams = inCount;
         amf->association.outStreams = outCount;
+        amf->generation++;
+        amf->retryAttempt = 0;
+        amf->retryScheduled = false;
 
         sendNgSetupRequest(amf->ctxId);
     }
@@ -117,7 +120,9 @@ void NgapTask::handleAssociationShutdown(int amfId)
     m_logger->err("Association terminated for AMF[%d]", amfId);
     m_logger->debug("Removing AMF context[%d]", amfId);
 
+    const bool wasReady = amf->ngapReady;
     amf->state = EAmfState::NOT_CONNECTED;
+    amf->ngapReady = false;
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
@@ -145,7 +150,69 @@ void NgapTask::handleAssociationShutdown(int amfId)
     for (const int id : detached)
         deleteUeContext(id);
 
-    deleteAmfContext(amfId);
+    if (wasReady)
+    {
+        auto down = std::make_unique<NmGnbStatusUpdate>(NmGnbStatusUpdate::NGAP_IS_UP);
+        down->isNgapUp = false;
+        m_base->appTask->push(std::move(down));
+    }
+
+    // Keep the configured endpoint context and schedule a bounded reconnect for the same AMF (no gNB restart).
+    scheduleReconnect(amfId);
+}
+
+void NgapTask::connectAmf(int amfId)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_REQUEST);
+    msg->clientId = amf->ctxId;
+    msg->localAddress = m_base->config->ngapIp;
+    msg->localPort = 0;
+    msg->remoteAddress = amf->address;
+    msg->remotePort = amf->port;
+    msg->ppid = sctp::PayloadProtocolId::NGAP;
+    msg->associatedTask = this;
+    m_base->sctpTask->push(std::move(msg));
+}
+
+void NgapTask::scheduleReconnect(int amfId)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr || amf->retryScheduled)
+        return;
+    // Bounded exponential backoff: 200ms, 400ms, 800ms, ... capped at 5000ms. One pending attempt per endpoint; the
+    // loop never stops permanently (a long outage keeps retrying at the capped rate).
+    int64_t delayMs = 200;
+    for (int i = 0; i < amf->retryAttempt && delayMs < 5000; ++i)
+        delayMs = delayMs * 2 > 5000 ? 5000 : delayMs * 2;
+    amf->retryAttempt++;
+    amf->retryScheduled = true;
+    m_logger->info("AMF[%d] unreachable; reconnect attempt %d scheduled in %lld ms", amfId, amf->retryAttempt,
+                   static_cast<long long>(delayMs));
+    setTimer(amfId, delayMs);
+}
+
+void NgapTask::onReconnectTimer(int amfId)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+    amf->retryScheduled = false;
+    if (amf->state != EAmfState::CONNECTED)
+        connectAmf(amfId);
+}
+
+void NgapTask::handleConnectionFailed(int amfId)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+    m_logger->warn("AMF[%d] SCTP connection failed; scheduling bounded reconnect", amfId);
+    amf->state = EAmfState::NOT_CONNECTED;
+    amf->ngapReady = false;
+    scheduleReconnect(amfId);
 }
 
 void NgapTask::sendNgSetupRequest(int amfId)
@@ -255,7 +322,10 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
     AssignDefaultAmfConfigs(amf, msg);
 
     amf->state = EAmfState::CONNECTED;
-    m_logger->info("NG Setup procedure is successful");
+    amf->ngapReady = true;
+    amf->retryAttempt = 0;
+    amf->retryScheduled = false;
+    m_logger->info("NG Setup procedure is successful (generation %d)", amf->generation);
 
     if (!m_isInitialized && std::all_of(m_amfCtx.begin(), m_amfCtx.end(),
                                         [](auto &amfCtx) { return amfCtx.second->state == EAmfState::CONNECTED; }))
@@ -268,6 +338,13 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
 
         m_base->rrcTask->push(std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::RADIO_POWER_ON));
     }
+    else if (m_isInitialized)
+    {
+        // Recovery of an already-initialized gNB: re-announce NGAP up without re-initialising RRC/resources.
+        auto update = std::make_unique<NmGnbStatusUpdate>(NmGnbStatusUpdate::NGAP_IS_UP);
+        update->isNgapUp = true;
+        m_base->appTask->push(std::move(update));
+    }
 }
 
 void NgapTask::receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg)
@@ -276,13 +353,16 @@ void NgapTask::receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg)
     if (amf == nullptr)
         return;
 
-    amf->state = EAmfState::WAITING_NG_SETUP;
+    amf->state = EAmfState::NOT_CONNECTED;
+    amf->ngapReady = false;
 
     auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_Cause);
     if (ie)
         m_logger->err("NG Setup procedure is failed. Cause: %s", ngap_utils::CauseToString(ie->Cause).c_str());
     else
         m_logger->err("NG Setup procedure is failed.");
+
+    scheduleReconnect(amfId);
 }
 
 void NgapTask::receiveErrorIndication(int amfId, ASN_NGAP_ErrorIndication *msg)
