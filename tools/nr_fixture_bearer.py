@@ -28,15 +28,21 @@ def srb_frame(packet):
 
 
 class Relay:
-    def __init__(self, output, scenario, full=False, reference=None, fixture=None):
+    def __init__(self, output, scenario, full=False, reference=None, fixture=None, bind=None, gnb=None,
+                 wire_name="bearer-wire.json"):
         self.scenario = scenario
         self.output = output
         self.reference = reference
+        # Optional per-instance binding/target so two relays can each front one UE against the same gNB (dual-UE
+        # preflight). Defaults reproduce the historical single-relay behaviour exactly.
+        self.bind_addr = bind if bind is not None else RELAY
+        self.gnb_target = gnb if gnb is not None else GNB
+        self.wire_name = wire_name
         self.held_config = []
         self.fixture = fixture
         self.changed_config = None
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.bind(RELAY)
+        self.socket.bind(self.bind_addr)
         self.socket.settimeout(0.05)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -94,7 +100,7 @@ class Relay:
             self.neighbor.close()
         if self.thread.is_alive():
             raise RuntimeError("RLS relay did not stop")
-        (self.output / "bearer-wire.json").write_text(json.dumps(self.events, indent=2) + "\n")
+        (self.output / self.wire_name).write_text(json.dumps(self.events, indent=2) + "\n")
         if not exc_type and self.errors:
             raise RuntimeError(str(self.errors[0]))
 
@@ -102,13 +108,13 @@ class Relay:
         try:
             while not self.stop.is_set():
                 if self.neighbor and self.neighbor_heartbeat and time.monotonic() >= self.next_heartbeat:
-                    self.neighbor.sendto(self.neighbor_heartbeat, GNB)
+                    self.neighbor.sendto(self.neighbor_heartbeat, self.gnb_target)
                     self.next_heartbeat = time.monotonic() + 0.5
                 try:
                     packet, address = self.socket.recvfrom(16384)
                 except TimeoutError:
                     continue
-                if address == GNB:
+                if address == self.gnb_target:
                     target = self.ue
                     if len(packet) >= 13:
                         self.gnb_sti = packet[5:13]
@@ -117,13 +123,13 @@ class Relay:
                 elif address[0].startswith("127.") and address[1] != 4997:
                     if self.ue is None:
                         self.ue = address
-                    target = GNB if address == self.ue else None
-                    if target == GNB and len(packet) >= 13:
+                    target = self.gnb_target if address == self.ue else None
+                    if target == self.gnb_target and len(packet) >= 13:
                         self.last_ul_env = packet[0:4]
                         self.last_ul_sti = packet[5:13]
                 else:
                     target = None
-                if target == GNB and self.reject_active and self._reject_srb0_setup(packet):
+                if target == self.gnb_target and self.reject_active and self._reject_srb0_setup(packet):
                     # The real UE's RRCSetupRequest is replaced by a valid gNB-shaped RRCReject; the request itself is
                     # never forwarded, so the production gNB does not see this attempt.
                     continue

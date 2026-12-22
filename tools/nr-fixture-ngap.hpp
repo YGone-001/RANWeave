@@ -90,6 +90,7 @@ class N2
     const int fd;
     uint16_t ueStream{};
     uint32_t ranId{};
+    uint64_t amfUeId{301};
     static constexpr uint64_t amfId = 301;
     struct Deferred
     {
@@ -147,7 +148,7 @@ class N2
     {
         addIe<ASN_NGAP_AMF_UE_NGAP_ID_t>(pdu, asn_DEF_ASN_NGAP_AMF_UE_NGAP_ID,
             ASN_NGAP_ProtocolIE_ID_id_AMF_UE_NGAP_ID, ASN_NGAP_Criticality_reject,
-            [](auto &value) { asn::SetUnsigned64(amfId, value); });
+            [this](auto &value) { asn::SetUnsigned64(amfUeId, value); });
         addIe<ASN_NGAP_RAN_UE_NGAP_ID_t>(pdu, asn_DEF_ASN_NGAP_RAN_UE_NGAP_ID,
             ASN_NGAP_ProtocolIE_ID_id_RAN_UE_NGAP_ID, ASN_NGAP_Criticality_reject,
             [&](auto &value) { value = ranId; });
@@ -163,7 +164,7 @@ class N2
     {
         const auto *amf = asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_AMF_UE_NGAP_ID);
         const auto *ran = asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_RAN_UE_NGAP_ID);
-        require(amf && ran && asn::GetUnsigned64(amf->AMF_UE_NGAP_ID) == amfId && ran->RAN_UE_NGAP_ID == ranId,
+        require(amf && ran && asn::GetUnsigned64(amf->AMF_UE_NGAP_ID) == amfUeId && ran->RAN_UE_NGAP_ID == ranId,
                 "NGAP UE identifiers do not match the registered context");
     }
 
@@ -269,7 +270,7 @@ class N2
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
                           bool requireProtection = true, bool releaseWhilePending = false, int ipType = 1,
-                          bool deferResponse = false) const;
+                          bool deferResponse = false, uint32_t ulTeidValue = 0) const;
     void sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas,
                            bool duplicate = false, uint64_t rate = 0) const;
     void receiveSessionModify(int psi, int qfi, bool failure) const;
@@ -286,6 +287,11 @@ class N2
     uint32_t ranIdValue() const { return ranId; }
     static uint64_t fixtureAmfId() { return amfId; }
     uint16_t ueStreamValue() const { return ueStream; }
+    uint64_t amfUeIdValue() const { return amfUeId; }
+    void setAmfUeId(uint64_t value) { amfUeId = value; }
+    // Release-stage helper: retarget the active UE association for decoding that UE's messages (additive; used by the
+    // explicitly-enabled dual-UE release path; has no effect on the default single-UE callers).
+    void bindUe(uint32_t ran, uint64_t amf, uint16_t stream) { ranId = ran; amfUeId = amf; ueStream = stream; }
     int lastFailedPsi() const { return m_lastFailedPsi; }
     bool dataReady(int timeout) const { return readable(fd, timeout); }
     void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;

@@ -169,7 +169,7 @@ void N2::initialContext(const OctetString &securityKey, const OctetString &nas, 
     std::cout << "NR-INITIAL-CONTEXT-SECURITY-FAILURE scenario=" << scenario << std::endl;
 }
 
-static OctetString setupTransfer(int psi, bool full, bool requireProtection, int ipType)
+static OctetString setupTransfer(int psi, bool full, bool requireProtection, int ipType, uint32_t ulTeidValue = 0)
 {
     ASN_NGAP_PDUSessionResourceSetupRequestTransfer_t transfer{};
     auto *ambr = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
@@ -191,7 +191,7 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection, int
     transport.present = ASN_NGAP_UPTransportLayerInformation_PR_gTPTunnel;
     transport.choice.gTPTunnel = asn::New<ASN_NGAP_GTPTunnel>();
     asn::SetBitString(transport.choice.gTPTunnel->transportLayerAddress, OctetString::FromHex("7f000003"));
-    asn::SetOctetString4(transport.choice.gTPTunnel->gTP_TEID, octet4{ulTeid(psi)});
+    asn::SetOctetString4(transport.choice.gTPTunnel->gTP_TEID, octet4{ulTeidValue ? ulTeidValue : ulTeid(psi)});
     asn::ngap::AddProtocolIe(transfer, tunnel);
 
     auto *type = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
@@ -236,7 +236,7 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection, int
 }
 
 uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool full, bool requireProtection,
-                          bool releaseWhilePending, int ipType, bool deferResponse) const
+                          bool releaseWhilePending, int ipType, bool deferResponse, uint32_t ulTeidValue) const
 {
     auto pdu = makePdu<ASN_NGAP_PDUSessionResourceSetupRequest>();
     addIds(*pdu);
@@ -257,7 +257,8 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
                 item->pDUSessionNAS_PDU = asn::New<ASN_NGAP_NAS_PDU_t>();
                 asn::SetOctetString(*item->pDUSessionNAS_PDU, nas);
             }
-            asn::SetOctetString(item->pDUSessionResourceSetupRequestTransfer, setupTransfer(psi, full, requireProtection, ipType));
+            asn::SetOctetString(item->pDUSessionResourceSetupRequestTransfer,
+                                setupTransfer(psi, full, requireProtection, ipType, ulTeidValue));
             asn::SequenceAdd(list, item);
         });
     send(pdu, ueStream);
@@ -784,7 +785,8 @@ class NasPeer
   public:
     explicit NasPeer(N2 &n2) : n2(n2) {}
 
-    bool registerUe(const std::string &scenario)
+    bool registerUe(const std::string &scenario, const std::string &supiOverride = "", uint32_t tmsiOverride = 0,
+                    const std::string &keyFile = "as-reference.key")
     {
         const char *fixture = std::getenv("RANWEAVE_NR_FIXTURE_DATA_SCENARIO");
         const bool registrationFixture = fixture && std::strncmp(fixture, "registration-", 13) == 0;
@@ -818,7 +820,7 @@ class NasPeer
                 "5G-AKA RES* did not match the fixed synthetic subscription");
 
         nr::ue::UeConfig config{};
-        config.supi = Supi::Parse(supi);
+        config.supi = Supi::Parse(supiOverride.empty() ? std::string(supi) : supiOverride);
         securityContext.keys.abba = OctetString::FromSpare(2);
         securityContext.keys.kAusf = keys::CalculateKAusfFor5gAka(milenage.ck, milenage.ik, snn, sqnMasked);
         securityContext.integrity = nia2;
@@ -844,7 +846,7 @@ class NasPeer
         if ((scenario == "success" || scenario == "full"))
         {
             // The fixture subprocess runs in the harness's private directory with synthetic keys only.
-            std::ofstream reference("as-reference.key", std::ios::binary);
+            std::ofstream reference(keyFile, std::ios::binary);
             reference.write(reinterpret_cast<const char *>(gnbKey.data()), gnbKey.length());
             require(reference.good(), "unable to save synthetic AS oracle key");
         }
@@ -852,7 +854,7 @@ class NasPeer
         accept.registrationResult.registrationResult = nas::E5gsRegistrationResult::THREEGPP_ACCESS;
         accept.mobileIdentity.emplace();
         accept.mobileIdentity->type = nas::EIdentityType::GUTI;
-        accept.mobileIdentity->gutiOrTmsi = GutiMobileIdentity{plmn, 1, 1, 1, octet4{0x11223344}};
+        accept.mobileIdentity->gutiOrTmsi = GutiMobileIdentity{plmn, 1, 1, 1, octet4{tmsiOverride ? tmsiOverride : 0x11223344u}};
         accept.allowedNSSAI.emplace();
         accept.allowedNSSAI->sNssais.emplace_back(1, std::nullopt, std::nullopt, std::nullopt);
         accept.taiList.emplace();
@@ -900,7 +902,7 @@ class NasPeer
     }
 
     uint32_t establish(int psi, int pti, const char *dnn, const OctetString &address, bool full,
-                       const std::string &scenario = {}, int ipType = 1)
+                       const std::string &scenario = {}, int ipType = 1, uint32_t ulTeidValue = 0)
     {
         nas::PduSessionEstablishmentAccept accept;
         accept.pduSessionId = psi;
@@ -923,11 +925,12 @@ class NasPeer
         accept.sNssai.emplace(1, std::nullopt, std::nullopt, std::nullopt);
         accept.dnn.emplace(std::string(dnn));
         auto teid = n2.sessionSetup(psi, wrapSm(accept), !scenario.empty(), full, true,
-                                    scenario == "drb-release-config", ipType);
+                                    scenario == "drb-release-config", ipType, false, ulTeidValue);
         if (!scenario.empty())
             return 0;
         const auto ueRates = fixtureUeRate();
-        std::cout << "NR-PDU-SESSION psi=" << psi << " dnn=" << dnn << " sst=1 ul-teid=" << ulTeid(psi)
+        std::cout << "NR-PDU-SESSION psi=" << psi << " dnn=" << dnn << " sst=1 ul-teid="
+                  << (ulTeidValue ? ulTeidValue : ulTeid(psi))
                   << " dl-teid=" << teid << " qfi=" << qfi << " ue-ambr-bps-ul-dl=" << ueRates.uplink
                   << "/" << ueRates.downlink << " session-ambr-bps-ul-dl=" << rates.uplink << "/" << rates.downlink
                   << std::endl;
@@ -1582,6 +1585,87 @@ int runMultiAmfIsolation()
 }
 } // namespace nr_fixture
 
+// Dedicated dual-UE baseline (explicitly enabled via RANWEAVE_NR_DUAL_UE). Reuses the existing codecs / single-UE
+// NasPeer / Traffic; it does NOT touch N2::receive()/initial()/outcome() nor the default entry. Two independent UEs end
+// up concurrently established on the same gNB association; each UE's RAN/AMF id, SCTP stream and UL/DL TEID are recorded
+// and cross-checked. User-plane probes are TIME-SLICED (one shared-UPF reader at a time), and this run does NOT claim the
+// two UEs transmit concurrently.
+static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
+{
+    using namespace nr_fixture;
+    const bool full = profile == "full";
+    // --- UE-A: register, then establish psi1. Single-UE lockstep; B is not started yet so nothing interleaves. ---
+    NasPeer nasA(n2);
+    require(nasA.registerUe(profile, "", 0, "as-reference.key"), "dual UE-A registration failed");
+    const uint32_t ranA = n2.ranIdValue();
+    const uint16_t streamA = n2.ueStreamValue();
+    const uint64_t amfA = n2.amfUeIdValue();
+    const uint32_t ulTeidA = 0x12340001u;
+    const int ptiA = nasA.receiveEstablishment(1, "alpha");
+    const uint32_t dlTeidA = nasA.establish(1, ptiA, "alpha", OctetString::FromHex("0a460102"), full, {}, 1, ulTeidA);
+    std::cout << "NR-DUAL-UE-A-READY ran=" << ranA << " amf=" << amfA << " stream=" << streamA
+              << " ul-teid=" << ulTeidA << " dl-teid=" << dlTeidA << std::endl;
+    // --- UE-B: same simulated AMF, but a DISTINCT AMF-UE-NGAP-ID so release attribution never relies on RAN id/stream. ---
+    n2.setAmfUeId(302);
+    NasPeer nasB(n2);
+    require(nasB.registerUe(profile, "imsi-999700000070002", 0x11223345u, "as-reference-ue2.key"),
+            "dual UE-B registration failed");
+    const uint32_t ranB = n2.ranIdValue();
+    const uint16_t streamB = n2.ueStreamValue();
+    const uint64_t amfB = n2.amfUeIdValue();
+    const uint32_t ulTeidB = 0x12340101u;
+    const int ptiB = nasB.receiveEstablishment(1, "alpha");
+    const uint32_t dlTeidB = nasB.establish(1, ptiB, "alpha", OctetString::FromHex("0a470102"), full, {}, 1, ulTeidB);
+    require(ranA != ranB, "dual UEs share one RAN-UE-NGAP-ID (not distinct UEs)");
+    require(amfA != amfB, "dual UEs share one AMF-UE-NGAP-ID (release attribution ambiguous)");
+    require(dlTeidA != dlTeidB, "dual UEs share one DL TEID (attribution impossible; not assuming it differs)");
+    std::cout << "NR-DUAL-UE-B-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+              << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << std::endl;
+    // --- User plane: TIME-SLICED per UE on the shared UPF socket (a single reader at any instant). ---
+    Traffic ta(upf, dlTeidA, ulTeidA, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
+    Traffic tb(upf, dlTeidB, ulTeidB, 1, "10.71.1.2", "10.71.1.9", sessionQfi(1, full));
+    const char *modeEnv = std::getenv("RANWEAVE_NR_DUAL_MODE");
+    const std::string mode = modeEnv ? modeEnv : "baseline";
+    if (mode == "baseline")
+    {
+        ta.uplink("dual-a-ul");
+        ta.downlink("dual-a-dl");
+        tb.uplink("dual-b-ul");
+        tb.downlink("dual-b-dl");
+        std::cout << "NR-DUAL-UE-BASELINE-COMPLETE ranA=" << ranA << " ranB=" << ranB << " amfA=" << amfA
+                  << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
+                  << " ulTeidB=" << ulTeidB << " dlTeidA=" << dlTeidA << " dlTeidB=" << dlTeidB
+                  << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
+    // release / control: B's UL/DL probes straddle the A-release boundary; single reader on the shared UPF socket.
+    tb.uplink("b-before-ul");
+    tb.downlink("b-before-dl");
+    if (mode == "release")
+    {
+        n2.sendReleaseCommandFor(ranA, amfA, streamA);
+        std::cout << "NR-DUAL-A-RELEASE-SENT ran=" << ranA << " amf=" << amfA << " stream=" << streamA << std::endl;
+        // One interleaved B probe attempt inside the (SENT -> COMPLETE-read) interval, anchored by marker order only.
+        // Does NOT artificially extend the release (no gNB timing change); if the natural window already completed,
+        // these remain valid B packets, not a proof of overlap with gNB release execution.
+        tb.downlink("b-during-dl");
+        tb.uplink("b-during-ul");
+        std::cout << "NR-DUAL-DURING-PROBES-SENT" << std::endl;
+        n2.bindUe(ranA, amfA, streamA);       // decode A's Complete on A's own (ran,amf,stream), never B's
+        n2.expectReleaseCompleteTolerant();
+        std::cout << "NR-DUAL-A-RELEASE-COMPLETE ran=" << ranA << " amf=" << amfA << " stream=" << streamA << std::endl;
+    }
+    // After the boundary: B keeps its ORIGINAL ulTeidB/dlTeidB and TUN 10.71.1.2 -> original bearer, no rebuild.
+    tb.uplink("b-after-ul");
+    tb.downlink("b-after-dl");
+    std::cout << "NR-DUAL-UE-" << (mode == "release" ? "RELEASE" : "CONTROL") << "-COMPLETE ranA=" << ranA
+              << " ranB=" << ranB << " amfA=" << amfA << " amfB=" << amfB << " ulTeidB=" << ulTeidB
+              << " dlTeidB=" << dlTeidB << " concurrency=timesliced" << std::endl;
+    require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     using namespace nr_fixture;
@@ -1650,6 +1734,8 @@ int main(int argc, char **argv)
             std::cout << "NR-N3-ECHO" << std::endl;
         }
 
+        if (std::getenv("RANWEAVE_NR_DUAL_UE") != nullptr)
+            return runDualUe(n2, upf, profile ? profile : "");
         NasPeer nas(n2);
         if (!nas.registerUe(profile ? profile : ""))
         {

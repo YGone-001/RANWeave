@@ -51,6 +51,11 @@ PENDING_ACTIVITY_SCENARIOS = ("release-during-pending-activity",)
 NEGATIVE_ORDER_SCENARIOS = ("release-after-setup-failure",)
 # D06 GTP configuration-transaction seam scenarios (need the default-OFF RANWEAVE_D06_SEAM build).
 D06_SCENARIOS = ("d06-a", "d06-b")
+# Dedicated dual-UE concurrent baseline (explicit peer entry via RANWEAVE_NR_DUAL_UE; no production change).
+D10_BASELINE = ("d10-baseline",)
+D10_RELEASE = ("d10-release",)
+D10_CONTROL = ("d10-control",)
+D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL
 UE = """supi: 'imsi-999700000070001'
 mcc: '999'
 mnc: '70'
@@ -391,7 +396,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
     run_id = f"{scenario}-{os.getpid()}-{output.name}"
-    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS):
+    if scenario in (*PENDING_ACTIVITY_SCENARIOS, *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL):
         # Versioned run manifest for the strict witness validator: states the case/mode/run and the target the four
         # evidence packages are judged against. Only the witness-ON CI step consumes it; OFF runs keep their marker
         # checks and remain unchanged.
@@ -456,6 +461,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if scenario in D06_SCENARIOS:
             environment["RANWEAVE_D06_GATE_DIR"] = str(output)
             environment["RANWEAVE_D06_GATE_MODE"] = "b" if scenario == "d06-b" else "a"
+        if scenario in D10_ALL and binary == "nr-integration-peer":
+            environment["RANWEAVE_NR_DUAL_UE"] = "1"
+            environment["RANWEAVE_NR_DUAL_MODE"] = (
+                "baseline" if scenario == "d10-baseline" else "release" if scenario == "d10-release" else "control")
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -514,6 +523,72 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             print("RANWEAVE-NR-BEARER-NEGATIVE-COMPLETE barred", flush=True)
             return
         wait_for(peer, peer_log, "NG-SETUP", 8)
+        if scenario in D10_ALL:
+            mode = "baseline" if scenario == "d10-baseline" else "release" if scenario == "d10-release" else "control"
+            # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
+            ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
+                "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
+            (runtime / "ue.yaml").write_text(ue_a + "rlsFullBearer: true\n")
+            (runtime / "ue.yaml").chmod(0o600)
+            ue_b = (UE.replace("imsi-999700000070001", "imsi-999700000070002")
+                    .replace("tunName: nrtest", "tunName: nrtest2")
+                    .replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.5]")
+                    .replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", ""))
+            (runtime / "ue2.yaml").write_text(ue_b + "rlsFullBearer: true\n")
+            (runtime / "ue2.yaml").chmod(0o600)
+            relay2 = cleanup.enter_context(Relay(output, scenario, True, runtime / "as-reference-ue2.key",
+                                        build / "nr-integration-peer", bind=("127.0.0.5", 4997),
+                                        wire_name="bearer-wire-ue2.json"))
+            ue_a_proc = start("nr-ue", "ue.log", "-l", "-r", "-c", "ue.yaml")
+            wait_for(peer, peer_log, "NR-DUAL-UE-A-READY", 90)
+            ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+            done_marker = {"baseline": "NR-DUAL-UE-BASELINE-COMPLETE", "release": "NR-DUAL-UE-RELEASE-COMPLETE",
+                           "control": "NR-DUAL-UE-CONTROL-COMPLETE"}[mode]
+            wait_for(peer, peer_log, done_marker, 120)
+            text = read_log(peer_log)
+            require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
+                    "dual run missing per-UE attribution markers")
+            if mode == "baseline":
+                for marker in ("dual-a-ul", "dual-a-dl", "dual-b-ul", "dual-b-dl"):
+                    require(marker in text, f"dual baseline missing payload {marker}")
+            else:
+                for marker in ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl"):
+                    require(marker in text, f"dual {mode} missing B boundary payload {marker}")
+                require(read_log(output / "ue2.log").count("NR UE DRB active") == 1,
+                        "B DRB rebuilt/duplicated during A release")
+                require(read_log(gnb_log).count("UE[2] new signal detected") == 1,
+                        "B was re-established (second new-signal) during A release")
+                if mode == "release":
+                    require("NR-DUAL-A-RELEASE-SENT" in text and "NR-DUAL-A-RELEASE-COMPLETE" in text,
+                            "A release not accepted/decoded as A")
+            require(text.count("NR-N3-UPLINK") >= 2 and text.count("NR-N3-DOWNLINK") >= 2,
+                    "dual run missing bidirectional N3 evidence")
+            if mode in ("release", "control") and relay2 is not None and relay2.data is not None:
+                # Reuse the existing full-bearer protection observation: independently decrypt B's captured DRB frames
+                # with B's reference key (same openssl AES-CTR/CMAC path as the success oracle) and bind the decoded
+                # plaintext payloads to the same payloads the peer observed at N3. No new cryptanalysis tool.
+                try:
+                    frames = relay2.data.decode_packets(runtime / "as-reference-ue2.key")
+                    plain = b"".join(ip for (_d, _drb, _sn), (_q, ip) in sorted(frames.items()))
+                    names = ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl", "b-during-ul", "b-during-dl")
+                    bound = [m for m in names if m.encode() in plain]
+                    (output / "d10-protection-bind.json").write_text(
+                        json.dumps({"frames": len(frames), "bound_payloads": bound}) + "\n")
+                    print(f"RANWEAVE-NR-D10-PROTECTION-BOUND frames={len(frames)} payloads={','.join(bound)}",
+                          flush=True)
+                except Exception as exc:  # noqa: BLE001 - record as limitation, do not abort the run
+                    print(f"RANWEAVE-NR-D10-PROTECTION-INSUFFICIENT {exc!r}", flush=True)
+            stop(ue_b_proc)
+            stop(ue_a_proc)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=8):
+                raise RuntimeError("dual-UE cleanup acknowledgement failed")
+            if socket.if_nameindex() != [(1, "lo")]:
+                raise RuntimeError("dual-UE leaked a TUN")
+            print(f"RANWEAVE-NR-{scenario.upper()}-COMPLETE", flush=True)
+            return
         ue_log = output / "ue.log"
         ue_args = ("-r", "-c", "ue.yaml")
         ue = start("nr-ue", ue_log.name, *(ue_args if enable_cli else ("-l", *ue_args)))
@@ -1420,7 +1495,7 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS + NEGATIVE_ORDER_SCENARIOS + D06_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IDLE_SCENARIOS + REGISTRATION_SCENARIOS + IP_SCENARIOS + QOS_SCENARIOS + FAILURE_SCENARIOS + MULTI_AF_SCENARIOS + RELEASE_SCENARIOS + LEGACY_RELEASE_SCENARIOS + SEQ_SCENARIOS + PENDING_ACTIVITY_SCENARIOS + NEGATIVE_ORDER_SCENARIOS + D06_SCENARIOS + D10_ALL)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
@@ -1429,12 +1504,12 @@ def main():
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS,
-                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS):
+                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL):
         parser.error("this scenario belongs to the SRB-aware profile")
     if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IDLE_SCENARIOS,
                                                   *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS,
                                                   *FAILURE_SCENARIOS, *MULTI_AF_SCENARIOS, *RELEASE_SCENARIOS, *PENDING_ACTIVITY_SCENARIOS,
-                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS):
+                                                  *NEGATIVE_ORDER_SCENARIOS, *D06_SCENARIOS, *D10_ALL):
         parser.error("DRB and idle scenarios require the full bearer profile")
     if args.scenario != "success" and args.scenario not in (*LEGACY_RELEASE_SCENARIOS, *SEQ_SCENARIOS) and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
