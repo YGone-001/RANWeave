@@ -105,6 +105,8 @@ void NgapTask::handleAssociationSetup(int amfId, int ascId, int inCount, int out
         amf->association.outStreams = outCount;
         amf->retryAttempt = 0;
         amf->retryScheduled = false;
+        // The association is up: any reconnect timer for this endpoint is moot and must not open a second attempt.
+        cancelAmfTimer(amf->reconnectTimerId);
 
         sendNgSetupRequest(amf->ctxId);
     }
@@ -122,6 +124,9 @@ void NgapTask::handleAssociationShutdown(int amfId)
     const bool wasReady = amf->ngapReady;
     amf->state = EAmfState::NOT_CONNECTED;
     amf->ngapReady = false;
+    // The association is gone: cancel the Setup deadline arm so it cannot retire a future attempt, but leave any
+    // already-pending reconnect arm alone (it stays the single pending retry for this endpoint).
+    cancelAmfTimer(amf->setupTimerId);
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
@@ -169,6 +174,7 @@ void NgapTask::connectAmf(int amfId)
     // Allocate a fresh, unmixable transport generation for this attempt BEFORE issuing the connect request; every SCTP
     // event of this attempt carries it, so a late event from a previous attempt is rejected by generation.
     amf->generation++;
+    cancelAmfTimer(amf->setupTimerId); // an old attempt's Setup deadline must not survive into this generation
     auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_REQUEST);
     msg->clientId = amf->ctxId;
     msg->generation = amf->generation;
@@ -195,8 +201,7 @@ void NgapTask::scheduleReconnect(int amfId)
     amf->retryScheduled = true;
     m_logger->info("AMF[%d] unreachable; reconnect attempt %d scheduled in %lld ms", amfId, amf->retryAttempt,
                    static_cast<long long>(delayMs));
-    amf->reconnectTimerGen = amf->generation;
-    setTimer(amfId, delayMs);
+    amf->reconnectTimerId = armAmfTimer(AmfTimerArm::Kind::Reconnect, amfId, amf->generation, delayMs);
 }
 
 void NgapTask::onReconnectTimer(int amfId)
@@ -204,9 +209,10 @@ void NgapTask::onReconnectTimer(int amfId)
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
-    if (amf->reconnectTimerGen != amf->generation)
-        return; // stale reconnect timer armed by a previous attempt must not start a new one
+    // The timer dispatch already confirmed this arm is current (registered + same generation); consume the pending
+    // flag.
     amf->retryScheduled = false;
+    amf->reconnectTimerId = 0;
     if (amf->state != EAmfState::CONNECTED)
         connectAmf(amfId);
 }
@@ -217,9 +223,8 @@ void NgapTask::handleConnectionFailed(int amfId)
     if (amf == nullptr)
         return;
     m_logger->warn("AMF[%d] SCTP connection failed; scheduling bounded reconnect", amfId);
-    amf->state = EAmfState::NOT_CONNECTED;
-    amf->ngapReady = false;
-    scheduleReconnect(amfId);
+    // No transport was installed by a failed connect, so retire without emitting a close.
+    retireAmfAttempt(amfId, false, "connection-failed");
 }
 
 void NgapTask::onSetupTimeout(int amfId)
@@ -227,18 +232,52 @@ void NgapTask::onSetupTimeout(int amfId)
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
-    if (amf->setupDeadlineGen != amf->generation)
-        return; // stale deadline armed by a previous attempt
     if (amf->state != EAmfState::WAITING_NG_SETUP)
-        return; // already connected or already down via another path
+        return; // already connected or already retired by another path
     m_logger->warn("AMF[%d] NG Setup not received within deadline; retiring attempt and retrying", amfId);
-    auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
-    w->clientId = amfId;
-    w->generation = amf->generation;
-    m_base->sctpTask->push(std::move(w));
+    retireAmfAttempt(amfId, true, "setup-timeout");
+}
+
+void NgapTask::retireAmfAttempt(int amfId, bool closeTransport, const char *reason)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+    // Invalidate this attempt's Setup arm first, so its pending deadline can never fire against a later attempt.
+    cancelAmfTimer(amf->setupTimerId);
+    if (closeTransport)
+    {
+        // Retire the live transport for this exact attempt before any new one can be installed. The generation tag
+        // makes the SCTP task ignore the close if the entry has already moved on to a newer attempt.
+        auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
+        w->clientId = amfId;
+        w->generation = amf->generation;
+        m_base->sctpTask->push(std::move(w));
+    }
     amf->state = EAmfState::NOT_CONNECTED;
     amf->ngapReady = false;
+    m_logger->debug("AMF[%d] attempt retired (%s); scheduling bounded retry", amfId, reason);
     scheduleReconnect(amfId);
+}
+
+int NgapTask::armAmfTimer(AmfTimerArm::Kind kind, int amfId, int generation, int64_t delayMs)
+{
+    const int timerId = m_nextAmfTimerId++;
+    m_amfTimers[timerId] = AmfTimerArm{kind, amfId, generation};
+    if (!setTimer(timerId, delayMs))
+    {
+        m_amfTimers.erase(timerId); // the task is stopping: the arm was never installed
+        return 0;
+    }
+    return timerId;
+}
+
+void NgapTask::cancelAmfTimer(int &timerId)
+{
+    if (timerId == 0)
+        return;
+    m_amfTimers.erase(timerId); // a later expiry of this id becomes a no-op
+    timerId = 0;
 }
 
 void NgapTask::sendNgSetupRequest(int amfId)
@@ -251,10 +290,11 @@ void NgapTask::sendNgSetupRequest(int amfId)
 
     amf->state = EAmfState::WAITING_NG_SETUP;
 
-    // Bounded Setup wait: a silent/failed peer must not leave the attempt stuck in WAITING forever. The deadline is
-    // tagged with the attempt generation so a stale deadline never retires a newer attempt.
-    amf->setupDeadlineGen = amf->generation;
-    setTimer(amf->ctxId + kSetupDeadlineOffset, 5000);
+    // Bounded Setup wait: a silent/failed peer must not leave the attempt stuck in WAITING forever. Each entry into
+    // WAITING arms a fresh, uniquely-identified deadline; a re-arm at the same stage first invalidates the previous
+    // arm so only the newest deadline can ever fire for this attempt.
+    cancelAmfTimer(amf->setupTimerId);
+    amf->setupTimerId = armAmfTimer(AmfTimerArm::Kind::SetupDeadline, amf->ctxId, amf->generation, 5000);
 
     // TODO: this procedure also re-initialises the NGAP UE-related contexts (if any)
     //  and erases all related signalling connections in the two nodes like an NG Reset procedure would do.
@@ -350,6 +390,19 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
     if (amf == nullptr)
         return;
 
+    // Only a decoded response that arrives while this exact attempt is waiting for it may settle the attempt. A
+    // duplicate, a late response after the attempt was already settled, or a response in any other state is a no-op.
+    if (amf->state != EAmfState::WAITING_NG_SETUP)
+    {
+        m_logger->warn("Ignoring NG Setup Response for AMF[%d] in state %d (not waiting)", amfId,
+                       static_cast<int>(amf->state));
+        return;
+    }
+
+    // Settle once: retire this attempt's Setup deadline and any pending reconnect arm, then flip to READY.
+    cancelAmfTimer(amf->setupTimerId);
+    cancelAmfTimer(amf->reconnectTimerId);
+
     AssignDefaultAmfConfigs(amf, msg);
 
     amf->state = EAmfState::CONNECTED;
@@ -384,8 +437,14 @@ void NgapTask::receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg)
     if (amf == nullptr)
         return;
 
-    amf->state = EAmfState::NOT_CONNECTED;
-    amf->ngapReady = false;
+    // A decoded failure only settles the attempt that is actually waiting for a Setup outcome. Late/duplicate
+    // failures in any other state change nothing.
+    if (amf->state != EAmfState::WAITING_NG_SETUP)
+    {
+        m_logger->warn("Ignoring NG Setup Failure for AMF[%d] in state %d (not waiting)", amfId,
+                       static_cast<int>(amf->state));
+        return;
+    }
 
     auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_Cause);
     if (ie)
@@ -393,7 +452,8 @@ void NgapTask::receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg)
     else
         m_logger->err("NG Setup procedure is failed.");
 
-    scheduleReconnect(amfId);
+    // A decoded failure retires the live transport before scheduling the single retry, exactly like a silent timeout.
+    retireAmfAttempt(amfId, true, "setup-failure");
 }
 
 void NgapTask::receiveErrorIndication(int amfId, ASN_NGAP_ErrorIndication *msg)

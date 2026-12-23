@@ -150,6 +150,25 @@ class NgapTask : public NtsTask
     uint32_t m_downlinkTeidCounter;
     bool m_isInitialized;
 
+    // Per-arm timer registry. Every Setup-deadline and reconnect arm gets a fresh task-level timerId; the registry
+    // remembers which attempt (generation) and role the arm belongs to. A TIMER_EXPIRED dispatch only acts on an id
+    // that is currently registered and whose generation is still the current one, then removes it so a notification
+    // is consumed at most once. A cancelled or superseded arm is erased here, so its late expiry is a no-op regardless
+    // of the shared context fields.
+    struct AmfTimerArm
+    {
+        enum class Kind
+        {
+            SetupDeadline,
+            Reconnect,
+        };
+        Kind kind{};
+        int amfId{};
+        int generation{};
+    };
+    std::unordered_map<int, AmfTimerArm> m_amfTimers;
+    int m_nextAmfTimerId{1};
+
     friend class GnbCmdHandler;
     friend struct NgapContextProbe;
 
@@ -183,7 +202,15 @@ class NgapTask : public NtsTask
     void onReconnectTimer(int amfId);
     void handleConnectionFailed(int amfId);
     void onSetupTimeout(int amfId);
-    static constexpr int kSetupDeadlineOffset = 1000000;
+    // Retire the current attempt (idempotent): invalidate its Setup arm, drop ready/state, optionally close the live
+    // transport, then schedule at most one bounded retry. Every failure path (silent timeout, decoded NG Setup Failure,
+    // association loss) funnels through here so the transport is retired before a new attempt can be installed.
+    void retireAmfAttempt(int amfId, bool closeTransport, const char *reason);
+    // Register a fresh unique timer arm and arm the underlying task timer. Returns the timerId (0 if the task is
+    // stopping and the arm was not installed).
+    int armAmfTimer(AmfTimerArm::Kind kind, int amfId, int generation, int64_t delayMs);
+    // Forget an arm (late expiry of a forgotten id is a no-op). Does not yield work back to any other attempt.
+    void cancelAmfTimer(int &timerId);
     void sendErrorIndication(int amfId, NgapCause cause = NgapCause::Protocol_unspecified, int ueId = 0);
     void receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg);
     void receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg);

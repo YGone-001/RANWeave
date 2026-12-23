@@ -104,10 +104,20 @@ void NgapTask::onLoop()
     }
     case NtsMessageType::TIMER_EXPIRED: {
         auto &t = static_cast<NmTimerExpired &>(*msg);
-        if (t.timerId >= kSetupDeadlineOffset)
-            onSetupTimeout(t.timerId - kSetupDeadlineOffset);
+        // Act only on an arm that is currently registered, and only once. A cancelled (retired/superseded) arm was
+        // erased from the registry, so its late expiry is a no-op no matter what the shared context fields say.
+        auto armIt = m_amfTimers.find(t.timerId);
+        if (armIt == m_amfTimers.end())
+            break;
+        auto arm = armIt->second;
+        m_amfTimers.erase(armIt); // consume this notification exactly once
+        auto *amf = findAmfContext(arm.amfId);
+        if (amf == nullptr || arm.generation != amf->generation)
+            break; // the attempt this arm belonged to is gone or has been replaced by a newer generation
+        if (arm.kind == AmfTimerArm::Kind::SetupDeadline)
+            onSetupTimeout(arm.amfId);
         else
-            onReconnectTimer(t.timerId);
+            onReconnectTimer(arm.amfId);
         break;
     }
     default: {

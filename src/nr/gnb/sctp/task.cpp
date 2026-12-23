@@ -165,6 +165,12 @@ void SctpTask::onLoop()
         }
         break;
     }
+    case NtsMessageType::TIMER_EXPIRED: {
+        auto &t = static_cast<NmTimerExpired &>(*msg);
+        if (t.timerId == kConnectPollTimerId)
+            onConnectPollTimer();
+        break;
+    }
     default:
         m_logger->unhandledNts(*msg);
         break;
@@ -173,6 +179,13 @@ void SctpTask::onLoop()
 
 void SctpTask::onQuit()
 {
+    // Cancel every in-flight connect first (frees its bound FD without ever installing an owner), then tear down the
+    // installed transports. This is what makes a stop while CONNECTING bounded and leak-free instead of waiting out the
+    // connect budget.
+    for (auto &pending : m_pendingConnects)
+        DeletePendingConnect(pending.second);
+    m_pendingConnects.clear();
+
     for (auto &client : m_clients)
     {
         ClientEntry *entry = client.second;
@@ -188,6 +201,66 @@ void SctpTask::DeleteClientEntry(ClientEntry *entry)
     delete entry->client;
     delete entry->handler;
     delete entry;
+}
+
+void SctpTask::DeletePendingConnect(PendingConnect *pending)
+{
+    if (pending == nullptr)
+        return;
+    delete pending->client;
+    delete pending;
+}
+
+int SctpTask::connectStart(sctp::SctpClient *client, const std::string &remoteAddress, uint16_t remotePort)
+{
+    if (m_connectStart)
+        return m_connectStart(client, remoteAddress, remotePort);
+    return client->startConnect(remoteAddress, remotePort);
+}
+
+int SctpTask::connectPoll(sctp::SctpClient *client, int64_t remainingMs)
+{
+    if (m_connectPoll)
+        return m_connectPoll(client, remainingMs);
+    return client->pollConnect(static_cast<int>(remainingMs));
+}
+
+bool SctpTask::installClient(int clientId, sctp::SctpClient *client, NtsTask *associatedTask, int generation)
+{
+    if (m_clients.count(clientId) != 0)
+    {
+        // An installed entry already owns this endpoint. Never overwrite it (that would drop a live receiver/FD and
+        // leave two valid connections); fail closed and let the caller treat it as a failed attempt.
+        m_logger->err("Refusing to install a new SCTP transport for client %d: an entry is already installed",
+                      clientId);
+        delete client;
+        return false;
+    }
+
+    m_logger->info("SCTP connection established (client %d)", clientId);
+
+    auto *handler = new SctpHandler(this, clientId, generation);
+    auto *entry = new ClientEntry;
+    entry->id = clientId;
+    entry->client = client;
+    entry->handler = handler;
+    entry->associatedTask = associatedTask;
+    entry->generation = generation;
+    entry->receiverThread = new ScopedThread(
+        [](void *arg) { ReceiverThread(reinterpret_cast<std::pair<sctp::SctpClient *, sctp::ISctpHandler *> *>(arg)); },
+        new std::pair<sctp::SctpClient *, sctp::ISctpHandler *>(client, handler));
+    m_clients[clientId] = entry;
+    return true;
+}
+
+void SctpTask::notifyConnectionFailed(int clientId, NtsTask *associatedTask, int generation)
+{
+    if (associatedTask == nullptr)
+        return;
+    auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
+    fail->clientId = clientId;
+    fail->generation = generation;
+    associatedTask->push(std::move(fail));
 }
 
 void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string &localAddress, uint16_t localPort,
@@ -206,77 +279,130 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
     {
         m_logger->err("Binding to %s:%d failed. %s", localAddress.c_str(), localPort, exc.what());
         delete client;
-        if (associatedTask != nullptr)
-        {
-            auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
-            fail->clientId = clientId;
-            fail->generation = generation;
-            associatedTask->push(std::move(fail));
-        }
+        notifyConnectionFailed(clientId, associatedTask, generation);
         return;
     }
 
-    // R04-A: bounded, cancellable connect. Drive the non-blocking connect to completion within a fixed application
-    // budget on this task thread (no detached worker, no unbounded blocking). A timeout yields CONNECTION_FAILED and a
-    // bounded retry via the existing NGAP path; the legacy blocking sctp::Connect is left intact for other callers.
-    constexpr int64_t kConnectBudgetMs = 3000;
-    bool connected = false;
-    const int64_t connectDeadline = utils::CurrentTimeMillis() + kConnectBudgetMs;
+    // Non-blocking, cancellable connect. Start it here, then drive it forward from the task loop on a short timer
+    // (onConnectPollTimer) so this call never blocks the task: a same-generation CONNECTION_CLOSE or task stop can
+    // cancel it, and independent events are still serviced. The attempt is installed only once the connect actually
+    // completes within the monotonic budget; a timeout or error funnels into the same CONNECTION_FAILED path.
+    // getaddrinfo()/bind() above stay synchronous; with the configured IP-address peers these do not block (a hostname
+    // peer would sit outside the cancellable window and is documented as such).
+    int startRc = -1;
     try
     {
-        int startRc = client->startConnect(remoteAddress, remotePort);
-        if (startRc == 1)
-            connected = true;
-        else if (startRc == 0)
-        {
-            while (utils::CurrentTimeMillis() < connectDeadline)
-            {
-                int st = client->pollConnect(50);
-                if (st == 1)
-                {
-                    connected = true;
-                    break;
-                }
-                if (st < 0)
-                    break;
-            }
-        }
+        startRc = connectStart(client, remoteAddress, remotePort);
     }
     catch (const sctp::SctpError &exc)
     {
         m_logger->err("Connecting to %s:%d failed. %s", remoteAddress.c_str(), remotePort, exc.what());
     }
 
-    if (!connected)
+    if (startRc == 1)
     {
-        m_logger->err("Connecting to %s:%d failed or timed out within %lld ms budget", remoteAddress.c_str(), remotePort,
-                      static_cast<long long>(kConnectBudgetMs));
-        delete client;
-        if (associatedTask != nullptr)
-        {
-            auto fail = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILED);
-            fail->clientId = clientId;
-            fail->generation = generation;
-            associatedTask->push(std::move(fail));
-        }
+        if (!installClient(clientId, client, associatedTask, generation))
+            notifyConnectionFailed(clientId, associatedTask, generation);
         return;
     }
 
-    m_logger->info("SCTP connection established (%s:%d)", remoteAddress.c_str(), remotePort);
+    if (startRc < 0)
+    {
+        m_logger->err("Connecting to %s:%d failed", remoteAddress.c_str(), remotePort);
+        delete client;
+        notifyConnectionFailed(clientId, associatedTask, generation);
+        return;
+    }
 
-    sctp::ISctpHandler *handler = new SctpHandler(this, clientId, generation);
+    // startRc == 0: asynchronous connect in progress. There is at most one valid attempt per endpoint; a new request
+    // for the same endpoint supersedes (and frees) any older in-flight one before tracking this attempt.
+    auto existing = m_pendingConnects.find(clientId);
+    if (existing != m_pendingConnects.end())
+    {
+        DeletePendingConnect(existing->second);
+        m_pendingConnects.erase(existing);
+    }
 
-    auto *entry = new ClientEntry;
-    m_clients[clientId] = entry;
+    auto *pending = new PendingConnect;
+    pending->client = client;
+    pending->remoteAddress = remoteAddress;
+    pending->remotePort = remotePort;
+    pending->associatedTask = associatedTask;
+    pending->generation = generation;
+    pending->deadline = utils::CurrentTimeMillis() + kConnectBudgetMs;
+    m_pendingConnects[clientId] = pending;
 
-    entry->id = clientId;
-    entry->client = client;
-    entry->handler = handler;
-    entry->associatedTask = associatedTask;
-    entry->generation = generation;
-    entry->receiverThread = new ScopedThread(
-        [](void *arg) { ReceiverThread(reinterpret_cast<std::pair<sctp::SctpClient *, sctp::ISctpHandler *> *>(arg)); },
-        new std::pair<sctp::SctpClient *, sctp::ISctpHandler *>(client, handler));
+    if (!setTimer(kConnectPollTimerId, kConnectPollIntervalMs))
+    {
+        // The task is stopping: the arm was not installed, so free this attempt immediately.
+        DeletePendingConnect(pending);
+        m_pendingConnects.erase(clientId);
+    }
+}
+
+void SctpTask::onConnectPollTimer()
+{
+    if (m_pendingConnects.empty())
+        return; // stray poll timer after all attempts settled: nothing to do
+
+    bool stillPending = false;
+    for (auto it = m_pendingConnects.begin(); it != m_pendingConnects.end();)
+    {
+        PendingConnect *pending = it->second;
+        const int64_t remaining = pending->deadline - utils::CurrentTimeMillis();
+        // Always advance the connect non-blockingly (timeout 0 once the budget is spent) so a completion that races the
+        // deadline is still observed; then decide failure/success/pending in a deterministic order.
+        int pollRc = 0;
+        try
+        {
+            pollRc = connectPoll(pending->client, remaining > 0 ? kConnectPollIntervalMs : 0);
+        }
+        catch (const sctp::SctpError &exc)
+        {
+            m_logger->err("Connecting to %s:%d failed. %s", pending->remoteAddress.c_str(), pending->remotePort,
+                          exc.what());
+            pollRc = -1;
+        }
+
+        if (pollRc == 1)
+        {
+            const int clientId = it->first;
+            sctp::SctpClient *client = pending->client;
+            NtsTask *associatedTask = pending->associatedTask;
+            const int generation = pending->generation;
+            pending->client = nullptr; // ownership transfers to installClient / or is freed on its fail-close
+            delete pending;
+            it = m_pendingConnects.erase(it);
+            if (!installClient(clientId, client, associatedTask, generation))
+                notifyConnectionFailed(clientId, associatedTask, generation);
+            continue;
+        }
+
+        if (pollRc < 0)
+        {
+            m_logger->err("Connecting to %s:%d failed", pending->remoteAddress.c_str(), pending->remotePort);
+            notifyConnectionFailed(it->first, pending->associatedTask, pending->generation);
+            DeletePendingConnect(pending);
+            it = m_pendingConnects.erase(it);
+            continue;
+        }
+
+        if (utils::CurrentTimeMillis() >= pending->deadline)
+        {
+            m_logger->err("Connecting to %s:%d timed out within %lld ms budget", pending->remoteAddress.c_str(),
+                          pending->remotePort, static_cast<long long>(kConnectBudgetMs));
+            notifyConnectionFailed(it->first, pending->associatedTask, pending->generation);
+            DeletePendingConnect(pending);
+            it = m_pendingConnects.erase(it);
+            continue;
+        }
+
+        stillPending = true;
+        ++it;
+    }
+
+    if (stillPending)
+        setTimer(kConnectPollTimerId, kConnectPollIntervalMs);
 }
 
 void SctpTask::receiveAssociationSetup(int clientId, int associationId, int inStreams, int outStreams, int generation)
@@ -350,6 +476,27 @@ void SctpTask::receiveUnhandledNotification(int clientId)
 
 void SctpTask::receiveConnectionClose(int clientId, int generation)
 {
+    // A close arriving while CONNECTING must cancel the in-flight attempt rather than be reported as "not found": this
+    // is the stop/cancel path. A same-generation close frees the pending client/FD and installs nothing; a stale close
+    // (different generation) leaves the current pending attempt untouched.
+    auto pendingIt = m_pendingConnects.find(clientId);
+    if (pendingIt != m_pendingConnects.end())
+    {
+        PendingConnect *pending = pendingIt->second;
+        if (generation == 0 || pending->generation == generation)
+        {
+            m_logger->info("Cancelling in-flight SCTP connect for client %d (generation close)", clientId);
+            DeletePendingConnect(pending);
+            m_pendingConnects.erase(pendingIt);
+        }
+        else
+        {
+            m_logger->warn("Ignoring CONNECTION_CLOSE for stale pending attempt (client %d gen %d, current %d)",
+                           clientId, generation, pending->generation);
+        }
+        return;
+    }
+
     auto it = m_clients.find(clientId);
     ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)

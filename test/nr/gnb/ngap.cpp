@@ -5,9 +5,12 @@
 #include <unistd.h>
 
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
+#include <asn/ngap/ASN_NGAP_NGSetupFailure.h>
+#include <asn/ngap/ASN_NGAP_NGSetupResponse.h>
 #include <asn/ngap/ASN_NGAP_ProcedureCode.h>
 #include <asn/ngap/ASN_NGAP_SuccessfulOutcome.h>
 #include <lib/asn/utils.hpp>
+#include <nr/gnb/app/task.hpp>
 #include <nr/gnb/gtp/task.hpp>
 #include <nr/gnb/ngap/encode.hpp>
 #include <nr/gnb/ngap/task.hpp>
@@ -53,6 +56,30 @@ struct NgapContextProbe
     static void fireSetupTimeout(NgapTask &task, int amfId) { task.onSetupTimeout(amfId); }
     static void fireReconnectTimer(NgapTask &task, int amfId) { task.onReconnectTimer(amfId); }
     static void schedule(NgapTask &task, int amfId) { task.scheduleReconnect(amfId); }
+    // Exercise the real Setup send path (builds/sends the NG Setup Request and arms the unique Setup deadline).
+    static void sendSetup(NgapTask &task, int amfId) { task.sendNgSetupRequest(amfId); }
+    // Arm a timer of an explicit generation through the production arm helper (so a test can construct a stale arm and
+    // then let the real timer queue + dispatch deliver it).
+    static int armSetup(NgapTask &task, int amfId, int generation, int64_t delayMs)
+    {
+        return task.armAmfTimer(NgapTask::AmfTimerArm::Kind::SetupDeadline, amfId, generation, delayMs);
+    }
+    static int armReconnect(NgapTask &task, int amfId, int generation, int64_t delayMs)
+    {
+        return task.armAmfTimer(NgapTask::AmfTimerArm::Kind::Reconnect, amfId, generation, delayMs);
+    }
+    static size_t timerArmCount(NgapTask &task) { return task.m_amfTimers.size(); }
+    // Deliver a decoded NG Setup outcome through the production handler (the message is empty; only the state carries).
+    static void deliverResponse(NgapTask &task, int amfId)
+    {
+        ASN_NGAP_NGSetupResponse msg{};
+        task.receiveNgSetupResponse(amfId, &msg);
+    }
+    static void deliverFailure(NgapTask &task, int amfId)
+    {
+        ASN_NGAP_NGSetupFailure msg{};
+        task.receiveNgSetupFailure(amfId, &msg);
+    }
     // Set an AMF UE NGAP ID / radio epoch / uplink stream on a UE prepared with addUe.
     static void setUe(NgapTask &task, int ctxId, int64_t amf, uint64_t epoch, int uplinkStream)
     {
@@ -683,65 +710,205 @@ TEST_CASE("nr/gnb/ngap: stale-generation and unknown SCTP events never touch the
     NtsTaskDriver::quit(sctp);
 }
 
-TEST_CASE("nr/gnb/ngap: bounded NG Setup wait retires a silent attempt and schedules one retry")
+namespace
+{
+using namespace nr::gnb;
+
+// Drives a real NgapTask (with SCTP/APP/RRC task sinks) under a fake monotonic clock so Setup-deadline and reconnect
+// arms are delivered through the production TIMER_EXPIRED dispatch instead of by poking context fields.
+class NgapAmfLifecycleFixture
 {
     FakeClock clock;
     LogBase log{""};
     GnbConfig config{};
     TaskBase base{&config, &log};
     SctpTask sctp{&base};
+    GnbAppTask app{&base};
+    GnbRrcTask rrc{&base};
     NgapTask ngap{&base};
-    base.sctpTask = &sctp;
-    auto *amf = NgapContextProbe::addAmfId(ngap, 100);
-    amf->generation = 3;
-    amf->state = EAmfState::WAITING_NG_SETUP;
 
-    // A deadline armed by a previous attempt (stale generation) must not retire the current attempt.
-    amf->setupDeadlineGen = 2;
-    NgapContextProbe::fireSetupTimeout(ngap, 100);
-    CHECK(amf->state == EAmfState::WAITING_NG_SETUP);
-    CHECK(NtsTaskDriver::take(sctp) == nullptr);
+  public:
+    static constexpr int kAmf = 100;
+    NgapAmfContext *amf{};
 
-    // The current attempt's deadline retires it (CONNECTION_CLOSE) and schedules exactly one bounded retry.
-    amf->setupDeadlineGen = 3;
-    NgapContextProbe::fireSetupTimeout(ngap, 100);
-    CHECK(amf->state == EAmfState::NOT_CONNECTED);
-    CHECK(amf->retryAttempt == 1);
-    auto out = NtsTaskDriver::take(sctp);
-    REQUIRE(out);
-    CHECK(dynamic_cast<NmGnbSctp &>(*out).present == NmGnbSctp::CONNECTION_CLOSE);
-    CHECK(NtsTaskDriver::nextTimerIn(ngap) > 0); // a bounded retry timer is armed
+    NgapAmfLifecycleFixture(int generation, EAmfState state)
+    {
+        config.plmn.mcc = 1;
+        config.plmn.mnc = 1;
+        config.plmn.isLongMnc = false;
+        config.nci = 0x1234;
+        config.gnbIdLength = 22;
+        config.tac = 1;
+        config.name = "test-gnb";
+        config.pagingDrx = EPagingDrx::V128;
+        config.nssai.slices.push_back(SingleSlice{octet{1}, std::nullopt}); // a valid slice so the Setup Request encodes
+        base.sctpTask = &sctp;
+        base.appTask = &app;
+        base.rrcTask = &rrc;
+        base.ngapTask = &ngap;
+        amf = NgapContextProbe::addAmfId(ngap, kAmf);
+        amf->generation = generation;
+        amf->state = state;
+    }
+    ~NgapAmfLifecycleFixture()
+    {
+        NtsTaskDriver::quit(ngap);
+        NtsTaskDriver::quit(rrc);
+        NtsTaskDriver::quit(app);
+        NtsTaskDriver::quit(sctp);
+    }
 
-    NtsTaskDriver::quit(ngap);
-    NtsTaskDriver::quit(sctp);
+    NgapTask &task() { return ngap; }
+    void advance(int64_t ms) { clock.advance(ms); }
+    // Run one production loop step: consumes one queued message, else one due timer.
+    bool step() { return NtsTaskDriver::runOnce(ngap); }
+    // Drain the endpoint SEND_MESSAGE (NG Setup Request) so the next step() picks up the due timer.
+    void pumpMessages()
+    {
+        while (NtsTaskDriver::take(sctp) != nullptr)
+        {
+        }
+    }
+    int countSctp(NmGnbSctp::PR present)
+    {
+        int n = 0;
+        while (auto m = NtsTaskDriver::take(sctp))
+        {
+            if (m->msgType == NtsMessageType::GNB_SCTP && dynamic_cast<NmGnbSctp &>(*m).present == present)
+                ++n;
+        }
+        return n;
+    }
+    int countRrcPowerOn()
+    {
+        int n = 0;
+        while (auto m = NtsTaskDriver::take(rrc))
+        {
+            if (m->msgType == NtsMessageType::GNB_NGAP_TO_RRC &&
+                dynamic_cast<NmGnbNgapToRrc &>(*m).present == NmGnbNgapToRrc::RADIO_POWER_ON)
+                ++n;
+        }
+        return n;
+    }
+};
+
+} // namespace
+
+TEST_CASE("nr/gnb/ngap: setup deadline arms are per-arm unique; a superseded arm never retires the current attempt")
+{
+    NgapAmfLifecycleFixture f(1, EAmfState::WAITING_NG_SETUP);
+
+    // Real send path arms deadline A for generation 1.
+    NgapContextProbe::sendSetup(f.task(), NgapAmfLifecycleFixture::kAmf);
+    f.pumpMessages();
+    const int armA = f.amf->setupTimerId;
+    REQUIRE(armA != 0);
+
+    // A newer attempt (generation 2) re-arms at the same stage. The production send path must invalidate A first.
+    f.advance(1000);
+    f.amf->generation = 2;
+    f.amf->state = EAmfState::WAITING_NG_SETUP;
+    NgapContextProbe::sendSetup(f.task(), NgapAmfLifecycleFixture::kAmf); // cancels A, arms B for generation 2
+    f.pumpMessages();
+    const int armB = f.amf->setupTimerId;
+    REQUIRE(armB != 0);
+    CHECK(armB != armA);
+
+    // A expires first at its original deadline but is no longer registered: it must not retire generation 2.
+    f.advance(4001); // now > A.end (t0 + 5000)
+    f.step();        // deliver the due, superseded arm A -> unknown -> no-op
+    CHECK(f.amf->state == EAmfState::WAITING_NG_SETUP);
+    CHECK(f.amf->retryAttempt == 0);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 0);
+
+    // B's own deadline retires generation 2 exactly once and schedules a single retry.
+    f.advance(1000); // now > B.end (t0 + 6000)
+    f.step();
+    CHECK(f.amf->state == EAmfState::NOT_CONNECTED);
+    CHECK(f.amf->retryAttempt == 1);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 1);
 }
 
-TEST_CASE("nr/gnb/ngap: stale reconnect timer does not start a new attempt (timer provenance)")
+TEST_CASE("nr/gnb/ngap: a Setup deadline is consumed once; a duplicate expiry cannot double-retry")
 {
-    FakeClock clock;
-    LogBase log{""};
-    GnbConfig config{};
-    TaskBase base{&config, &log};
-    SctpTask sctp{&base};
-    NgapTask ngap{&base};
-    base.sctpTask = &sctp;
-    auto *amf = NgapContextProbe::addAmfId(ngap, 100);
-    amf->generation = 2;
-    amf->state = EAmfState::NOT_CONNECTED;
-    amf->reconnectTimerGen = 1; // armed by a previous attempt
-    NgapContextProbe::fireReconnectTimer(ngap, 100);
-    CHECK(amf->generation == 2); // stale timer did not advance / start an attempt
-    CHECK(NtsTaskDriver::take(sctp) == nullptr);
+    NgapAmfLifecycleFixture f(1, EAmfState::WAITING_NG_SETUP);
 
-    amf->reconnectTimerGen = 2; // current attempt's timer
-    NgapContextProbe::fireReconnectTimer(ngap, 100);
-    CHECK(amf->generation == 3); // connectAmf advanced to a fresh attempt
-    auto m = NtsTaskDriver::take(sctp);
-    REQUIRE(m);
-    CHECK(dynamic_cast<NmGnbSctp &>(*m).present == NmGnbSctp::CONNECTION_REQUEST);
+    // Two independent arms for the same attempt, both dispatched through the real timer queue.
+    NgapContextProbe::armSetup(f.task(), NgapAmfLifecycleFixture::kAmf, 1, 5000);
+    NgapContextProbe::armSetup(f.task(), NgapAmfLifecycleFixture::kAmf, 1, 5000);
+    REQUIRE(NgapContextProbe::timerArmCount(f.task()) == 2);
 
-    NtsTaskDriver::quit(ngap);
-    NtsTaskDriver::quit(sctp);
+    f.advance(5001);
+    f.step(); // first expiry retires the attempt
+    CHECK(f.amf->state == EAmfState::NOT_CONNECTED);
+    CHECK(f.amf->retryAttempt == 1);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 1);
+
+    f.advance(1000);
+    f.step(); // second, already-irrelevant expiry: not waiting anymore -> no second retry / close
+    CHECK(f.amf->retryAttempt == 1);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 0);
+}
+
+TEST_CASE("nr/gnb/ngap: a decoded NG Setup Response settles the waiting attempt exactly once")
+{
+    NgapAmfLifecycleFixture f(1, EAmfState::WAITING_NG_SETUP);
+    NgapContextProbe::sendSetup(f.task(), NgapAmfLifecycleFixture::kAmf);
+    f.pumpMessages();
+
+    NgapContextProbe::deliverResponse(f.task(), NgapAmfLifecycleFixture::kAmf);
+    CHECK(f.amf->state == EAmfState::CONNECTED);
+    CHECK(f.amf->ngapReady);
+    CHECK(f.amf->setupTimerId == 0);        // this attempt's deadline retired on settle
+    CHECK(f.countRrcPowerOn() == 1);        // first radio initialisation happens once
+
+    // A duplicate/late response in the settled state is a no-op: no second radio init, no state change.
+    NgapContextProbe::deliverResponse(f.task(), NgapAmfLifecycleFixture::kAmf);
+    CHECK(f.amf->state == EAmfState::CONNECTED);
+    CHECK(f.countRrcPowerOn() == 0);
+
+    // The retired deadline never fires against the ready attempt.
+    f.advance(6000);
+    f.step();
+    CHECK(f.amf->state == EAmfState::CONNECTED);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 0);
+}
+
+TEST_CASE("nr/gnb/ngap: a decoded NG Setup Failure retires the live transport before one retry")
+{
+    NgapAmfLifecycleFixture f(1, EAmfState::WAITING_NG_SETUP);
+    NgapContextProbe::sendSetup(f.task(), NgapAmfLifecycleFixture::kAmf);
+    f.pumpMessages();
+
+    NgapContextProbe::deliverFailure(f.task(), NgapAmfLifecycleFixture::kAmf);
+    CHECK(f.amf->state == EAmfState::NOT_CONNECTED);
+    CHECK(f.amf->retryAttempt == 1);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 1); // the failed attempt's transport is retired
+
+    // A duplicate failure in the retired state is ignored: no extra close and no second retry.
+    NgapContextProbe::deliverFailure(f.task(), NgapAmfLifecycleFixture::kAmf);
+    CHECK(f.amf->state == EAmfState::NOT_CONNECTED);
+    CHECK(f.amf->retryAttempt == 1);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_CLOSE) == 0);
+}
+
+TEST_CASE("nr/gnb/ngap: stale reconnect timer is dropped; the current-generation timer opens exactly one attempt")
+{
+    NgapAmfLifecycleFixture f(2, EAmfState::NOT_CONNECTED);
+
+    // A reconnect arm left over from generation 1 must not advance or start anything for generation 2.
+    NgapContextProbe::armReconnect(f.task(), NgapAmfLifecycleFixture::kAmf, 1, 200);
+    f.advance(201);
+    f.step();
+    CHECK(f.amf->generation == 2);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_REQUEST) == 0);
+
+    // The current generation's arm opens one attempt (connectAmf increments the generation and requests a connect).
+    NgapContextProbe::armReconnect(f.task(), NgapAmfLifecycleFixture::kAmf, 2, 200);
+    f.advance(201);
+    f.step();
+    CHECK(f.amf->generation == 3);
+    CHECK(f.countSctp(NmGnbSctp::CONNECTION_REQUEST) == 1);
 }
 
 TEST_CASE("nr/gnb/ngap: reconnect scheduling is a single pending attempt (no duplicate timer)")

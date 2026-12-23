@@ -68,6 +68,17 @@ Registration Request; preserve other bytes incl. the security capability form;
 protected NAS untouched. Fixture: SCTP N2, UDP RLS/N3, real IPv4 TUN in a fresh
 netns per run; synthetic credentials; require registration, both sessions,
 exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
+- Single-AMF NG Setup lifecycle: `ctxId` (configured owner), decoded
+  `associationId` (observational) and immutable `generation` (attempt token) stay
+  distinct. Each Setup/reconnect arm is uniquely identified and consumed once;
+  only a current-generation response while `WAITING_NG_SETUP` becomes READY once;
+  silent timeout, decoded Failure and association loss retire the attempt's
+  transport before one bounded retry; a non-blocking connect is cancellable and a
+  stop while CONNECTING/WAITING does not wait out the budget or a hard kill.
+  Connect 3 s / Setup 5 s / stop bounded; sync getaddrinfo is out of the hard
+  stop bound for hostname peers. See
+  `docs/protocols/nr-gnb-amf-ng-setup-lifecycle.md`; cases `nr/gnb/ngap:*`,
+  `nr/gnb/sctp:*`, harness `tools/nr-ngsetup-lifecycle-acceptance.py`.
 - `nr-rlc` is NR-only; production keeps raw IPv4 profiles 0/1 and AM12 for DRB
 profile 2; CMake keeps it out of `nr-cli`/LTE-only closure. TS 38.322
 V18.2.0: TM no SN, UM 6/12, AM 12/18; reserved bits zero on TX, ignored on

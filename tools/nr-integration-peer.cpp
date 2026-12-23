@@ -1666,6 +1666,47 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
     return 0;
 }
 
+namespace nr_fixture
+{
+
+// Minimal NG Setup control-plane lifecycle fixture used by the single-AMF retirement/cancel acceptance. It never starts a
+// UE or user plane: it only builds the real SCTP association, decodes the gNB's genuine NG Setup Request, and (for the
+// recover mode) answers a retry after the gNB retires the silent attempt.
+int runNgSetupLifecycle(int listener, const std::string &mode)
+{
+    // First association: the gNB connects and sends a genuine per-attempt NG Setup Request.
+    require(readable(listener, 15000), "no initial gNB SCTP association");
+    Socket association{accept(listener, nullptr, nullptr)};
+    N2 n2(association);
+    n2.receiveNgSetupRequest(); // fully decoded request for this attempt
+    std::cout << "NG-SETUP-SILENT gen=1" << std::endl;
+
+    if (mode == "waiting-stop")
+    {
+        // Kept silent while WAITING; the harness stops the gNB here. Observe the gNB tearing the association down.
+        require(n2.associationClosed(30000), "gNB association did not close after stop");
+        std::cout << "NG-SETUP-ASSOC-CLOSED" << std::endl;
+        return 0;
+    }
+
+    // silent-recover: the gNB must retire the silent attempt on its own Setup deadline and open exactly one retry.
+    require(n2.associationClosed(20000), "gNB did not retire the silent association");
+    std::cout << "NG-SETUP-RETIRED gen=1" << std::endl;
+    require(readable(listener, 20000), "no retry gNB SCTP association");
+    Socket retry{accept(listener, nullptr, nullptr)};
+    N2 n2Retry(retry);
+    n2Retry.receiveNgSetupRequest(); // the retry carries a fresh, fully decoded request
+    std::cout << "NG-SETUP-RETRY-DECODED gen=2" << std::endl;
+    n2Retry.sendNgSetupResponse();
+    std::cout << "NG-SETUP-RECOVERED gen=2" << std::endl;
+
+    // Keep the recovered association alive until the harness acknowledges cleanup.
+    require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "lifecycle cleanup acknowledgement missing");
+    return 0;
+}
+
+} // namespace nr_fixture
+
 int main(int argc, char **argv)
 {
     using namespace nr_fixture;
@@ -1707,6 +1748,9 @@ int main(int argc, char **argv)
         if (!ipFixture())
             bindSocket(upf, endpoint("127.0.0.3", 2152));
         std::cout << "NR-CORE-PEER-READY" << std::endl;
+
+        if (const char *lifecycle = std::getenv("RANWEAVE_NR_NGSETUP_LIFECYCLE"))
+            return runNgSetupLifecycle(listener, lifecycle);
 
         require(readable(listener, 10000), "no gNB SCTP association");
         Socket association{accept(listener, nullptr, nullptr)};

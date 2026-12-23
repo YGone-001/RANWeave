@@ -101,8 +101,12 @@ struct NgapAmfContext
     int generation{};       // local transport-generation counter (task metadata; never encoded on the wire)
     int retryAttempt{};     // consecutive reconnect attempts (bounded backoff)
     bool retryScheduled{};  // a reconnect timer is pending for this endpoint
-    int setupDeadlineGen{}; // generation that armed the current NG Setup deadline (stale-deadline guard)
-    int reconnectTimerGen{}; // generation that armed the current reconnect timer (stale-retry guard)
+    // Unique timer-arm identifiers (0 == none). Every arm gets its own task-level timerId that is registered against
+    // the attempt generation it was armed for; a dispatch only consumes the exact id that is currently registered. This is
+    // what makes a stale or same-generation re-arm unable to retire/advance the current attempt (the old id is simply
+    // not in the arm registry any more).
+    int setupTimerId{};     // timerId of the currently armed NG Setup deadline for this attempt (0 == none)
+    int reconnectTimerId{}; // timerId of the currently pending reconnect timer for this attempt (0 == none)
     OverloadInfo overloadInfo{};
     std::vector<ServedGuami *> servedGuamiList{};
     std::vector<PlmnSupport *> plmnSupportList{};

@@ -176,6 +176,36 @@ class N2
         return pdu;
     }
 
+    // Build the exact NG Setup Response the fixture sends in the normal and lifecycle scenarios (single source of
+    // truth).
+    Pdu makeNgSetupResponse() const
+    {
+        auto response = makePdu<ASN_NGAP_NGSetupResponse>();
+        addIe<ASN_NGAP_AMFName_t>(*response, asn_DEF_ASN_NGAP_AMFName, ASN_NGAP_ProtocolIE_ID_id_AMFName,
+            ASN_NGAP_Criticality_reject, [](auto &v) { asn::SetPrintableString(v, "isolated-test-amf"); });
+        addIe<ASN_NGAP_ServedGUAMIList_t>(*response, asn_DEF_ASN_NGAP_ServedGUAMIList,
+            ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList, ASN_NGAP_Criticality_reject, [](auto &v) {
+                auto *item = asn::New<ASN_NGAP_ServedGUAMIItem>();
+                asn::SetOctetString3(item->gUAMI.pLMNIdentity, octet3{0x99f907});
+                asn::SetBitStringInt<8>(1, item->gUAMI.aMFRegionID);
+                asn::SetBitStringInt<10>(1, item->gUAMI.aMFSetID);
+                asn::SetBitStringInt<6>(1, item->gUAMI.aMFPointer);
+                asn::SequenceAdd(v, item);
+            });
+        addIe<ASN_NGAP_RelativeAMFCapacity_t>(*response, asn_DEF_ASN_NGAP_RelativeAMFCapacity,
+            ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity, ASN_NGAP_Criticality_ignore, [](auto &v) { v = 100; });
+        addIe<ASN_NGAP_PLMNSupportList_t>(*response, asn_DEF_ASN_NGAP_PLMNSupportList,
+            ASN_NGAP_ProtocolIE_ID_id_PLMNSupportList, ASN_NGAP_Criticality_reject, [](auto &v) {
+                auto *item = asn::New<ASN_NGAP_PLMNSupportItem>();
+                asn::SetOctetString3(item->pLMNIdentity, octet3{0x99f907});
+                auto *slice = asn::New<ASN_NGAP_SliceSupportItem>();
+                asn::SetOctetString1(slice->s_NSSAI.sST, 1);
+                asn::SequenceAdd(item->sliceSupportList, slice);
+                asn::SequenceAdd(v, item);
+            });
+        return response;
+    }
+
   public:
     explicit N2(int fd) : fd(fd)
     {
@@ -202,31 +232,50 @@ class N2
             require(std::cin.get() == 'q', "barred-cell fixture did not receive cleanup acknowledgement");
             return;
         }
-        auto response = makePdu<ASN_NGAP_NGSetupResponse>();
-        addIe<ASN_NGAP_AMFName_t>(*response, asn_DEF_ASN_NGAP_AMFName, ASN_NGAP_ProtocolIE_ID_id_AMFName,
-            ASN_NGAP_Criticality_reject, [](auto &v) { asn::SetPrintableString(v, "isolated-test-amf"); });
-        addIe<ASN_NGAP_ServedGUAMIList_t>(*response, asn_DEF_ASN_NGAP_ServedGUAMIList,
-            ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList, ASN_NGAP_Criticality_reject, [](auto &v) {
-                auto *item = asn::New<ASN_NGAP_ServedGUAMIItem>();
-                asn::SetOctetString3(item->gUAMI.pLMNIdentity, octet3{0x99f907});
-                asn::SetBitStringInt<8>(1, item->gUAMI.aMFRegionID);
-                asn::SetBitStringInt<10>(1, item->gUAMI.aMFSetID);
-                asn::SetBitStringInt<6>(1, item->gUAMI.aMFPointer);
-                asn::SequenceAdd(v, item);
-            });
-        addIe<ASN_NGAP_RelativeAMFCapacity_t>(*response, asn_DEF_ASN_NGAP_RelativeAMFCapacity,
-            ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity, ASN_NGAP_Criticality_ignore, [](auto &v) { v = 100; });
-        addIe<ASN_NGAP_PLMNSupportList_t>(*response, asn_DEF_ASN_NGAP_PLMNSupportList,
-            ASN_NGAP_ProtocolIE_ID_id_PLMNSupportList, ASN_NGAP_Criticality_reject, [](auto &v) {
-                auto *item = asn::New<ASN_NGAP_PLMNSupportItem>();
-                asn::SetOctetString3(item->pLMNIdentity, octet3{0x99f907});
-                auto *slice = asn::New<ASN_NGAP_SliceSupportItem>();
-                asn::SetOctetString1(slice->s_NSSAI.sST, 1);
-                asn::SequenceAdd(item->sliceSupportList, slice);
-                asn::SequenceAdd(v, item);
-            });
+        auto response = makeNgSetupResponse();
         send(response, 0);
         std::cout << "NG-SETUP" << std::endl;
+    }
+
+    // NG Setup lifecycle acceptance helpers (additive; the normal scenarios above are unchanged).
+    // Receive and fully decode exactly one NG Setup Request (procedure 21) without responding.
+    void receiveNgSetupRequest() const
+    {
+        uint16_t stream{};
+        auto request = receive(0x00, 21, stream);
+        auto &msg = request->choice.initiatingMessage->value.choice.NGSetupRequest;
+        require(stream == 0 && asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_GlobalRANNodeID) &&
+                    asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_SupportedTAList) &&
+                    asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_DefaultPagingDRX),
+                "NG Setup lacks mandatory information");
+        std::cout << "NG-SETUP-REQUEST-DECODED" << std::endl;
+    }
+    // Send a valid NG Setup Response so the gNB settles the current attempt to ready.
+    void sendNgSetupResponse() const
+    {
+        auto response = makeNgSetupResponse();
+        send(response, 0);
+        std::cout << "NG-SETUP-RESPONSE-SENT" << std::endl;
+    }
+    // Poll up to timeoutMs and report whether the gNB tore this association down (EOF/HUP/ERR or reset).
+    bool associationClosed(int timeoutMs) const
+    {
+        pollfd pfd{fd, POLLIN, 0};
+        int ready = poll(&pfd, 1, timeoutMs);
+        require(ready >= 0, "socket poll failed");
+        if (ready == 0)
+            return false;
+        if ((pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0)
+            return true;
+        if ((pfd.revents & POLLIN) != 0)
+        {
+            uint8_t buffer[64];
+            sctp_sndrcvinfo info{};
+            int flags{};
+            auto length = sctp_recvmsg(fd, buffer, sizeof(buffer), nullptr, nullptr, &info, &flags);
+            return length <= 0; // EOF or an error means the association is gone
+        }
+        return false;
     }
 
     OctetString initial()
