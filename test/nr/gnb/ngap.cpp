@@ -4,11 +4,22 @@
 #include <unordered_map>
 #include <unistd.h>
 
+#include <asn/ngap/ASN_NGAP_AMF-UE-NGAP-ID.h>
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
+#include <asn/ngap/ASN_NGAP_NGReset.h>
+#include <asn/ngap/ASN_NGAP_NGResetAcknowledge.h>
 #include <asn/ngap/ASN_NGAP_NGSetupFailure.h>
 #include <asn/ngap/ASN_NGAP_NGSetupResponse.h>
 #include <asn/ngap/ASN_NGAP_ProcedureCode.h>
+#include <asn/ngap/ASN_NGAP_ProtocolIE-Field.h>
+#include <asn/ngap/ASN_NGAP_RAN-UE-NGAP-ID.h>
+#include <asn/ngap/ASN_NGAP_ResetType.h>
+#include <asn/ngap/ASN_NGAP_ResetAll.h>
 #include <asn/ngap/ASN_NGAP_SuccessfulOutcome.h>
+#include <cstring>
+#include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionItem.h>
+#include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionList.h>
+#include <lib/asn/ngap.hpp>
 #include <lib/asn/utils.hpp>
 #include <nr/gnb/app/task.hpp>
 #include <nr/gnb/gtp/task.hpp>
@@ -934,4 +945,451 @@ TEST_CASE("nr/gnb/ngap: reconnect scheduling is a single pending attempt (no dup
 
     NtsTaskDriver::quit(ngap);
     NtsTaskDriver::quit(sctp);
+}
+
+namespace
+{
+using namespace nr::gnb;
+
+// One on-wire UE-associated logical NG connection item: original ID presence and value are kept distinct.
+struct ResetId
+{
+    bool hasAmf{};
+    int64_t amf{};
+    bool hasRan{};
+    int64_t ran{};
+};
+struct AckId
+{
+    bool hasAmf{};
+    int64_t amf{};
+    bool hasRan{};
+    int64_t ran{};
+};
+
+// Build a real NG Reset PDU (APER) and wrap it as an inbound SCTP record for the production dispatcher.
+std::unique_ptr<NmGnbSctp> makeResetMessage(int clientId, int generation, const std::vector<ResetId> &ids,
+                                            bool fullInterface = false)
+{
+    // Build through the production IE helper (same path the gNB uses for its own messages) so the ResetType CHOICE and
+    // its UE-associated logical NG connection list are constructed exactly as the encoder expects.
+    auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_NGReset>({});
+    const bool added = asn::ngap::AddProtocolIeIfUsable(
+        *pdu, asn_DEF_ASN_NGAP_ResetType, ASN_NGAP_ProtocolIE_ID_id_ResetType, ASN_NGAP_Criticality_reject,
+        [&](void *mem) {
+            auto *rt = reinterpret_cast<ASN_NGAP_ResetType_t *>(mem);
+            if (fullInterface)
+            {
+                rt->present = ASN_NGAP_ResetType_PR_nG_Interface;
+                rt->choice.nG_Interface = ASN_NGAP_ResetAll_reset_all;
+                return;
+            }
+            rt->present = ASN_NGAP_ResetType_PR_partOfNG_Interface;
+            rt->choice.partOfNG_Interface = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionList_t>();
+            auto *list = rt->choice.partOfNG_Interface;
+            for (const auto &id : ids)
+            {
+                auto *item = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionItem_t>();
+                if (id.hasAmf)
+                {
+                    item->aMF_UE_NGAP_ID = asn::New<ASN_NGAP_AMF_UE_NGAP_ID_t>();
+                    asn::SetSigned64(id.amf, *item->aMF_UE_NGAP_ID);
+                }
+                if (id.hasRan)
+                {
+                    item->rAN_UE_NGAP_ID = asn::New<ASN_NGAP_RAN_UE_NGAP_ID_t>();
+                    *item->rAN_UE_NGAP_ID = static_cast<unsigned long>(id.ran);
+                }
+                asn::SequenceAdd(*list, item);
+            }
+        });
+    REQUIRE(added);
+
+    auto res = asn_encode_to_new_buffer(nullptr, ATS_ALIGNED_BASIC_PER, &asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    REQUIRE(res.buffer != nullptr);
+    REQUIRE(res.result.encoded > 0);
+    const size_t len = static_cast<size_t>(res.result.encoded);
+    auto *buf = new uint8_t[len];
+    std::memcpy(buf, res.buffer, len);
+    free(res.buffer);
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::RECEIVE_MESSAGE);
+    msg->clientId = clientId;
+    msg->generation = generation;
+    msg->stream = 0;
+    msg->buffer = UniqueBuffer{buf, len};
+    return msg;
+}
+
+// Decode an NG Reset Acknowledge (successfulOutcome, procedure NGReset) and return its ordered echoed items.
+bool decodeResetAck(const NmGnbSctp &msg, std::vector<AckId> &out)
+{
+    auto *pdu = ngap_encode::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, msg.buffer.data(), msg.buffer.size());
+    if (pdu == nullptr)
+        return false;
+    bool isResetAck = false;
+    if (pdu->present == ASN_NGAP_NGAP_PDU_PR_successfulOutcome &&
+        pdu->choice.successfulOutcome->procedureCode == ASN_NGAP_ProcedureCode_id_NGReset)
+    {
+        auto &value = pdu->choice.successfulOutcome->value;
+        if (value.present == ASN_NGAP_SuccessfulOutcome__value_PR_NGResetAcknowledge)
+        {
+            isResetAck = true;
+            auto &ack = value.choice.NGResetAcknowledge;
+            auto *ie = asn::ngap::GetProtocolIe(&ack, ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList);
+            if (ie != nullptr)
+            {
+                asn::ForeachItem(ie->UE_associatedLogicalNG_connectionList,
+                                 [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
+                                     AckId a{};
+                                     if (item.aMF_UE_NGAP_ID != nullptr)
+                                     {
+                                         a.hasAmf = true;
+                                         a.amf = asn::GetSigned64(*item.aMF_UE_NGAP_ID);
+                                     }
+                                     if (item.rAN_UE_NGAP_ID != nullptr)
+                                     {
+                                         a.hasRan = true;
+                                         a.ran = static_cast<int64_t>(*item.rAN_UE_NGAP_ID);
+                                     }
+                                     out.push_back(a);
+                                 });
+            }
+        }
+    }
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    return isResetAck;
+}
+
+// Real NgapTask with SCTP/RRC/GTP task sinks; the AMF context is READY on association 100 (generation 1).
+class NgapResetFixture
+{
+    LogBase log{""};
+    GnbConfig config{};
+    TaskBase base{&config, &log};
+    SctpTask sctp{&base};
+    GnbRrcTask rrc{&base};
+    static qos::Tick clock() { return 1000; }
+    GtpTask gtp{&base, clock};
+    NgapTask ngap{&base};
+
+  public:
+    static constexpr int kAmf = 100;
+    NgapAmfContext *amf{};
+
+    struct GtpRelease
+    {
+        int ueId{};
+        uint64_t epoch{};
+        uint64_t txn{};
+    };
+
+    NgapResetFixture()
+    {
+        base.sctpTask = &sctp;
+        base.rrcTask = &rrc;
+        base.gtpTask = &gtp;
+        base.ngapTask = &ngap;
+        amf = NgapContextProbe::addAmfId(ngap, kAmf);
+        amf->state = EAmfState::CONNECTED;
+        amf->ngapReady = true;
+        amf->generation = 1;
+    }
+    ~NgapResetFixture()
+    {
+        NtsTaskDriver::quit(ngap);
+        NtsTaskDriver::quit(gtp);
+        NtsTaskDriver::quit(rrc);
+        NtsTaskDriver::quit(sctp);
+    }
+
+    void addUe(int ctxId, int64_t ran, int64_t amfId, uint64_t epoch, int assoc = kAmf)
+    {
+        NgapContextProbe::addUe(ngap, ctxId, ran, amfId, assoc, epoch);
+    }
+    bool hasUe(int ctxId) { return NgapContextProbe::byId(ngap, ctxId) != nullptr; }
+    int64_t ueAmfId(int ctxId)
+    {
+        auto *ue = NgapContextProbe::byId(ngap, ctxId);
+        return ue != nullptr ? ue->amfUeNgapId : -999;
+    }
+    void dispatchReset(const std::vector<ResetId> &ids, bool full = false)
+    {
+        REQUIRE(ngap.push(makeResetMessage(kAmf, amf->generation, ids, full)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    std::unique_ptr<NmGnbSctp> takeSctp()
+    {
+        auto m = NtsTaskDriver::take(sctp);
+        if (!m)
+            return nullptr;
+        auto *s = dynamic_cast<NmGnbSctp *>(m.release());
+        return std::unique_ptr<NmGnbSctp>(s);
+    }
+    std::unique_ptr<NmGnbNgapToRrc> takeRrc()
+    {
+        auto m = NtsTaskDriver::take(rrc);
+        if (!m)
+            return nullptr;
+        auto *r = dynamic_cast<NmGnbNgapToRrc *>(m.release());
+        return std::unique_ptr<NmGnbNgapToRrc>(r);
+    }
+    std::optional<GtpRelease> takeGtpRelease()
+    {
+        auto m = NtsTaskDriver::take(gtp);
+        if (!m)
+            return std::nullopt;
+        auto &w = dynamic_cast<NmGnbNgapToGtp &>(*m);
+        if (w.present != NmGnbNgapToGtp::UE_CONTEXT_RELEASE)
+            return std::nullopt;
+        return GtpRelease{w.ueId, w.epoch, w.transaction};
+    }
+    void deliverGtpAck(int ueId, uint64_t epoch, uint64_t txn)
+    {
+        auto m = std::make_unique<NmGnbGtpToNgap>();
+        m->ueReleased = true;
+        m->ueId = ueId;
+        m->epoch = epoch;
+        m->transaction = txn;
+        REQUIRE(ngap.push(std::move(m)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    void deliverRrcAck(int ueId, uint64_t epoch, uint64_t txn)
+    {
+        auto m = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::AN_RELEASE_COMPLETE);
+        m->ueId = ueId;
+        m->radioEpoch = epoch;
+        m->transaction = txn;
+        REQUIRE(ngap.push(std::move(m)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    uint64_t beginNormalRelease(int ueId)
+    {
+        NgapContextProbe::beginRelease(ngap, ueId);
+        return NgapContextProbe::pendingToken(ngap, ueId);
+    }
+    void seedPendingData(int ueId, uint64_t token, uint64_t epoch)
+    {
+        NgapContextProbe::seedPendingData(ngap, ueId, token, epoch);
+    }
+    bool hasPendingData(int ueId) { return NgapContextProbe::hasPendingData(ngap, ueId); }
+};
+
+} // namespace
+
+TEST_CASE("nr/gnb/ngap: partial reset dispatches on the ready association and leaves the peer UE untouched")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7); // A
+    f.addUe(2, 30, 302, 8); // B
+
+    f.dispatchReset({ResetId{true, 301, true, 10}}); // A: both IDs
+
+    // A's cleanup started (radio + GTP), but its context is not yet deleted and no ACK has been sent.
+    auto rrcMsg = f.takeRrc();
+    REQUIRE(rrcMsg);
+    CHECK(rrcMsg->present == NmGnbNgapToRrc::AN_RELEASE);
+    CHECK(rrcMsg->ueId == 1);
+    auto gtpMsg = f.takeGtpRelease();
+    REQUIRE(gtpMsg);
+    CHECK(gtpMsg->ueId == 1);
+    CHECK(f.takeSctp() == nullptr); // no ACK before NG resources retire
+    CHECK(f.hasUe(1));
+    CHECK(f.hasUe(2)); // B untouched
+    CHECK(f.amf->generation == 1);
+    CHECK(f.amf->state == EAmfState::CONNECTED);
+}
+
+TEST_CASE("nr/gnb/ngap: partial reset resolves AMF-only, RAN-only, dual-id and id=0 to the same live UE")
+{
+    for (int variant = 0; variant < 4; ++variant)
+    {
+        CAPTURE(variant);
+        NgapResetFixture f;
+        if (variant == 3)
+            f.addUe(1, 10, 0, 7); // valid AMF UE NGAP ID == 0
+        else
+            f.addUe(1, 10, 301, 7);
+
+        ResetId id{};
+        if (variant == 0)
+            id = ResetId{true, 301, false, 0};
+        else if (variant == 1)
+            id = ResetId{false, 0, true, 10};
+        else if (variant == 2)
+            id = ResetId{true, 301, true, 10};
+        else
+            id = ResetId{true, 0, false, 0};
+        f.dispatchReset({id});
+
+        auto rrcMsg = f.takeRrc();
+        REQUIRE(rrcMsg);
+        CHECK(rrcMsg->ueId == 1);
+        CHECK(f.takeGtpRelease().has_value());
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: partial reset never touches a UE for unknown/mismatched/wrong-assoc/unbound/empty items")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);  // A (association 100)
+    f.addUe(2, 30, 302, 8);  // B (association 100)
+    f.addUe(3, 50, 500, 9, 200); // C owned by a different association
+    f.addUe(4, 70, -1, 5);   // D unbound (AMF UE NGAP ID -1)
+
+    // unknown AMF id, both-ids-point-to-different-UEs, wrong association, unbound, and both-absent.
+    f.dispatchReset({
+        ResetId{true, 999, false, 0},   // unknown
+        ResetId{true, 301, true, 30},   // AMF id of A, RAN id of B -> mismatch
+        ResetId{false, 0, true, 50},    // RAN id of C -> wrong association
+        ResetId{true, 500, true, 70},   // D unbound: must not bind or clean
+        ResetId{false, 0, false, 0},    // names nothing: ignored
+    });
+
+    CHECK(f.takeRrc() == nullptr); // nothing cleaned
+    CHECK(f.takeGtpRelease() == std::nullopt);
+    CHECK(f.hasUe(1));
+    CHECK(f.hasUe(2));
+    CHECK(f.hasUe(3));
+    CHECK(f.hasUe(4));
+    CHECK(f.ueAmfId(4) == -1); // never bound
+
+    // Items carrying at least one ID are echoed in the ACK (four here); the both-absent item is dropped.
+    auto ackMsg = f.takeSctp();
+    REQUIRE(ackMsg);
+    CHECK(ackMsg->present == NmGnbSctp::SEND_MESSAGE);
+    std::vector<AckId> echoed;
+    REQUIRE(decodeResetAck(*ackMsg, echoed));
+    REQUIRE(echoed.size() == 4);
+    CHECK(echoed[0].hasAmf);
+    CHECK(echoed[0].amf == 999);
+    CHECK(echoed[1].hasAmf);
+    CHECK(echoed[1].amf == 301);
+    CHECK(echoed[1].hasRan);
+    CHECK(echoed[1].ran == 30);
+    CHECK(echoed[2].hasRan);
+    CHECK(echoed[2].ran == 50);
+    CHECK(echoed[3].hasAmf);
+    CHECK(echoed[3].amf == 500);
+    CHECK(echoed[3].hasRan);
+    CHECK(echoed[3].ran == 70);
+}
+
+TEST_CASE("nr/gnb/ngap: reset acknowledge echoes the ordered list (unknown included) and cleans each UE once")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7); // A
+    f.addUe(2, 30, 302, 8); // B
+
+    // ordered: unknown(amf-only), A(both), A again(ran-only), unknown(ran-only)
+    f.dispatchReset({
+        ResetId{true, 777, false, 0},
+        ResetId{true, 301, true, 10},
+        ResetId{false, 0, true, 10},
+        ResetId{false, 0, true, 4242},
+    });
+
+    // Only A is cleaned, exactly once (one AN_RELEASE and one GTP release).
+    auto rrcMsg = f.takeRrc();
+    REQUIRE(rrcMsg);
+    CHECK(rrcMsg->ueId == 1);
+    auto gtp = f.takeGtpRelease();
+    REQUIRE(gtp);
+    CHECK(gtp->ueId == 1);
+    CHECK(f.takeRrc() == nullptr);
+    CHECK(f.takeGtpRelease() == std::nullopt);
+
+    f.deliverGtpAck(gtp->ueId, gtp->epoch, gtp->txn);
+    CHECK_FALSE(f.hasUe(1));
+
+    auto ackMsg = f.takeSctp();
+    REQUIRE(ackMsg);
+    std::vector<AckId> echoed;
+    REQUIRE(decodeResetAck(*ackMsg, echoed));
+    REQUIRE(echoed.size() == 4);
+    CHECK(echoed[0].hasAmf);
+    CHECK(echoed[0].amf == 777);
+    CHECK(echoed[1].hasAmf);
+    CHECK(echoed[1].amf == 301);
+    CHECK(echoed[1].hasRan);
+    CHECK(echoed[1].ran == 10);
+    CHECK(echoed[2].hasRan);
+    CHECK(echoed[2].ran == 10);
+    CHECK_FALSE(echoed[2].hasAmf);
+    CHECK(echoed[3].hasRan);
+    CHECK(echoed[3].ran == 4242);
+    CHECK(f.hasUe(2)); // B untouched
+}
+
+TEST_CASE("nr/gnb/ngap: reset acknowledge is withheld until NG resources retire and never gates on radio cleanup")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.seedPendingData(1, 4242, 7); // in-flight transaction must be cancelled by reset
+    f.dispatchReset({ResetId{true, 301, true, 10}});
+    CHECK(f.takeRrc() != nullptr);
+    auto gtp = f.takeGtpRelease();
+    REQUIRE(gtp);
+    CHECK_FALSE(f.hasPendingData(1)); // cancelled
+
+    // Radio completes first: still no ACK while NG resources are live.
+    f.deliverRrcAck(gtp->ueId, gtp->epoch, gtp->txn);
+    CHECK(f.takeSctp() == nullptr);
+    CHECK(f.hasUe(1));
+
+    // NG resources retire -> exactly one ACK; radio already done is fine.
+    f.deliverGtpAck(gtp->ueId, gtp->epoch, gtp->txn);
+    CHECK_FALSE(f.hasUe(1));
+    auto ackMsg = f.takeSctp();
+    REQUIRE(ackMsg);
+    std::vector<AckId> echoed;
+    CHECK(decodeResetAck(*ackMsg, echoed));
+
+    // A second GTP acks / duplicate internal receipt cannot emit a second ACK or a Release Complete.
+    f.deliverGtpAck(gtp->ueId, gtp->epoch, gtp->txn);
+    f.deliverRrcAck(gtp->ueId, gtp->epoch, gtp->txn);
+    CHECK(f.takeSctp() == nullptr);
+}
+
+TEST_CASE("nr/gnb/ngap: partial reset adopts an in-progress normal release without a Release Complete")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    const uint64_t releaseToken = f.beginNormalRelease(1); // normal release already under way
+    auto rrcReq = f.takeRrc();
+    REQUIRE(rrcReq);
+    auto gtpReq = f.takeGtpRelease();
+    REQUIRE(gtpReq);
+    CHECK(rrcReq->transaction == releaseToken);
+
+    // A partial reset targeting A must not start a second cleanup.
+    f.dispatchReset({ResetId{true, 301, true, 10}});
+    CHECK(f.takeRrc() == nullptr);
+    CHECK(f.takeGtpRelease() == std::nullopt);
+
+    // The in-flight release straddles the reset: its acks must retire the context and emit the NG Reset Acknowledge,
+    // but never a UE Context Release Complete.
+    f.deliverRrcAck(1, 7, releaseToken);
+    f.deliverGtpAck(1, 7, releaseToken);
+    CHECK_FALSE(f.hasUe(1));
+    auto ackMsg = f.takeSctp();
+    REQUIRE(ackMsg);
+    std::vector<AckId> echoed;
+    CHECK(decodeResetAck(*ackMsg, echoed));
+    CHECK(f.takeSctp() == nullptr); // no UE Context Release Complete followed
+}
+
+TEST_CASE("nr/gnb/ngap: full (nG-Interface) reset is not executed as partial and deletes no UE")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+
+    f.dispatchReset({}, /*full=*/true);
+
+    CHECK(f.takeRrc() == nullptr);
+    CHECK(f.takeGtpRelease() == std::nullopt);
+    CHECK(f.takeSctp() == nullptr);
+    CHECK(f.hasUe(1));
+    CHECK(f.hasUe(2));
 }

@@ -30,6 +30,7 @@ extern "C"
     struct ASN_NGAP_OverloadStop;
     struct ASN_NGAP_PDUSessionResourceReleaseCommand;
     struct ASN_NGAP_Paging;
+    struct ASN_NGAP_NGReset;
 }
 
 namespace nr::gnb
@@ -139,9 +140,43 @@ class NgapTask : public NtsTask
         int amfId{};
         bool rrcDone{};
         bool gtpDone{};
+        // Set when an AMF-initiated Partial NG Reset adopts this in-progress release: the UE is being reset, not
+        // normally released, so finishReleaseIfComplete retires the context without a UE Context Release Complete.
+        bool resetSuppressed{};
     };
     std::unordered_map<int, PendingRelease> m_pendingRelease;
     uint64_t m_nextReleaseTransaction{};
+
+    // AMF-initiated Partial NG Reset. The on-wire ACK list (ordered echo of every request item carrying at least one
+    // ID) is kept separate from the set of live UEs actually targeted. Each targeted UE runs its own cleanup
+    // transaction; the NG Reset Acknowledge is sent only after every matched target's NG resources and UE NGAP IDs are
+    // removed, and is
+    // independent of radio-resource cleanup completing.
+    struct ResetEcho
+    {
+        bool hasAmf{};
+        int64_t amf{};
+        bool hasRan{};
+        int64_t ran{};
+    };
+    struct PendingReset
+    {
+        uint64_t token{};
+        int amfId{};
+        std::vector<ResetEcho> ack;    // ordered echo of request items that carried at least one ID (unknown included)
+        std::set<int> pendingTargets;  // distinct live UEs still awaiting NG-resource / NGAP-ID retirement
+        bool sent{};
+    };
+    struct ResetCleanup
+    {
+        uint64_t txn{};   // reset-owned cleanup transaction identity (distinct from normal release tokens)
+        uint64_t epoch{}; // radio epoch captured at reset acceptance
+    };
+    std::unordered_map<uint64_t, PendingReset> m_pendingResets;
+    std::unordered_map<int, std::vector<uint64_t>> m_resetWaiters; // ueId -> reset tokens waiting for its NG done
+    std::unordered_map<int, ResetCleanup> m_resetCleanup;          // ueId -> active reset-owned cleanup transaction
+    uint64_t m_nextResetToken{};
+    uint64_t m_nextResetTransaction{};
 
     std::unordered_map<int, PendingContext> m_pendingContext;
     uint64_t m_nextSecurityTransaction{};
@@ -258,6 +293,11 @@ class NgapTask : public NtsTask
     void failInitialSecurity(NgapUeContext *ue, bool incompatibleAlgorithms);
     void receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand *msg);
     void beginContextRelease(NgapUeContext *ue);
+
+    /* AMF-initiated Partial NG Reset */
+    void receiveNgReset(int amfId, ASN_NGAP_NGReset *msg);
+    void resetTargetNgDone(int ueId);
+    void sendResetAck(uint64_t token);
     void completeReleaseFromRrc(const NmGnbRrcToNgap &result);
     void completeReleaseFromGtp(const NmGnbGtpToNgap &result);
     void finishReleaseIfComplete(int ueId);

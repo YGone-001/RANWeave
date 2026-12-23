@@ -490,6 +490,8 @@ void NgapTask::beginContextRelease(NgapUeContext *ue)
 
 void NgapTask::completeReleaseFromRrc(const NmGnbRrcToNgap &result)
 {
+    if (m_resetCleanup.find(result.ueId) != m_resetCleanup.end())
+        return; // radio cleanup of a reset-owned UE proceeds independently of the NG Reset Acknowledge
     auto it = m_pendingRelease.find(result.ueId);
     if (it == m_pendingRelease.end() || it->second.token != result.transaction ||
         it->second.epoch != result.radioEpoch)
@@ -505,6 +507,20 @@ void NgapTask::completeReleaseFromRrc(const NmGnbRrcToNgap &result)
 
 void NgapTask::completeReleaseFromGtp(const NmGnbGtpToNgap &result)
 {
+    auto resetIt = m_resetCleanup.find(result.ueId);
+    if (resetIt != m_resetCleanup.end())
+    {
+        // Reset-owned cleanup: a matching GTP ack means the NG/user-plane resources are freed. Retire the NGAP UE
+        // context and its UE NGAP IDs now (never emitting a UE Context Release Complete), then let the reset aggregator
+        // decide whether every target is settled and the NG Reset Acknowledge can be sent.
+        if (result.ueReleased && resetIt->second.txn == result.transaction && resetIt->second.epoch == result.epoch)
+        {
+            m_resetCleanup.erase(resetIt);
+            deleteUeContext(result.ueId);
+            resetTargetNgDone(result.ueId);
+        }
+        return;
+    }
     auto it = m_pendingRelease.find(result.ueId);
     if (it == m_pendingRelease.end() || it->second.token != result.transaction ||
         it->second.epoch != result.epoch)
@@ -523,11 +539,23 @@ void NgapTask::finishReleaseIfComplete(int ueId)
     const auto it = m_pendingRelease.find(ueId);
     if (it == m_pendingRelease.end() || !it->second.rrcDone || !it->second.gtpDone)
         return;
+    const bool resetSuppressed = it->second.resetSuppressed;
     auto *ue = findUeContext(ueId);
     if (ue == nullptr || ue->radioEpoch != it->second.epoch)
     {
         // The context was replaced or removed under us: retire the transaction without fabricating success.
         m_pendingRelease.erase(it);
+        if (resetSuppressed)
+            resetTargetNgDone(ueId);
+        return;
+    }
+    if (resetSuppressed)
+    {
+        // This UE is being reset, not normally released: retire its NG context and UE NGAP IDs without a UE Context
+        // Release Complete, then report the reset target as NG-done (which may emit the NG Reset Acknowledge).
+        m_pendingRelease.erase(it);
+        deleteUeContext(ueId);
+        resetTargetNgDone(ueId);
         return;
     }
     // Both cleanups confirmed. Send Release Complete with the original identifiers while the context still exists.

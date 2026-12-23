@@ -10,7 +10,7 @@
 #include "ASN_NGAP_UE-associatedLogicalNG-connectionItem.h"
 asn_per_constraints_t asn_PER_type_ASN_NGAP_UE_associatedLogicalNG_connectionList_constr_1 CC_NOTUSED = {
 	{ APC_UNCONSTRAINED,	-1, -1,  0,  0 },
-	{ APC_CONSTRAINED,	 16, -1,  1,  65536 }	/* (SIZE(1..65536)) */,
+	{ APC_CONSTRAINED, 16, 16, 1, 65535 },	/* (SIZE(1..65535); asn1c ub=65536/eb=-1 overflows 16-bit PER count) */
 	0, 0	/* No PER value map */
 };
 asn_TYPE_member_t asn_MBR_ASN_NGAP_UE_associatedLogicalNG_connectionList_1[] = {

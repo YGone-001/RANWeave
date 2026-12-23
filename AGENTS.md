@@ -79,6 +79,18 @@ exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
   stop bound for hostname peers. See
   `docs/protocols/nr-gnb-amf-ng-setup-lifecycle.md`; cases `nr/gnb/ngap:*`,
   `nr/gnb/sctp:*`, harness `tools/nr-ngsetup-lifecycle-acceptance.py`.
+- AMF-initiated partial NG Reset: `NGReset` with `ResetType=partOfNG-Interface`
+  on non-UE stream 0 is handled only on a current, ready association. Resolution
+  is read-only and association-scoped (`resolveUe`, accept only `Found` — never
+  bind or send per-UE Error Indication); on-wire echo (ordered, ID presence+value,
+  unknown included) is kept separate from the actual targets. Each target runs a
+  reset-owned RRC+GTP cleanup under a distinct transaction; an in-progress normal
+  release is adopted without a `UEContextReleaseComplete`; the
+  `NGResetAcknowledge` is sent once every matched target's NG resources and UE
+  NGAP IDs are removed (radio cleanup is not an ACK gate). A full (nG-Interface)
+  reset is not executed as partial. See
+  `docs/protocols/nr-ngap-amf-initiated-partial-reset.md`; cases
+  `nr/gnb/ngap:*reset*`. Real dual-UE multiprocess reset is `NOT_RUN`.
 - `nr-rlc` is NR-only; production keeps raw IPv4 profiles 0/1 and AM12 for DRB
 profile 2; CMake keeps it out of `nr-cli`/LTE-only closure. TS 38.322
 V18.2.0: TM no SN, UM 6/12, AM 12/18; reserved bits zero on TX, ignored on

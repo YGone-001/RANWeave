@@ -297,6 +297,9 @@ void NgapTask::handleSctpMessage(int amfId, uint16_t stream, const UniqueBuffer 
         case ASN_NGAP_InitiatingMessage__value_PR_UEContextReleaseCommand:
             receiveContextRelease(amf->ctxId, &value.choice.UEContextReleaseCommand);
             break;
+        case ASN_NGAP_InitiatingMessage__value_PR_NGReset:
+            receiveNgReset(amf->ctxId, &value.choice.NGReset);
+            break;
         case ASN_NGAP_InitiatingMessage__value_PR_UEContextModificationRequest:
             receiveContextModification(amf->ctxId, &value.choice.UEContextModificationRequest);
             break;
