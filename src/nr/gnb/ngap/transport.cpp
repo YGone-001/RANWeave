@@ -82,6 +82,11 @@ namespace nr::gnb
 
 void NgapTask::sendNgapNonUe(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu)
 {
+    sendNgapNonUeAttempt(associatedAmf, pdu, 0);
+}
+
+void NgapTask::sendNgapNonUeAttempt(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu, int generation)
+{
     auto *amf = findAmfContext(associatedAmf);
     if (amf == nullptr)
     {
@@ -107,7 +112,9 @@ void NgapTask::sendNgapNonUe(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu)
     {
         auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::SEND_MESSAGE);
         msg->clientId = amf->ctxId;
-        msg->generation = amf->generation;
+        // Carry the caller's immutable attempt token when provided (a late/old Reset ACK keeps its original generation
+        // and is therefore rejected by the SCTP send guard if the entry already belongs to a newer attempt).
+        msg->generation = generation != 0 ? generation : amf->generation;
         msg->stream = 0;
         msg->buffer = UniqueBuffer{buffer, static_cast<size_t>(encoded)};
         m_base->sctpTask->push(std::move(msg));

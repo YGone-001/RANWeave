@@ -1,5 +1,7 @@
 #include "task.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 #include <nr/gnb/gtp/task.hpp>
@@ -55,6 +57,7 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
     PendingReset pending;
     pending.token = ++m_nextResetToken;
     pending.amfId = amfId;
+    pending.generation = amf->generation; // bind this request to the current ready attempt
 
     auto &list = *ie->ResetType.choice.partOfNG_Interface;
     asn::ForeachItem(list, [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
@@ -111,9 +114,12 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
         }
         else
         {
-            // Start this UE's reset-owned cleanup: cancel any in-flight PDU-session transaction, then ask the real RRC
-            // and GTP tasks to retire radio and NG/user-plane resources under a reset transaction identity.
+            // Start this UE's reset-owned cleanup: freeze the old context so an in-flight PDU-session data transaction,
+            // an in-flight Initial Context Setup and a UE-AMBR rate update can no longer commit or reinstall old state;
+            // then ask the real RRC and GTP tasks to retire radio and NG/user-plane resources under a reset txn id.
             m_pendingData.erase(ue->ctxId);
+            m_pendingContext.erase(ue->ctxId);
+            m_pendingUeRate.erase(ue->ctxId);
 
             ResetCleanup cleanup;
             cleanup.txn = ++m_nextResetTransaction;
@@ -166,8 +172,20 @@ void NgapTask::sendResetAck(uint64_t token)
     if (it == m_pendingResets.end() || it->second.sent)
         return;
 
+    // Bind the ACK to the attempt that received the request. If the association has retired/regenerated since, drop it:
+    // an old Reset must never ACK on a newer attempt, and the SEND_MESSAGE keeps the original generation for the guard.
+    auto *amf = findAmfContext(it->second.amfId);
+    if (amf == nullptr || amf->generation != it->second.generation || amf->state != EAmfState::CONNECTED ||
+        !amf->ngapReady)
+    {
+        m_logger->warn("Dropping NG Reset Acknowledge: original attempt retired (AMF[%d])", it->second.amfId);
+        m_pendingResets.erase(it);
+        return;
+    }
+
     // Copy what we need before sending/erasing the pending request.
     const int amfId = it->second.amfId;
+    const int generation = it->second.generation;
     const std::vector<ResetEcho> ack = it->second.ack;
 
     std::vector<ASN_NGAP_NGResetAcknowledgeIEs *> ies;
@@ -197,12 +215,31 @@ void NgapTask::sendResetAck(uint64_t token)
 
     // The UE-associated logical NG connection list IE is optional; with nothing to echo the ACK carries no IEs.
     auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_NGResetAcknowledge>(ies);
-    sendNgapNonUe(amfId, pdu);
+    sendNgapNonUeAttempt(amfId, pdu, generation);
 
     it->second.sent = true;
     m_pendingResets.erase(it);
     m_logger->info("NG Reset Acknowledge sent for AMF[%d] (token %llu)", amfId,
                    static_cast<unsigned long long>(token));
+}
+
+void NgapTask::clearResetStateForAmf(int amfId)
+{
+    // Remove every pending request that belonged to the retired association, and unhook its tokens from the per-UE
+    // waiter lists so a late target completion can never aggregate into an ACK for a newer attempt.
+    std::vector<uint64_t> dropped;
+    for (const auto &[token, pending] : m_pendingResets)
+        if (pending.amfId == amfId)
+            dropped.push_back(token);
+
+    for (const uint64_t token : dropped)
+    {
+        for (auto &[ueId, tokens] : m_resetWaiters)
+            tokens.erase(std::remove(tokens.begin(), tokens.end(), token), tokens.end());
+        m_pendingResets.erase(token);
+    }
+    for (auto it = m_resetWaiters.begin(); it != m_resetWaiters.end();)
+        it = it->second.empty() ? m_resetWaiters.erase(it) : std::next(it);
 }
 
 } // namespace nr::gnb

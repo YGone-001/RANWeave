@@ -127,6 +127,8 @@ void NgapTask::handleAssociationShutdown(int amfId)
     // The association is gone: cancel the Setup deadline arm so it cannot retire a future attempt, but leave any
     // already-pending reconnect arm alone (it stays the single pending retry for this endpoint).
     cancelAmfTimer(amf->setupTimerId);
+    // Retire this attempt's partial-reset requests/waiters so no old ACK can be delivered into a newer attempt.
+    clearResetStateForAmf(amfId);
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;

@@ -387,6 +387,13 @@ void NgapTask::receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand
         return;
     }
 
+    if (m_resetCleanup.count(ue->ctxId) != 0 || m_resetWaiters.count(ue->ctxId) != 0)
+    {
+        // A Partial NG Reset already owns this UE's teardown: do not start a second cleanup or emit a Release Complete.
+        m_logger->debug("UE Context Release Command ignored: UE[%d] owned by an in-progress Partial Reset", ue->ctxId);
+        return;
+    }
+
     beginContextRelease(ue);
 }
 
@@ -516,7 +523,8 @@ void NgapTask::completeReleaseFromGtp(const NmGnbGtpToNgap &result)
         if (result.ueReleased && resetIt->second.txn == result.transaction && resetIt->second.epoch == result.epoch)
         {
             m_resetCleanup.erase(resetIt);
-            deleteUeContext(result.ueId);
+            if (m_ueCtx.count(result.ueId) != 0)
+                deleteUeContext(result.ueId); // old A's NGAP IDs really removed here, before the ACK can be aggregated
             resetTargetNgDone(result.ueId);
         }
         return;

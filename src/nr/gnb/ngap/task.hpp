@@ -163,6 +163,7 @@ class NgapTask : public NtsTask
     {
         uint64_t token{};
         int amfId{};
+        int generation{};              // immutable SCTP attempt token captured at receipt; the ACK may only use this
         std::vector<ResetEcho> ack;    // ordered echo of request items that carried at least one ID (unknown included)
         std::set<int> pendingTargets;  // distinct live UEs still awaiting NG-resource / NGAP-ID retirement
         bool sent{};
@@ -256,6 +257,9 @@ class NgapTask : public NtsTask
 
     /* Message transport */
     void sendNgapNonUe(int amfId, ASN_NGAP_NGAP_PDU *pdu);
+    // Non-UE send that carries an explicit immutable attempt generation (0 == use the current context generation) so
+    // the outbound SEND_MESSAGE keeps its original attempt identity through the SCTP send guard.
+    void sendNgapNonUeAttempt(int amfId, ASN_NGAP_NGAP_PDU *pdu, int generation);
     void sendNgapUeAssociated(int ueId, ASN_NGAP_NGAP_PDU *pdu);
     void handleSctpMessage(int amfId, uint16_t stream, const UniqueBuffer &buffer);
     bool handleSctpStreamId(int amfId, int stream, const ASN_NGAP_NGAP_PDU &pdu);
@@ -298,6 +302,9 @@ class NgapTask : public NtsTask
     void receiveNgReset(int amfId, ASN_NGAP_NGReset *msg);
     void resetTargetNgDone(int ueId);
     void sendResetAck(uint64_t token);
+    // Drop every pending partial-reset request / waiter that belonged to a retired association, so a late ACK or
+    // aggregation cannot be delivered into a newer attempt or to a new UE-A.
+    void clearResetStateForAmf(int amfId);
     void completeReleaseFromRrc(const NmGnbRrcToNgap &result);
     void completeReleaseFromGtp(const NmGnbGtpToNgap &result);
     void finishReleaseIfComplete(int ueId);

@@ -16,7 +16,9 @@
 #include <asn/ngap/ASN_NGAP_ResetType.h>
 #include <asn/ngap/ASN_NGAP_ResetAll.h>
 #include <asn/ngap/ASN_NGAP_SuccessfulOutcome.h>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionItem.h>
 #include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionList.h>
 #include <lib/asn/ngap.hpp>
@@ -119,6 +121,10 @@ struct NgapContextProbe
         task.m_pendingData[ueId] = std::move(pd);
     }
     static bool hasPendingData(NgapTask &task, int ueId) { return task.m_pendingData.count(ueId) != 0; }
+    static bool hasPendingContext(NgapTask &task, int ueId) { return task.m_pendingContext.count(ueId) != 0; }
+    static bool hasPendingUeRate(NgapTask &task, int ueId) { return task.m_pendingUeRate.count(ueId) != 0; }
+    static void seedPendingContext(NgapTask &task, int ueId) { task.m_pendingContext[ueId] = NgapTask::PendingContext{}; }
+    static void seedPendingUeRate(NgapTask &task, int ueId) { task.m_pendingUeRate[ueId] = NgapTask::PendingUeRate{}; }
 
     static void seedPendingGtpSetup(NgapTask &task, int ueId, uint64_t token, const bearer::Binding &binding,
                                     std::unique_ptr<PduSessionResource> resource)
@@ -1024,6 +1030,13 @@ std::unique_ptr<NmGnbSctp> makeResetMessage(int clientId, int generation, const 
 // Decode an NG Reset Acknowledge (successfulOutcome, procedure NGReset) and return its ordered echoed items.
 bool decodeResetAck(const NmGnbSctp &msg, std::vector<AckId> &out)
 {
+    if (std::getenv("RANWEAVE_RESET_APER_ACK_DUMP") != nullptr)
+    {
+        std::fprintf(stderr, "ACKHEX ");
+        for (size_t i = 0; i < msg.buffer.size(); ++i)
+            std::fprintf(stderr, "%02x", msg.buffer.data()[i]);
+        std::fprintf(stderr, "\n");
+    }
     auto *pdu = ngap_encode::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, msg.buffer.data(), msg.buffer.size());
     if (pdu == nullptr)
         return false;
@@ -1117,6 +1130,20 @@ class NgapResetFixture
     {
         REQUIRE(ngap.push(makeResetMessage(kAmf, amf->generation, ids, full)));
         REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    void dispatchRaw(std::unique_ptr<NmGnbSctp> msg)
+    {
+        REQUIRE(ngap.push(std::move(msg)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    void setGeneration(int g) { amf->generation = g; }
+    void seedContext(int ue) { NgapContextProbe::seedPendingContext(ngap, ue); }
+    void seedRate(int ue) { NgapContextProbe::seedPendingUeRate(ngap, ue); }
+    bool hasPendingContext(int ue) { return NgapContextProbe::hasPendingContext(ngap, ue); }
+    bool hasPendingUeRate(int ue) { return NgapContextProbe::hasPendingUeRate(ngap, ue); }
+    void seedPendingDataForUe(int ue, uint64_t token, uint64_t epoch)
+    {
+        NgapContextProbe::seedPendingData(ngap, ue, token, epoch);
     }
     std::unique_ptr<NmGnbSctp> takeSctp()
     {
@@ -1392,4 +1419,112 @@ TEST_CASE("nr/gnb/ngap: full (nG-Interface) reset is not executed as partial and
     CHECK(f.takeSctp() == nullptr);
     CHECK(f.hasUe(1));
     CHECK(f.hasUe(2));
+}
+
+// Build an inbound SCTP record from externally produced APER bytes (see tools/nr_partial_reset_aper.py).
+static std::unique_ptr<NmGnbSctp> makeSctpFromHex(int clientId, int generation, const std::string &hex)
+{
+    const size_t n = hex.size() / 2;
+    auto *buf = new uint8_t[n];
+    for (size_t i = 0; i < n; ++i)
+        buf[i] = static_cast<uint8_t>(std::stoi(hex.substr(i * 2, 2), nullptr, 16));
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::RECEIVE_MESSAGE);
+    msg->clientId = clientId;
+    msg->generation = generation;
+    msg->stream = 0;
+    msg->buffer = UniqueBuffer{buf, n};
+    return msg;
+}
+
+TEST_CASE("nr/gnb/ngap: APER-1 independent standard NGReset is decoded by the real dispatcher")
+{
+    // Golden bytes were produced by the independent reference tools/nr_partial_reset_aper.py (NOT the candidate
+    // encoder), so this proves the gNB's real APER decode/dispatch accepts an externally generated standard request.
+    const std::string one = "0014000c00000100580005400000200a"; // partOfNG list: [ran=10]
+    const std::string multi =
+        "001400170000010058001040000342030962012d000a200a241092"; // [amf=777, amf=301/ran=10, ran=10, ran=4242]
+
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7); // A
+        f.addUe(2, 30, 302, 8); // B
+        f.dispatchRaw(makeSctpFromHex(NgapResetFixture::kAmf, f.amf->generation, one));
+        auto rrc = f.takeRrc();
+        REQUIRE(rrc);
+        CHECK(rrc->ueId == 1);
+        CHECK(f.takeGtpRelease().has_value());
+        CHECK(f.hasUe(2));
+    }
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7); // A: amf=301, ran=10
+        f.addUe(2, 30, 302, 8); // B
+        f.dispatchRaw(makeSctpFromHex(NgapResetFixture::kAmf, f.amf->generation, multi));
+        auto rrc = f.takeRrc();
+        REQUIRE(rrc);
+        CHECK(rrc->ueId == 1);
+        CHECK(f.takeRrc() == nullptr); // A cleaned once even though the list references it twice
+        auto gtp = f.takeGtpRelease();
+        REQUIRE(gtp);
+        CHECK(gtp->ueId == 1);
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        CHECK(f.hasUe(2)); // B untouched
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: OWNER-1 an old attempt's reset never ACKs on a newer attempt; current request ACKs on its own")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7); // A
+    f.addUe(2, 30, 302, 8); // B
+
+    // Generation 1 request for A starts cleanup.
+    f.dispatchReset({ResetId{true, 301, true, 10}});
+    auto rrc = f.takeRrc();
+    REQUIRE(rrc);
+    auto gtp = f.takeGtpRelease();
+    REQUIRE(gtp);
+
+    // A newer attempt is installed for the same configured AMF before the old cleanup completes.
+    f.setGeneration(2);
+    f.deliverGtpAck(gtp->ueId, gtp->epoch, gtp->txn);
+
+    CHECK_FALSE(f.hasUe(1));          // old A's NGAP IDs were really retired
+    CHECK(f.takeSctp() == nullptr);   // but NO acknowledge is emitted on generation 2
+
+    // A current-generation request (B) is acknowledged on generation 2.
+    f.dispatchReset({ResetId{true, 302, true, 30}});
+    auto rrc2 = f.takeRrc();
+    REQUIRE(rrc2);
+    auto gtp2 = f.takeGtpRelease();
+    REQUIRE(gtp2);
+    f.deliverGtpAck(gtp2->ueId, gtp2->epoch, gtp2->txn);
+    auto ack = f.takeSctp();
+    REQUIRE(ack);
+    CHECK(ack->generation == 2);
+    std::vector<AckId> echoed;
+    CHECK(decodeResetAck(*ack, echoed));
+    REQUIRE(echoed.size() == 1);
+    CHECK(echoed[0].amf == 302);
+    CHECK(echoed[0].ran == 30);
+}
+
+TEST_CASE("nr/gnb/ngap: LIFECYCLE-1 entering reset freezes pending data/context/rate for the old UE")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+    f.seedPendingDataForUe(1, 4242, 7);
+    f.seedContext(1);
+    f.seedRate(1);
+    REQUIRE(f.hasPendingData(1));
+    REQUIRE(f.hasPendingContext(1));
+    REQUIRE(f.hasPendingUeRate(1));
+
+    f.dispatchReset({ResetId{true, 301, true, 10}});
+
+    CHECK_FALSE(f.hasPendingData(1));    // in-flight PDU session transaction cancelled
+    CHECK_FALSE(f.hasPendingContext(1)); // in-flight Initial Context Setup cancelled
+    CHECK_FALSE(f.hasPendingUeRate(1));  // in-flight UE-AMBR rate update cancelled
+    CHECK(f.hasPendingContext(2) == false); // B never touched
 }

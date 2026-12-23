@@ -84,13 +84,19 @@ exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
   is read-only and association-scoped (`resolveUe`, accept only `Found` — never
   bind or send per-UE Error Indication); on-wire echo (ordered, ID presence+value,
   unknown included) is kept separate from the actual targets. Each target runs a
-  reset-owned RRC+GTP cleanup under a distinct transaction; an in-progress normal
-  release is adopted without a `UEContextReleaseComplete`; the
-  `NGResetAcknowledge` is sent once every matched target's NG resources and UE
-  NGAP IDs are removed (radio cleanup is not an ACK gate). A full (nG-Interface)
-  reset is not executed as partial. See
-  `docs/protocols/nr-ngap-amf-initiated-partial-reset.md`; cases
-  `nr/gnb/ngap:*reset*`. Real dual-UE multiprocess reset is `NOT_RUN`.
+  reset-owned RRC+GTP cleanup under a distinct transaction that freezes the old
+  UE's pendingData/Context/UeRate; an in-progress normal release is adopted and a
+  release command for a reset-owned UE is ignored (no second cleanup, no
+  `UEContextReleaseComplete`); the ACK is bound to the receiving attempt generation
+  (dropped if retired; original generation through the SCTP send guard;
+  `clearResetStateForAmf` on shutdown) and is sent once every matched target's NG
+  resources and UE NGAP IDs are removed (radio cleanup is not an ACK gate). A full
+  (nG-Interface) reset is not executed as partial. Standard APER: `SIZE(1..65536)`
+  is kept; the asn1c `effective_bits=-1` encode/decode length branch is fixed with
+  `effective_bits=16` (no range shrink). See
+  `docs/protocols/nr-ngap-amf-initiated-partial-reset.md` and the independent codec
+  `tools/nr_partial_reset_aper.py`; cases `nr/gnb/ngap:*reset*`,`*APER-1*`. Real
+  dual-UE multiprocess reset is `NOT_RUN`.
 - `nr-rlc` is NR-only; production keeps raw IPv4 profiles 0/1 and AM12 for DRB
 profile 2; CMake keeps it out of `nr-cli`/LTE-only closure. TS 38.322
 V18.2.0: TM no SN, UM 6/12, AM 12/18; reserved bits zero on TX, ignored on
