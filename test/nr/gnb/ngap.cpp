@@ -51,6 +51,7 @@ struct NgapContextProbe
         return ctx;
     }
     static void fireSetupTimeout(NgapTask &task, int amfId) { task.onSetupTimeout(amfId); }
+    static void fireReconnectTimer(NgapTask &task, int amfId) { task.onReconnectTimer(amfId); }
     static void schedule(NgapTask &task, int amfId) { task.scheduleReconnect(amfId); }
     // Set an AMF UE NGAP ID / radio epoch / uplink stream on a UE prepared with addUe.
     static void setUe(NgapTask &task, int ctxId, int64_t amf, uint64_t epoch, int uplinkStream)
@@ -710,6 +711,34 @@ TEST_CASE("nr/gnb/ngap: bounded NG Setup wait retires a silent attempt and sched
     REQUIRE(out);
     CHECK(dynamic_cast<NmGnbSctp &>(*out).present == NmGnbSctp::CONNECTION_CLOSE);
     CHECK(NtsTaskDriver::nextTimerIn(ngap) > 0); // a bounded retry timer is armed
+
+    NtsTaskDriver::quit(ngap);
+    NtsTaskDriver::quit(sctp);
+}
+
+TEST_CASE("nr/gnb/ngap: stale reconnect timer does not start a new attempt (timer provenance)")
+{
+    FakeClock clock;
+    LogBase log{""};
+    GnbConfig config{};
+    TaskBase base{&config, &log};
+    SctpTask sctp{&base};
+    NgapTask ngap{&base};
+    base.sctpTask = &sctp;
+    auto *amf = NgapContextProbe::addAmfId(ngap, 100);
+    amf->generation = 2;
+    amf->state = EAmfState::NOT_CONNECTED;
+    amf->reconnectTimerGen = 1; // armed by a previous attempt
+    NgapContextProbe::fireReconnectTimer(ngap, 100);
+    CHECK(amf->generation == 2); // stale timer did not advance / start an attempt
+    CHECK(NtsTaskDriver::take(sctp) == nullptr);
+
+    amf->reconnectTimerGen = 2; // current attempt's timer
+    NgapContextProbe::fireReconnectTimer(ngap, 100);
+    CHECK(amf->generation == 3); // connectAmf advanced to a fresh attempt
+    auto m = NtsTaskDriver::take(sctp);
+    REQUIRE(m);
+    CHECK(dynamic_cast<NmGnbSctp &>(*m).present == NmGnbSctp::CONNECTION_REQUEST);
 
     NtsTaskDriver::quit(ngap);
     NtsTaskDriver::quit(sctp);

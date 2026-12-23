@@ -47,6 +47,16 @@ void sctp::SctpClient::connect(const std::string &address, uint16_t port) const
     Connect(sd, address, port);
 }
 
+int sctp::SctpClient::startConnect(const std::string &address, uint16_t port)
+{
+    return sctp::StartConnect(sd, address, port);
+}
+
+int sctp::SctpClient::pollConnect(int timeoutMs)
+{
+    return sctp::PollConnect(sd, timeoutMs);
+}
+
 void sctp::SctpClient::send(uint16_t stream, const uint8_t *buffer, size_t offset, size_t length)
 {
     SendMessage(sd, buffer + offset, length, (int)ppid, stream);

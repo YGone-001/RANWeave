@@ -125,6 +125,7 @@ void NgapTask::handleAssociationShutdown(int amfId)
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
+    w->generation = amf->generation;
     m_base->sctpTask->push(std::move(w));
 
     // Release every UE owned by this association, regardless of profile, so a legacy association shutdown cannot leave
@@ -194,6 +195,7 @@ void NgapTask::scheduleReconnect(int amfId)
     amf->retryScheduled = true;
     m_logger->info("AMF[%d] unreachable; reconnect attempt %d scheduled in %lld ms", amfId, amf->retryAttempt,
                    static_cast<long long>(delayMs));
+    amf->reconnectTimerGen = amf->generation;
     setTimer(amfId, delayMs);
 }
 
@@ -202,6 +204,8 @@ void NgapTask::onReconnectTimer(int amfId)
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
+    if (amf->reconnectTimerGen != amf->generation)
+        return; // stale reconnect timer armed by a previous attempt must not start a new one
     amf->retryScheduled = false;
     if (amf->state != EAmfState::CONNECTED)
         connectAmf(amfId);
@@ -230,6 +234,7 @@ void NgapTask::onSetupTimeout(int amfId)
     m_logger->warn("AMF[%d] NG Setup not received within deadline; retiring attempt and retrying", amfId);
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
+    w->generation = amf->generation;
     m_base->sctpTask->push(std::move(w));
     amf->state = EAmfState::NOT_CONNECTED;
     amf->ngapReady = false;

@@ -102,6 +102,7 @@ struct NgapAmfContext
     int retryAttempt{};     // consecutive reconnect attempts (bounded backoff)
     bool retryScheduled{};  // a reconnect timer is pending for this endpoint
     int setupDeadlineGen{}; // generation that armed the current NG Setup deadline (stale-deadline guard)
+    int reconnectTimerGen{}; // generation that armed the current reconnect timer (stale-retry guard)
     OverloadInfo overloadInfo{};
     std::vector<ServedGuami *> servedGuamiList{};
     std::vector<PlmnSupport *> plmnSupportList{};

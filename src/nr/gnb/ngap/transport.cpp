@@ -107,6 +107,7 @@ void NgapTask::sendNgapNonUe(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu)
     {
         auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::SEND_MESSAGE);
         msg->clientId = amf->ctxId;
+        msg->generation = amf->generation;
         msg->stream = 0;
         msg->buffer = UniqueBuffer{buffer, static_cast<size_t>(encoded)};
         m_base->sctpTask->push(std::move(msg));
@@ -229,6 +230,7 @@ void NgapTask::sendNgapUeAssociated(int ueId, ASN_NGAP_NGAP_PDU *pdu)
     {
         auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::SEND_MESSAGE);
         msg->clientId = amf->ctxId;
+        msg->generation = amf->generation;
         msg->stream = ue->uplinkStream;
         msg->buffer = UniqueBuffer{buffer, static_cast<size_t>(encoded)};
         m_base->sctpTask->push(std::move(msg));

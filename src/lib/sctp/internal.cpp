@@ -4,9 +4,11 @@
 #include <cstring>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/sctp.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -154,6 +156,76 @@ void Connect(int sd, const std::string &address, uint16_t port)
 
     if (!connected)
         ThrowError("SCTP could not connect: ", errno);
+}
+
+int StartConnect(int sd, const std::string &address, uint16_t port)
+{
+    addrinfo hints{};
+    std::memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_SCTP;
+
+    addrinfo *result = nullptr;
+    if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &result) != 0)
+        ThrowError("SCTP getaddrinfo failure: ", errno);
+
+    int flags = fcntl(sd, F_GETFL, 0);
+    if (flags < 0 || fcntl(sd, F_SETFL, flags | O_NONBLOCK) < 0)
+    {
+        freeaddrinfo(result);
+        return -1;
+    }
+
+    int rc = -1;
+    for (addrinfo *rp = result; rp != nullptr; rp = rp->ai_next)
+    {
+        if (connect(sd, rp->ai_addr, rp->ai_addrlen) == 0)
+        {
+            int fl = fcntl(sd, F_GETFL, 0);
+            if (fl >= 0)
+                fcntl(sd, F_SETFL, fl & ~O_NONBLOCK); // restore blocking for the receive path
+            rc = 1;
+            break;
+        }
+        if (errno == EINPROGRESS)
+        {
+            rc = 0;
+            break;
+        }
+        rc = -1; // try next address
+    }
+    freeaddrinfo(result);
+    return rc;
+}
+
+int PollConnect(int sd, int timeoutMs)
+{
+    pollfd pfd{};
+    pfd.fd = sd;
+    pfd.events = POLLOUT;
+    int r;
+    do
+        r = poll(&pfd, 1, timeoutMs);
+    while (r < 0 && errno == EINTR);
+    if (r < 0)
+        return -1;
+    if (r == 0)
+        return 0; // still pending within budget
+    int err = 0;
+    socklen_t len = sizeof(err);
+    if (getsockopt(sd, SOL_SOCKET, SO_ERROR, &err, &len) < 0)
+        return -1;
+    if (err == 0)
+    {
+        int fl = fcntl(sd, F_GETFL, 0);
+        if (fl >= 0)
+            fcntl(sd, F_SETFL, fl & ~O_NONBLOCK); // restore blocking for the receive path
+        return 1;
+    }
+    if (err == EINPROGRESS || err == EALREADY)
+        return 0;
+    return -1;
 }
 
 void SendMessage(int sd, const uint8_t *buffer, size_t length, int ppid, uint16_t stream)

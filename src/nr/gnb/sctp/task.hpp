@@ -50,12 +50,12 @@ class SctpTask : public NtsTask
     void receiveSctpConnectionSetupRequest(int clientId, const std::string &localAddress, uint16_t localPort,
                                            const std::string &remoteAddress, uint16_t remotePort,
                                            sctp::PayloadProtocolId ppid, NtsTask *associatedTask, int generation);
-    void receiveAssociationSetup(int clientId, int associationId, int inStreams, int outStreams);
-    void receiveAssociationShutdown(int clientId);
-    void receiveClientReceive(int clientId, uint16_t stream, UniqueBuffer &&buffer);
+    void receiveAssociationSetup(int clientId, int associationId, int inStreams, int outStreams, int generation);
+    void receiveAssociationShutdown(int clientId, int generation);
+    void receiveClientReceive(int clientId, uint16_t stream, UniqueBuffer &&buffer, int generation);
     void receiveUnhandledNotification(int clientId);
-    void receiveConnectionClose(int clientId);
-    void receiveSendMessage(int clientId, uint16_t stream, UniqueBuffer &&buffer);
+    void receiveConnectionClose(int clientId, int generation);
+    void receiveSendMessage(int clientId, uint16_t stream, UniqueBuffer &&buffer, int generation);
 };
 
 } // namespace nr::gnb
