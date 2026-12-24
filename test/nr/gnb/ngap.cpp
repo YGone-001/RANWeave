@@ -973,10 +973,13 @@ struct AckId
     int64_t ran{};
 };
 
+extern "C" void ngap_partial_reset_aper_length_fix(void);
+
 // Build a real NG Reset PDU (APER) and wrap it as an inbound SCTP record for the production dispatcher.
 std::unique_ptr<NmGnbSctp> makeResetMessage(int clientId, int generation, const std::vector<ResetId> &ids,
                                             bool fullInterface = false)
 {
+    ngap_partial_reset_aper_length_fix();
     // Build through the production IE helper (same path the gNB uses for its own messages) so the ResetType CHOICE and
     // its UE-associated logical NG connection list are constructed exactly as the encoder expects.
     auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_NGReset>({});
@@ -1030,6 +1033,7 @@ std::unique_ptr<NmGnbSctp> makeResetMessage(int clientId, int generation, const 
 // Decode an NG Reset Acknowledge (successfulOutcome, procedure NGReset) and return its ordered echoed items.
 bool decodeResetAck(const NmGnbSctp &msg, std::vector<AckId> &out)
 {
+    ngap_partial_reset_aper_length_fix();
     if (std::getenv("RANWEAVE_RESET_APER_ACK_DUMP") != nullptr)
     {
         std::fprintf(stderr, "ACKHEX ");
@@ -1421,7 +1425,7 @@ TEST_CASE("nr/gnb/ngap: full (nG-Interface) reset is not executed as partial and
     CHECK(f.hasUe(2));
 }
 
-// Build an inbound SCTP record from externally produced APER bytes (see tools/nr_partial_reset_aper.py).
+// Build an inbound SCTP record from externally produced APER bytes (see tools/nr_partial_reset_aper_pycrate.py).
 static std::unique_ptr<NmGnbSctp> makeSctpFromHex(int clientId, int generation, const std::string &hex)
 {
     const size_t n = hex.size() / 2;
@@ -1438,11 +1442,13 @@ static std::unique_ptr<NmGnbSctp> makeSctpFromHex(int clientId, int generation, 
 
 TEST_CASE("nr/gnb/ngap: APER-1 independent standard NGReset is decoded by the real dispatcher")
 {
-    // Golden bytes were produced by the independent reference tools/nr_partial_reset_aper.py (NOT the candidate
-    // encoder), so this proves the gNB's real APER decode/dispatch accepts an externally generated standard request.
-    const std::string one = "0014000c00000100580005400000200a"; // partOfNG list: [ran=10]
+    // Golden bytes were produced by the independent Pycrate NGAP APER implementation (not the candidate encoder / not a
+    // re-implementation of the project's own branch): a complete, legal NG Reset carrying Cause + ResetType (partOfNG).
+    // This proves the gNB's real APER decode/dispatch accepts an externally generated standard request.
+    const std::string one = "00140011000002000f40020000005800044001200a"; // Cause + ResetType [ran=10]
     const std::string multi =
-        "001400170000010058001040000342030962012d000a200a241092"; // [amf=777, amf=301/ran=10, ran=10, ran=4242]
+        "0014001c000002000f400200000058000f400442030962012d000a200a241092"; // Cause + [amf=777, amf=301/ran=10,
+                                                                              //        ran=10, ran=4242]
 
     {
         NgapResetFixture f;
@@ -1527,4 +1533,23 @@ TEST_CASE("nr/gnb/ngap: LIFECYCLE-1 entering reset freezes pending data/context/
     CHECK_FALSE(f.hasPendingContext(1)); // in-flight Initial Context Setup cancelled
     CHECK_FALSE(f.hasPendingUeRate(1));  // in-flight UE-AMBR rate update cancelled
     CHECK(f.hasPendingContext(2) == false); // B never touched
+}
+
+TEST_CASE("nr/gnb/ngap: partial NG Reset with out-of-bound list size is rejected fail-closed")
+{
+    // SIZE(1..65536) says the list has at least one item. The §11.9.3 length-determinant codec path does not carry that
+    // bound, so the handler must enforce it: a zero-item partOfNG list (count encoded as 0) retires nothing and ACKs
+    // nothing, and never touches any UE.
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+
+    // Complete NGReset: Cause + ResetType partOfNG with an empty UE-associated list (count = 0).
+    f.dispatchRaw(makeSctpFromHex(NgapResetFixture::kAmf, f.amf->generation, "00140009000001005800024000"));
+
+    CHECK(f.takeRrc() == nullptr);
+    CHECK(f.takeGtpRelease() == std::nullopt);
+    CHECK(f.takeSctp() == nullptr); // no NG Reset Acknowledge
+    CHECK(f.hasUe(1));
+    CHECK(f.hasUe(2));
 }

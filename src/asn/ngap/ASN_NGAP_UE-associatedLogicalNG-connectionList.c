@@ -10,12 +10,10 @@
 #include "ASN_NGAP_UE-associatedLogicalNG-connectionItem.h"
 asn_per_constraints_t asn_PER_type_ASN_NGAP_UE_associatedLogicalNG_connectionList_constr_1 CC_NOTUSED = {
 	{ APC_UNCONSTRAINED,	-1, -1,  0,  0 },
-	/* SIZE(1..maxUEassociatedLogicalNGconnections=65536). The protocol upper bound is preserved (65536); asn1c 0.9.29
-	 * emitted effective_bits=-1 here, which made the encoder fall through to the general length-determinant branch while
-	 * the decoder takes aper_get_nsnnwn(range=65536) (2-octet constrained) - an encode/decode asymmetry. Declaring
-	 * effective_bits=16 keeps the standard 1..65536 range and makes the encoder use aper_put_length(range=65536)
-	 * (nsnnwn 2-octet), matching the decoder and asn1c-based NGAP peers. Not a range shrink. */
-	{ APC_CONSTRAINED, 16, 16, 1, 65536 },
+	/* (SIZE(1..65536)) - kept exactly as asn1c-0.9.29 generated. The standard X.691 §11.9.3 general length-determinant
+	 * branch for this type is restored at runtime by ngap_partial_reset_aper_length_fix() (ngap/reset.cpp), which clears
+	 * this type's PER size-constraint mapping so both encode and decode use the general determinant. */
+	{ APC_CONSTRAINED,	 16, -1,  1,  65536 },
 	0, 0	/* No PER value map */
 };
 asn_TYPE_member_t asn_MBR_ASN_NGAP_UE_associatedLogicalNG_connectionList_1[] = {

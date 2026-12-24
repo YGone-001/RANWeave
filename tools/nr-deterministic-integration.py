@@ -55,7 +55,8 @@ D06_SCENARIOS = ("d06-a", "d06-b")
 D10_BASELINE = ("d10-baseline",)
 D10_RELEASE = ("d10-release",)
 D10_CONTROL = ("d10-control",)
-D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL
+D10_PARTIAL = ("d10-partial-reset", "d10-partial-reset-control")
+D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL
 # R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
 AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
@@ -465,8 +466,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             environment["RANWEAVE_D06_GATE_MODE"] = "b" if scenario == "d06-b" else "a"
         if scenario in D10_ALL and binary == "nr-integration-peer":
             environment["RANWEAVE_NR_DUAL_UE"] = "1"
-            environment["RANWEAVE_NR_DUAL_MODE"] = (
-                "baseline" if scenario == "d10-baseline" else "release" if scenario == "d10-release" else "control")
+            environment["RANWEAVE_NR_DUAL_MODE"] = {
+                "d10-baseline": "baseline", "d10-release": "release",
+                "d10-partial-reset": "partial-reset"}.get(scenario, "control")
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -503,7 +505,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # the peer injects the UE Context Release Command.
         relay_scenario = scenario
         relay = cleanup.enter_context(Relay(output, relay_scenario, full,
-                                            runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
+                                            runtime / "as-reference.key", build / "nr-integration-peer",
+                                            relearn_ue=(scenario == "d10-partial-reset"))) if bearer_aware else None
         ip_socket = None
         if ipv6_case:
             ip_socket = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
@@ -540,7 +543,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             wait_for(peer, peer_log, "NG-SETUP", 20)
             print("RANWEAVE-NR-AMF-RESTART-RECONNECTED", flush=True)
         if scenario in D10_ALL:
-            mode = "baseline" if scenario == "d10-baseline" else "release" if scenario == "d10-release" else "control"
+            mode = {"d10-baseline": "baseline", "d10-release": "release",
+                    "d10-partial-reset": "partial-reset"}.get(scenario, "control")
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
             ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
                 "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -558,9 +562,16 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             ue_a_proc = start("nr-ue", "ue.log", "-l", "-r", "-c", "ue.yaml")
             wait_for(peer, peer_log, "NR-DUAL-UE-A-READY", 90)
             ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+            if scenario == "d10-partial-reset":
+                # The peer has reset A and is waiting for a fresh registration; reboot UE-A (same config) so it
+                # re-accesses the SAME gNB association with a fresh UE context.
+                wait_for(peer, peer_log, "NR-DUAL-A-RESTART-READY", 90)
+                stop(ue_a_proc)
+                ue_a_proc = start("nr-ue", "ue-restart.log", "-l", "-r", "-c", "ue.yaml")
             done_marker = {"baseline": "NR-DUAL-UE-BASELINE-COMPLETE", "release": "NR-DUAL-UE-RELEASE-COMPLETE",
-                           "control": "NR-DUAL-UE-CONTROL-COMPLETE"}[mode]
-            wait_for(peer, peer_log, done_marker, 120)
+                           "control": "NR-DUAL-UE-CONTROL-COMPLETE",
+                           "partial-reset": "NR-DUAL-UE-PARTIAL-RESET-COMPLETE"}[mode]
+            wait_for(peer, peer_log, done_marker, 150)
             text = read_log(peer_log)
             require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
                     "dual run missing per-UE attribution markers")
@@ -571,15 +582,27 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 for marker in ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl"):
                     require(marker in text, f"dual {mode} missing B boundary payload {marker}")
                 require(read_log(output / "ue2.log").count("NR UE DRB active") == 1,
-                        "B DRB rebuilt/duplicated during A release")
+                        "B DRB rebuilt/duplicated across the A-reset/release boundary")
                 require(read_log(gnb_log).count("UE[2] new signal detected") == 1,
-                        "B was re-established (second new-signal) during A release")
+                        "B was re-established (second new-signal) across the A-reset/release boundary")
                 if mode == "release":
                     require("NR-DUAL-A-RELEASE-SENT" in text and "NR-DUAL-A-RELEASE-COMPLETE" in text,
                             "A release not accepted/decoded as A")
+                if mode == "partial-reset":
+                    for m in ("NR-DUAL-A-RESET-SENT", "NR-DUAL-A-RESET-ACK-CONFIRMED", "NR-DUAL-A-REACCESS-READY",
+                              "a2-ul", "a2-dl"):
+                        require(m in text, f"partial-reset missing marker {m}")
+                    require(read_log(output / "ue-restart.log").count("Initial Registration is successful") == 1,
+                            "A re-access did not register exactly once")
+                    old_release = "NR-DUAL-A-RELEASE-COMPLETE" in text
+                    require(not old_release, "partial-reset unexpectedly produced a UE Context Release Complete")
+                if scenario == "d10-partial-reset-control":
+                    for m in ("a-before-ul", "a-before-dl", "a-after-ul", "a-after-dl"):
+                        require(m in text, f"partial-reset control missing A payload {m}")
+                    require("NR-DUAL-A-RESET-SENT" not in text, "no-Reset control unexpectedly reset A")
             require(text.count("NR-N3-UPLINK") >= 2 and text.count("NR-N3-DOWNLINK") >= 2,
                     "dual run missing bidirectional N3 evidence")
-            if mode in ("release", "control") and relay2 is not None and relay2.data is not None:
+            if mode in ("release", "control", "partial-reset") and relay2 is not None and relay2.data is not None:
                 # Reuse the existing full-bearer protection observation: independently decrypt B's captured DRB frames
                 # with B's reference key (same openssl AES-CTR/CMAC path as the success oracle) and bind the decoded
                 # plaintext payloads to the same payloads the peer observed at N3. No new cryptanalysis tool.

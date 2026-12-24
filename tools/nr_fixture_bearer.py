@@ -29,10 +29,14 @@ def srb_frame(packet):
 
 class Relay:
     def __init__(self, output, scenario, full=False, reference=None, fixture=None, bind=None, gnb=None,
-                 wire_name="bearer-wire.json"):
+                 wire_name="bearer-wire.json", relearn_ue=False):
         self.scenario = scenario
         self.output = output
         self.reference = reference
+        # Additive (default False keeps the historical single-learn behaviour): when enabled, the relay re-adopts the UE
+        # source address if a restarted UE process reappears on a new ephemeral port (used by the dual-UE partial-reset
+        # scenario where UE-A is reset and re-accesses on the same RLS relay).
+        self.relearn_ue = relearn_ue
         # Optional per-instance binding/target so two relays can each front one UE against the same gNB (dual-UE
         # preflight). Defaults reproduce the historical single-relay behaviour exactly.
         self.bind_addr = bind if bind is not None else RELAY
@@ -121,7 +125,7 @@ class Relay:
                         self.last_dl_env = packet[0:4]
                         self.last_dl_sti = packet[5:13]
                 elif address[0].startswith("127.") and address[1] != 4997:
-                    if self.ue is None:
+                    if self.ue is None or (self.relearn_ue and address != self.ue):
                         self.ue = address
                     target = self.gnb_target if address == self.ue else None
                     if target == self.gnb_target and len(packet) >= 13:

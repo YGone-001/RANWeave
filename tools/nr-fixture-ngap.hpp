@@ -176,6 +176,15 @@ class N2
         return pdu;
     }
 
+    // Non-UE-associated successfulOutcome (e.g. NGResetAcknowledge) on the non-UE signalling stream 0.
+    Pdu outcomeNonUe(uint8_t procedure) const
+    {
+        uint16_t stream{};
+        auto pdu = receive(0x20, procedure, stream);
+        require(stream == 0, "non-UE response arrived on a non-zero SCTP stream");
+        return pdu;
+    }
+
     // Build the exact NG Setup Response the fixture sends in the normal and lifecycle scenarios (single source of
     // truth).
     Pdu makeNgSetupResponse() const
@@ -346,6 +355,11 @@ class N2
     void sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const;
     void expectReleaseComplete() const;
     void expectReleaseCompleteTolerant() const;
+    // Partial NG Reset helpers (additive; used only by the explicitly-enabled dual-UE partial-reset path). Send a
+    // standard partOfNG-Interface NGReset (Cause + ResetType, non-UE stream 0) selecting one UE, and decode the gNB's
+    // NGResetAcknowledge verifying it echoes that UE.
+    void sendNgResetFor(uint32_t ran, uint64_t amf) const;
+    void expectNgResetAcknowledgeFor(uint32_t ran, uint64_t amf) const;
     // Strict full-window audit of the UE Context Release outcome on this association: exactly one Release Complete,
     // interleaved UE Context Release Requests classified and counted, no second Complete, and no successful PDU
     // Session Setup Response from the cancelled transaction. Returns a compact "key=value ..." audit summary.

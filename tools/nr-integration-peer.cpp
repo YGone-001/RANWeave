@@ -24,6 +24,13 @@
 #include <asn/ngap/ASN_NGAP_SecurityResult.h>
 #include <asn/ngap/ASN_NGAP_SliceSupportItem.h>
 #include <asn/ngap/ASN_NGAP_UE-NGAP-ID-pair.h>
+#include <asn/ngap/ASN_NGAP_NGReset.h>
+#include <asn/ngap/ASN_NGAP_NGResetAcknowledge.h>
+#include <asn/ngap/ASN_NGAP_ResetType.h>
+#include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionList.h>
+#include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionItem.h>
+#include <asn/ngap/ASN_NGAP_AMF-UE-NGAP-ID.h>
+#include <asn/ngap/ASN_NGAP_RAN-UE-NGAP-ID.h>
 #include <asn/ngap/ASN_NGAP_UEContextReleaseRequest.h>
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyRequest.h>
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyResponse.h>
@@ -521,6 +528,56 @@ void N2::releaseContext() const
     checkIds(response->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
 }
 
+// Standard X.691 §11.9.3 length-determinant fix (gnb lib); applied before this process encodes/decodes a reset list.
+extern "C" void ngap_partial_reset_aper_length_fix(void);
+
+void N2::sendNgResetFor(uint32_t ran, uint64_t amf) const
+{
+    ngap_partial_reset_aper_length_fix();
+    auto pdu = makePdu<ASN_NGAP_NGReset>();
+    addIe<ASN_NGAP_Cause_t>(*pdu, asn_DEF_ASN_NGAP_Cause, ASN_NGAP_ProtocolIE_ID_id_Cause,
+        ASN_NGAP_Criticality_ignore, [](auto &v) {
+            v.present = ASN_NGAP_Cause_PR_radioNetwork;
+            v.choice.radioNetwork = ASN_NGAP_CauseRadioNetwork_unspecified;
+        });
+    addIe<ASN_NGAP_ResetType_t>(*pdu, asn_DEF_ASN_NGAP_ResetType, ASN_NGAP_ProtocolIE_ID_id_ResetType,
+        ASN_NGAP_Criticality_reject, [&](auto &v) {
+            v.present = ASN_NGAP_ResetType_PR_partOfNG_Interface;
+            v.choice.partOfNG_Interface = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionList_t>();
+            auto *item = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionItem_t>();
+            item->rAN_UE_NGAP_ID = asn::New<ASN_NGAP_RAN_UE_NGAP_ID_t>();
+            *item->rAN_UE_NGAP_ID = ran;
+            item->aMF_UE_NGAP_ID = asn::New<ASN_NGAP_AMF_UE_NGAP_ID_t>();
+            asn::SetSigned64(amf, *item->aMF_UE_NGAP_ID);
+            asn::SequenceAdd(*v.choice.partOfNG_Interface, item);
+        });
+    send(pdu, 0);
+}
+
+void N2::expectNgResetAcknowledgeFor(uint32_t ran, uint64_t amf) const
+{
+    ngap_partial_reset_aper_length_fix();
+    auto response = outcomeNonUe(20);
+    auto &ack = response->choice.successfulOutcome->value.choice.NGResetAcknowledge;
+    auto *ie = asn::ngap::GetProtocolIe(&ack, ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList);
+    bool found = false;
+    if (ie != nullptr)
+    {
+        asn::ForeachItem(ie->UE_associatedLogicalNG_connectionList,
+                         [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
+                             const bool hasAmf = item.aMF_UE_NGAP_ID != nullptr;
+                             const bool hasRan = item.rAN_UE_NGAP_ID != nullptr;
+                             const uint64_t a = hasAmf
+                                                    ? static_cast<uint64_t>(asn::GetSigned64(*item.aMF_UE_NGAP_ID))
+                                                    : ~0ull;
+                             const uint32_t r = hasRan ? static_cast<uint32_t>(*item.rAN_UE_NGAP_ID) : ~0u;
+                             if ((!hasAmf || a == amf) && (!hasRan || r == ran))
+                                 found = true;
+                         });
+    }
+    require(found, "NG Reset Acknowledge does not echo the reset UE (ran/amf)");
+}
+
 void N2::sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const
 {
     auto pdu = makePdu<ASN_NGAP_UEContextReleaseCommand>();
@@ -785,8 +842,9 @@ class NasPeer
   public:
     explicit NasPeer(N2 &n2) : n2(n2) {}
 
-    bool registerUe(const std::string &scenario, const std::string &supiOverride = "", uint32_t tmsiOverride = 0,
-                    const std::string &keyFile = "as-reference.key")
+    bool registerUe(const std::string &scenario, const std::string &supiOverride = "",
+                    uint32_t tmsiOverride = 0, const std::string &keyFile = "as-reference.key",
+                    const std::string &randHex = "6f584897e4e3b7a52317dbb50a9442e1")
     {
         const char *fixture = std::getenv("RANWEAVE_NR_FIXTURE_DATA_SCENARIO");
         const bool registrationFixture = fixture && std::strncmp(fixture, "registration-", 13) == 0;
@@ -798,7 +856,7 @@ class NasPeer
                     !registration->requestedNSSAI,
                 "unexpected Initial Registration Request after gNB slice selection");
 
-        auto rand = OctetString::FromHex("6f584897e4e3b7a52317dbb50a9442e1");
+        auto rand = OctetString::FromHex(randHex);
         auto sqn = OctetString::FromHex("000000000021");
         auto amf = OctetString::FromHex("8000");
         auto milenage = crypto::milenage::Calculate(OctetString::FromHex(testOpc), OctetString::FromHex(testKey),
@@ -1639,9 +1697,54 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
         require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
         return 0;
     }
+    if (mode == "partial-reset")
+    {
+        // A targeted AMF-initiated Partial NG Reset: B's protected bearer probes straddle the A-reset boundary; the
+        // same SCTP association and NG Setup are kept (no reconnect). A is reset then re-accesses as a fresh UE.
+        tb.uplink("b-before-ul");
+        tb.downlink("b-before-dl");
+        n2.sendNgResetFor(ranA, amfA);
+        std::cout << "NR-DUAL-A-RESET-SENT ran=" << ranA << " amf=" << amfA << std::endl;
+        n2.expectNgResetAcknowledgeFor(ranA, amfA);
+        std::cout << "NR-DUAL-A-RESET-ACK-CONFIRMED ran=" << ranA << " amf=" << amfA << std::endl;
+        // A's old context is gone. The harness restarts UE-A after this marker; the peer then serves its new
+        // registration.
+        std::cout << "NR-DUAL-A-RESTART-READY" << std::endl;
+        n2.setAmfUeId(301);
+        NasPeer nasA2(n2);
+        // Fresh RAND => fresh K_AMF/K_gNB; the gNB AS layer refuses reusing a previously used initial key, so a
+        // re-access must derive a new key (same fixed SQN is fine for the fresh UE process).
+        require(nasA2.registerUe(profile, "", 0, "as-reference.key", "9f1e2d3c4b5a69788796a5b4c3d2e1f0"),
+                "dual UE-A re-access registration failed");
+        const uint32_t ranA2 = n2.ranIdValue();
+        const uint64_t amfA2 = n2.amfUeIdValue();
+        const uint32_t ulTeidA2 = 0x12340002u;
+        const int ptiA2 = nasA2.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidA2 =
+            nasA2.establish(1, ptiA2, "alpha", OctetString::FromHex("0a460102"), full, {}, 1, ulTeidA2);
+        std::cout << "NR-DUAL-A-REACCESS-READY ran=" << ranA2 << " amf=" << amfA2 << " ul-teid=" << ulTeidA2
+                  << " dl-teid=" << dlTeidA2 << std::endl;
+        Traffic ta2(upf, dlTeidA2, ulTeidA2, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
+        ta2.uplink("a2-ul");
+        ta2.downlink("a2-dl");
+        tb.uplink("b-after-ul");
+        tb.downlink("b-after-dl");
+        std::cout << "NR-DUAL-UE-PARTIAL-RESET-COMPLETE ranA=" << ranA << " ranA2=" << ranA2 << " ranB=" << ranB
+                  << " amfA=" << amfA << " amfA2=" << amfA2 << " amfB=" << amfB << " ulTeidB=" << ulTeidB
+                  << " dlTeidB=" << dlTeidB << " ulTeidA2=" << ulTeidA2 << " dlTeidA2=" << dlTeidA2
+                  << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
     // release / control: B's UL/DL probes straddle the A-release boundary; single reader on the shared UPF socket.
     tb.uplink("b-before-ul");
     tb.downlink("b-before-dl");
+    if (mode == "control")
+    {
+        // No-Reset control: A stays on its original bearer; prove its bidirectional traffic too.
+        ta.uplink("a-before-ul");
+        ta.downlink("a-before-dl");
+    }
     if (mode == "release")
     {
         n2.sendReleaseCommandFor(ranA, amfA, streamA);
@@ -1659,6 +1762,12 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
     // After the boundary: B keeps its ORIGINAL ulTeidB/dlTeidB and TUN 10.71.1.2 -> original bearer, no rebuild.
     tb.uplink("b-after-ul");
     tb.downlink("b-after-dl");
+    if (mode == "control")
+    {
+        // No-Reset control: A remains on its original bearer too.
+        ta.uplink("a-after-ul");
+        ta.downlink("a-after-dl");
+    }
     std::cout << "NR-DUAL-UE-" << (mode == "release" ? "RELEASE" : "CONTROL") << "-COMPLETE ranA=" << ranA
               << " ranB=" << ranB << " amfA=" << amfA << " amfB=" << amfB << " ulTeidB=" << ulTeidB
               << " dlTeidB=" << dlTeidB << " concurrency=timesliced" << std::endl;

@@ -8,9 +8,14 @@
 namespace nr::gnb
 {
 
+extern "C" void ngap_partial_reset_aper_length_fix(void);
+
 NgapTask::NgapTask(TaskBase *base) : m_base{base}, m_ueNgapIdCounter{}, m_downlinkTeidCounter{}, m_isInitialized{}
 {
     m_logger = base->logBase->makeUniqueLogger("ngap");
+    // Apply the standard X.691 §11.9.3 length-determinant fix before any inbound NG Reset is decoded (the SCTP payload is
+    // decoded in handleSctpMessage, before receiveNgReset runs), so the correct branch is active for this process.
+    ngap_partial_reset_aper_length_fix();
 }
 
 void NgapTask::onStart()

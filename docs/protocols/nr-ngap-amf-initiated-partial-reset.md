@@ -54,44 +54,46 @@ scope and are not silently downgraded to a partial reset.
   included. A duplicate internal receipt / late acknowledgement cannot emit a
   second ACK or a stray Release Complete.
 
-## APER length branch and the asn1c defect (root cause)
+## APER length encoding per ITU-T X.691 §11.9.3 and the asn1c defect (root cause)
 
-`UE-associatedLogicalNG-connectionList` is `SET SIZE(1..maxUEassociatedLogicalNG-
-connections=65536) OF ...` (TS 38.413 V18.4.0 §9.3.3.25). The protocol upper bound
-**65536 is preserved** — it is *not* shrunk. asn1c 0.9.29 generates
-`{ APC_CONSTRAINED, 16, -1, 1, 65536 }` for that size; the `effective_bits = -1`
-makes the two directions disagree:
+`UE-associatedLogicalNG-connectionList` is `SEQUENCE SIZE(1..maxUEassociatedLogicalNG-
+connections=65536) OF ...` (TS 38.413 V18.4.0). Because the size upper bound `65536`
+is **not < 64K**, X.691 §11.9.3 prescribes the **general length determinant** for its
+length (for small counts a single octet), *not* a fixed 16-bit constrained count. The
+protocol bound `1..65536` is preserved (never shrunk). asn1c 0.9.29 generates
+`{ APC_CONSTRAINED, 16, -1, 1, 65536 }`, which makes the two directions disagree:
 
-- `constr_SEQUENCE_OF.c:266` encoder: `if (ct && ct->effective_bits >= 0)` is false,
-  so it falls through to `aper_put_length(po, -1, count)` — the general
-  length-determinant branch (short form: 1 octet for small counts).
-- `constr_SET_OF.c` `SET_OF_decode_aper`: `if (ct && ct->effective_bits >= 0)` is
-  false, so it calls `aper_get_length(pd, range=65536, ebits=-1, ...)`; because
-  `range <= 65536`, that is `aper_get_nsnnwn(range=65536)` — a 2-octet
-  constrained count.
+- encoder (`constr_SEQUENCE_OF.c` `SEQUENCE_OF_encode_aper`): with `effective_bits<0`
+  it falls through to `aper_put_length(po, -1, count)` — the general length
+  determinant, i.e. the **standard** form;
+- decoder (`SET_OF_decode_aper` / `SEQUENCE_OF_decode_aper`): `aper_get_length(pd,
+  range=65536, ...)` maps `range<=65536` to `aper_get_nsnnwn(range=65536)` — a
+  2-octet constrained count, i.e. the **wrong** form.
 
-Fix: declare `effective_bits = 16` while keeping `{ APC_CONSTRAINED, 16, 16, 1,
-65536 }`. The encoder then takes `aper_put_length(po, range=65536, count - lb)` →
-`aper_put_nsnnwn(range=65536)` (aligned 2-octet, `count-lb`), matching the decoder
-and asn1c-based NGAP peers. Only this one generated constraint changed; the protocol
-range stays 1..65536. (Removing the earlier wrong claim: the 65535 vs 65536 bounds
-are *not* asserted to encode identically — the encoder/decoder branch is what the
-fix restores, and the standard 65536 is kept.)
+Confirmed with the independent Pycrate NGAP APER implementation: a 1-item partOf list
+is `40 01 20 0a` (length determinant `01`), and a complete Cause+ResetType NG Reset is
+`00140011000002000f40020000005800044001200a`. (This retracts the previous round's
+`effective_bits=16` / 65535 attempt, which produced the non-standard 2-octet NSNNWN.)
 
-## Independent APER interoperability
+**Fix** (`src/nr/gnb/ngap/reset.cpp`, `ngap_partial_reset_aper_length_fix()`): clear
+this single type's PER size-constraint mapping (`encoding_constraints.per_constraints
+= nullptr`) at process start (called from the `NgapTask` constructor so it precedes any
+inbound decode), so both encode and decode use the general length determinant — the
+standard §11.9.3 branch. The declared ASN bound stays `1..65536`; the semantic 1..max
+bound is enforced by the partial-reset handler (non-empty request list / item checks).
+Only this one type is affected; no protocol range change.
 
-`tools/nr_partial_reset_aper.py` is a from-scratch (pure-Python, independent of the
-C asn1c runtime) APER codec for exactly this subset (NGReset initiating /
-NGResetAcknowledge successfulOutcome, ProtocolIE-Container, ResetType CHOICE,
-the SIZE(1..65536) list, and the item's optional 40-bit AMF / 32-bit RAN IDs).
-It was validated both directions against the candidate: its encoded 1-item and
-ordered multi-item NG Reset are byte-identical to the candidate's wire bytes, and
-it decodes the candidate's actual `NGResetAcknowledge` bytes to the expected ordered
-item list (unknown IDs and presence preserved). `test/nr/gnb/ngap.cpp` APER-1 feeds
-the reference-generated golden bytes through the gNB's real `handleSctpMessage`
-decode + dispatch. APER-2 dumps the candidate ACK (`RANWEAVE_RESET_APER_ACK_DUMP`)
-and `--decode-ack` reads it. Wire rules (X.691): nsnnwn(range 65536) 2-octet count;
-range_bits>16 integers use the bit-length prefix + aligned big-endian octets.
+## Independent APER interoperability (Pycrate)
+
+`tools/nr_partial_reset_aper_pycrate.py` uses the **external Pycrate NGAP ASN.1
+implementation** (not the repository's C asn1c, and not any re-implementation of the
+project's own branch) to (a) encode a complete, legal NG Reset carrying the mandatory
+**Cause + ResetType (partOfNG-Interface)** and (b) decode the candidate's actual
+`NGResetAcknowledge`. `test/nr/gnb/ngap.cpp` APER-1 feeds the Pycrate-generated
+golden bytes through the gNB's real `handleSctpMessage` decode + dispatch; APER-2
+captures the candidate ACK (`RANWEAVE_RESET_APER_ACK_DUMP`) and Pycrate decodes it to
+the expected ordered item list. The previous from-scratch Python codec that mimicked
+the project's wrong NSNNWN branch is removed and is not used for acceptance.
 
 ## Owner/attempt provenance and lifecycle freezing
 
@@ -120,13 +122,26 @@ retire and not gated on radio cleanup; adopt-in-progress-release without a Relea
 Complete; full (nG-Interface) reset not executed as partial; independent APER request
 decoded by the real dispatcher; old attempt's reset does not ACK on a newer attempt;
 entering reset freezes pending data/context/rate. Independent tool:
-`tools/nr_partial_reset_aper.py --selftest | --encode-request | --decode-ack <hex>`.
+`tools/nr_partial_reset_aper_pycrate.py --selftest | --encode-request | --decode-ack <hex>` (needs Pycrate on PYTHONPATH).
+
+## Multiprocess verification (isolated)
+
+D10 dual-UE full-bearer fixture (`runDualUe` mode `partial-reset` + `partial-reset-control`;
+scenarios `d10-partial-reset` / `d10-partial-reset-control` in `tools/nr-deterministic-integration.py`):
+- **Positive 3/3**: peer sends a standard Partial NG Reset selecting A on stream 0; the gNB
+  retires A's NGAP/GTP and RRC resources ("Releasing RRC connection for UE[1]" + "signalling
+  bearer resources cleared UE[1]") and answers `NGResetAcknowledge` owner-correct; A's UE process
+  is restarted (fresh RAND -> fresh K_AMF/K_gNB so the AS layer does not refuse key reuse) and
+  re-accesses as a new UE with bidirectional real UL/DL; B keeps its original DRB/PSI/QFI/UL-DL
+  TEID before and after with independent protection decrypt and no rebuild (ue2 "NR UE DRB
+  active" == 1, gnb "UE[2] new signal detected" == 1); a single NG Setup / SCTP association is kept.
+- **No-Reset control 3/3**: A and B both keep their original bearers with bidirectional UL/DL
+  before/after; no Reset is sent; B criteria identical (no rebuild).
+- Evidence: `reports/evidence/nr-d10-partial-reset/{positive,control}/` (peer/gnb/ue logs,
+  `d10-protection-bind.json`, `binaries.sha256`); independent APER in
+  `reports/evidence/nr-ngap-partial-reset-interop/`.
 
 ## Limitations
 
-- Real dual-UE multiprocess positive + no-reset control (B original bearer before/
-  after, A fresh re-access and real UL/DL, single NG Setup / no SCTP
-  re-establish) is `NOT_RUN` this round.
-- Full (whole-interface) NG Reset, gNB-initiated reset, inter-RAT, multi-AMF,
-  continuous in-window continuity, TEID value reuse and real core remain out of
-  scope.
+- Full (whole-interface) NG Reset, gNB-initiated reset, inter-RAT, multi-AMF, continuous
+  in-window overlap, TEID value reuse and real core remain out of scope.

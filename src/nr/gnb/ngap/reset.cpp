@@ -22,8 +22,24 @@
 namespace nr::gnb
 {
 
+// ITU-T X.691 §11.9.3: a SEQUENCE OF whose size upper bound is NOT < 64K (here 65536) has its length encoded as the
+// general length determinant, not as a 16-bit constrained value. asn1c 0.9.29 maps range=65536 to NSNNWN (2-octet) on
+// decode while its encoder uses the general determinant when effective_bits<0, so the two directions disagree (encode is
+// standard, decode is not). Drop the faulty PER size-constraint mapping for this ONE type so both encode and decode use
+// the standard general length determinant; verified against the independent Pycrate APER implementation. The 1..65536
+// semantic bound is enforced by the partial-reset handler (non-empty request list / per-item validation).
+extern "C" void ngap_partial_reset_aper_length_fix(void)
+{
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+    asn_DEF_ASN_NGAP_UE_associatedLogicalNG_connectionList.encoding_constraints.per_constraints = nullptr;
+}
+
 void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
 {
+    ngap_partial_reset_aper_length_fix();
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
@@ -51,6 +67,16 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
     {
         m_logger->err("NG Reset with unsupported ResetType (%d); not treated as partial",
                       static_cast<int>(ie->ResetType.present));
+        return;
+    }
+
+    // The §11.9.3 length-determinant codec path does not carry the SIZE(1..65536) bound (see
+    // ngap_partial_reset_aper_length_fix), so enforce the protocol list-size bound here, fail-closed: an empty or
+    // over-bound request retires nothing and acknowledges nothing.
+    const int requestedCount = ie->ResetType.choice.partOfNG_Interface->list.count;
+    if (requestedCount < 1 || requestedCount > 65536)
+    {
+        m_logger->err("NG Reset partOfNG-Interface list size %d outside 1..65536; ignoring", requestedCount);
         return;
     }
 
@@ -168,6 +194,7 @@ void NgapTask::resetTargetNgDone(int ueId)
 
 void NgapTask::sendResetAck(uint64_t token)
 {
+    ngap_partial_reset_aper_length_fix();
     auto it = m_pendingResets.find(token);
     if (it == m_pendingResets.end() || it->second.sent)
         return;
