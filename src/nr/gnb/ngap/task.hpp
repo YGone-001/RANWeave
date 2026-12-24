@@ -164,6 +164,7 @@ class NgapTask : public NtsTask
         uint64_t token{};
         int amfId{};
         int generation{};              // immutable SCTP attempt token captured at receipt; the ACK may only use this
+        bool full{};                   // true = Full (nG-Interface/reset-all): implicit target = all old UEs of this AMF
         std::vector<ResetEcho> ack;    // ordered echo of request items that carried at least one ID (unknown included)
         std::set<int> pendingTargets;  // distinct live UEs still awaiting NG-resource / NGAP-ID retirement
         bool sent{};
@@ -298,8 +299,9 @@ class NgapTask : public NtsTask
     void receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand *msg);
     void beginContextRelease(NgapUeContext *ue);
 
-    /* AMF-initiated Partial NG Reset */
+    /* AMF-initiated NG Reset (Full nG-Interface/reset-all and Partial partOfNG-Interface) */
     void receiveNgReset(int amfId, ASN_NGAP_NGReset *msg);
+    void beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full);
     void resetTargetNgDone(int ueId);
     void sendResetAck(uint64_t token);
     // Drop every pending partial-reset request / waiter that belonged to a retired association, so a late ACK or

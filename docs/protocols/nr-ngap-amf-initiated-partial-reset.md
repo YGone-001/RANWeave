@@ -145,3 +145,11 @@ scenarios `d10-partial-reset` / `d10-partial-reset-control` in `tools/nr-determi
 
 - Full (whole-interface) NG Reset, gNB-initiated reset, inter-RAT, multi-AMF, continuous
   in-window overlap, TEID value reuse and real core remain out of scope.
+
+## Related: Full (nG-Interface / reset-all) NG Reset
+
+The whole-interface companion (implicit all-UE target on the receiving AMF/attempt, Full ACK with no
+Partial list, dual-UE recovery, per-UE capture-generation protection) is documented in
+[nr-ngap-amf-initiated-full-reset](nr-ngap-amf-initiated-full-reset.md). Both share the mandatory
+`Cause`/`ResetType` handling, the reset-owned cleanup/freeze/adoption and the standard `SIZE(1..65536)`
+APER length.

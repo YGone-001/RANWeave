@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <mutex>
 #include <utility>
 
 #include <nr/gnb/gtp/task.hpp>
@@ -30,11 +31,12 @@ namespace nr::gnb
 // semantic bound is enforced by the partial-reset handler (non-empty request list / per-item validation).
 extern "C" void ngap_partial_reset_aper_length_fix(void)
 {
-    static bool done = false;
-    if (done)
-        return;
-    done = true;
-    asn_DEF_ASN_NGAP_UE_associatedLogicalNG_connectionList.encoding_constraints.per_constraints = nullptr;
+    // Synchronised, re-entry-safe one-time initialisation (no unprotected done flag). Invoked from the NgapTask
+    // constructor (before any inbound decode) and explicitly by the peer before it encodes/decodes a reset list.
+    static std::once_flag once;
+    std::call_once(once, [] {
+        asn_DEF_ASN_NGAP_UE_associatedLogicalNG_connectionList.encoding_constraints.per_constraints = nullptr;
+    });
 }
 
 void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
@@ -52,6 +54,14 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
         return;
     }
 
+    // Mandatory Cause (shared by Full and Partial): a legal NG RESET always carries a Cause.
+    if (asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_Cause) == nullptr)
+    {
+        m_logger->err("NG Reset without mandatory Cause ignored");
+        sendErrorIndication(amfId, NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message);
+        return;
+    }
+
     auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_ResetType);
     if (ie == nullptr)
     {
@@ -60,117 +70,135 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
         return;
     }
 
-    // Only AMF-initiated partial reset (partOfNG-Interface) is handled here. A full (nG-Interface) reset is not
-    // silently downgraded to a partial one.
-    if (ie->ResetType.present != ASN_NGAP_ResetType_PR_partOfNG_Interface ||
-        ie->ResetType.choice.partOfNG_Interface == nullptr)
+    const bool full = ie->ResetType.present == ASN_NGAP_ResetType_PR_nG_Interface;
+    if (full)
     {
-        m_logger->err("NG Reset with unsupported ResetType (%d); not treated as partial",
-                      static_cast<int>(ie->ResetType.present));
+        if (ie->ResetType.choice.nG_Interface != ASN_NGAP_ResetAll_reset_all)
+        {
+            m_logger->err("NG Reset Full with unexpected ResetAll (%d); ignoring",
+                          static_cast<int>(ie->ResetType.choice.nG_Interface));
+            return;
+        }
+    }
+    else if (ie->ResetType.present != ASN_NGAP_ResetType_PR_partOfNG_Interface ||
+             ie->ResetType.choice.partOfNG_Interface == nullptr)
+    {
+        m_logger->err("NG Reset with unsupported ResetType (%d); ignoring", static_cast<int>(ie->ResetType.present));
         return;
     }
-
-    // The §11.9.3 length-determinant codec path does not carry the SIZE(1..65536) bound (see
-    // ngap_partial_reset_aper_length_fix), so enforce the protocol list-size bound here, fail-closed: an empty or
-    // over-bound request retires nothing and acknowledges nothing.
-    const int requestedCount = ie->ResetType.choice.partOfNG_Interface->list.count;
-    if (requestedCount < 1 || requestedCount > 65536)
+    else
     {
-        m_logger->err("NG Reset partOfNG-Interface list size %d outside 1..65536; ignoring", requestedCount);
-        return;
+        // The §11.9.3 length-determinant codec path does not carry the SIZE(1..65536) bound (see
+        // ngap_partial_reset_aper_length_fix), so enforce the protocol list-size bound here, fail-closed.
+        const int requestedCount = ie->ResetType.choice.partOfNG_Interface->list.count;
+        if (requestedCount < 1 || requestedCount > 65536)
+        {
+            m_logger->err("NG Reset partOfNG-Interface list size %d outside 1..65536; ignoring", requestedCount);
+            return;
+        }
     }
 
     PendingReset pending;
     pending.token = ++m_nextResetToken;
     pending.amfId = amfId;
     pending.generation = amf->generation; // bind this request to the current ready attempt
+    pending.full = full;
 
-    auto &list = *ie->ResetType.choice.partOfNG_Interface;
-    asn::ForeachItem(list, [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
-        ResetEcho echo;
-        if (item.aMF_UE_NGAP_ID != nullptr)
+    if (full)
+    {
+        // Implicit Full target set: every current UE-associated logical NG connection owned by THIS AMF/attempt, as a
+        // snapshot taken now. Never the whole gNB, another AMF/association, or a UE admitted after this request.
+        std::vector<NgapUeContext *> targets;
+        for (const auto &[id, ue] : m_ueCtx)
+            if (ue && ue->associatedAmfId == amfId)
+                targets.push_back(ue);
+        for (NgapUeContext *ue : targets)
         {
-            echo.hasAmf = true;
-            echo.amf = asn::GetSigned64(*item.aMF_UE_NGAP_ID);
+            if (!pending.pendingTargets.insert(ue->ctxId).second)
+                continue;
+            beginResetCleanup(ue, pending.token, true);
         }
-        if (item.rAN_UE_NGAP_ID != nullptr)
-        {
-            echo.hasRan = true;
-            echo.ran = static_cast<int64_t>(*item.rAN_UE_NGAP_ID);
-        }
-        if (!echo.hasAmf && !echo.hasRan)
-            return; // an item carrying no identifier names no UE: ignore it (no cleanup, no ACK echo)
-
-        // Keep the on-wire echo (presence + value, in order) even when the item is unknown.
-        pending.ack.push_back(echo);
-
-        NgapIdPair pair;
-        if (echo.hasAmf)
-            pair.amfUeNgapId = echo.amf;
-        if (echo.hasRan)
-            pair.ranUeNgapId = echo.ran;
-
-        // Read-only, association-scoped exact match. Unlike findUeByNgapIdPair this never binds an AMF UE ID and never
-        // emits a per-UE Error Indication; only a fully consistent live UE is selected.
-        auto resolution = resolveUe(amfId, pair, m_ueCtx);
-        if (resolution.status != UeLookupStatus::Found || resolution.ue == nullptr)
-            return; // unknown / wrong association / unbound / mismatched: leave every UE untouched
-
-        NgapUeContext *ue = resolution.ue;
-        // Even if the list names the same UE more than once, clean it up exactly once.
-        if (!pending.pendingTargets.insert(ue->ctxId).second)
-            return;
-
-        m_resetWaiters[ue->ctxId].push_back(pending.token);
-
-        auto releaseIt = m_pendingRelease.find(ue->ctxId);
-        auto resetIt = m_resetCleanup.find(ue->ctxId);
-        if (releaseIt != m_pendingRelease.end())
-        {
-            // A normal UE Context Release is already tearing this UE down. Do not start a second cleanup; suppress the
-            // Release Complete that release would otherwise emit because this connection is being reset.
-            releaseIt->second.resetSuppressed = true;
-            m_logger->debug("Partial Reset[%llu] adopts in-progress release of UE[%d]",
-                            static_cast<unsigned long long>(pending.token), ue->ctxId);
-        }
-        else if (resetIt != m_resetCleanup.end())
-        {
-            m_logger->debug("Partial Reset[%llu] waits for in-progress reset cleanup of UE[%d]",
-                            static_cast<unsigned long long>(pending.token), ue->ctxId);
-        }
-        else
-        {
-            // Start this UE's reset-owned cleanup: freeze the old context so an in-flight PDU-session data transaction,
-            // an in-flight Initial Context Setup and a UE-AMBR rate update can no longer commit or reinstall old state;
-            // then ask the real RRC and GTP tasks to retire radio and NG/user-plane resources under a reset txn id.
-            m_pendingData.erase(ue->ctxId);
-            m_pendingContext.erase(ue->ctxId);
-            m_pendingUeRate.erase(ue->ctxId);
-
-            ResetCleanup cleanup;
-            cleanup.txn = ++m_nextResetTransaction;
-            cleanup.epoch = ue->radioEpoch;
-            m_resetCleanup[ue->ctxId] = cleanup;
-
-            auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
-            release->ueId = ue->ctxId;
-            release->radioEpoch = cleanup.epoch;
-            release->transaction = cleanup.txn;
-            m_base->rrcTask->push(std::move(release));
-
-            auto cleanupMsg = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
-            cleanupMsg->ueId = ue->ctxId;
-            cleanupMsg->epoch = cleanup.epoch;
-            cleanupMsg->transaction = cleanup.txn;
-            m_base->gtpTask->push(std::move(cleanupMsg));
-        }
-    });
+    }
+    else
+    {
+        auto &list = *ie->ResetType.choice.partOfNG_Interface;
+        asn::ForeachItem(list, [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
+            ResetEcho echo;
+            if (item.aMF_UE_NGAP_ID != nullptr)
+            {
+                echo.hasAmf = true;
+                echo.amf = asn::GetSigned64(*item.aMF_UE_NGAP_ID);
+            }
+            if (item.rAN_UE_NGAP_ID != nullptr)
+            {
+                echo.hasRan = true;
+                echo.ran = static_cast<int64_t>(*item.rAN_UE_NGAP_ID);
+            }
+            if (!echo.hasAmf && !echo.hasRan)
+                return; // an item carrying no identifier names no UE: ignore it (no cleanup, no ACK echo)
+            pending.ack.push_back(echo); // ordered on-wire echo (unknown included)
+            NgapIdPair pair;
+            if (echo.hasAmf)
+                pair.amfUeNgapId = echo.amf;
+            if (echo.hasRan)
+                pair.ranUeNgapId = echo.ran;
+            // Read-only, association-scoped exact match; never binds an AMF UE ID, never emits a per-UE Error Indication.
+            auto resolution = resolveUe(amfId, pair, m_ueCtx);
+            if (resolution.status != UeLookupStatus::Found || resolution.ue == nullptr)
+                return;
+            NgapUeContext *ue = resolution.ue;
+            if (!pending.pendingTargets.insert(ue->ctxId).second)
+                return; // same UE named more than once: clean it up exactly once
+            beginResetCleanup(ue, pending.token, false);
+        });
+    }
 
     const uint64_t token = pending.token;
     const bool nothingToRetire = pending.pendingTargets.empty();
     m_pendingResets.emplace(token, std::move(pending));
     if (nothingToRetire)
-        sendResetAck(token); // no matched live UE: still echo the unknown-with-ID items
+        sendResetAck(token); // no targets (Full with no UE, or all-unknown Partial): still acknowledge once
+}
+
+void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full)
+{
+    m_resetWaiters[ue->ctxId].push_back(token);
+    auto releaseIt = m_pendingRelease.find(ue->ctxId);
+    auto resetIt = m_resetCleanup.find(ue->ctxId);
+    if (releaseIt != m_pendingRelease.end())
+    {
+        // A normal UE Context Release is already tearing this UE down: adopt it (suppress its Release Complete).
+        releaseIt->second.resetSuppressed = true;
+        m_logger->debug("%s Reset[%llu] adopts in-progress release of UE[%d]", full ? "Full" : "Partial",
+                        static_cast<unsigned long long>(token), ue->ctxId);
+    }
+    else if (resetIt != m_resetCleanup.end())
+    {
+        m_logger->debug("%s Reset[%llu] waits for in-progress reset cleanup of UE[%d]", full ? "Full" : "Partial",
+                        static_cast<unsigned long long>(token), ue->ctxId);
+    }
+    else
+    {
+        // Freeze the old context so an in-flight PDU-session data transaction, Initial Context Setup and UE-AMBR rate
+        // update can no longer commit old state; then retire RRC + GTP under a reset-owned transaction.
+        m_pendingData.erase(ue->ctxId);
+        m_pendingContext.erase(ue->ctxId);
+        m_pendingUeRate.erase(ue->ctxId);
+        ResetCleanup cleanup;
+        cleanup.txn = ++m_nextResetTransaction;
+        cleanup.epoch = ue->radioEpoch;
+        m_resetCleanup[ue->ctxId] = cleanup;
+        auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+        release->ueId = ue->ctxId;
+        release->radioEpoch = cleanup.epoch;
+        release->transaction = cleanup.txn;
+        m_base->rrcTask->push(std::move(release));
+        auto cleanupMsg = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+        cleanupMsg->ueId = ue->ctxId;
+        cleanupMsg->epoch = cleanup.epoch;
+        cleanupMsg->transaction = cleanup.txn;
+        m_base->gtpTask->push(std::move(cleanupMsg));
+    }
 }
 
 void NgapTask::resetTargetNgDone(int ueId)
@@ -213,10 +241,12 @@ void NgapTask::sendResetAck(uint64_t token)
     // Copy what we need before sending/erasing the pending request.
     const int amfId = it->second.amfId;
     const int generation = it->second.generation;
+    const bool full = it->second.full;
     const std::vector<ResetEcho> ack = it->second.ack;
 
+    // A Full (nG-Interface/reset-all) ACK carries NO Partial target list; only a Partial ACK echoes request items.
     std::vector<ASN_NGAP_NGResetAcknowledgeIEs *> ies;
-    if (!ack.empty())
+    if (!full && !ack.empty())
     {
         auto *ie = asn::New<ASN_NGAP_NGResetAcknowledgeIEs>();
         ie->id = ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList;
@@ -246,7 +276,7 @@ void NgapTask::sendResetAck(uint64_t token)
 
     it->second.sent = true;
     m_pendingResets.erase(it);
-    m_logger->info("NG Reset Acknowledge sent for AMF[%d] (token %llu)", amfId,
+    m_logger->info("%s NG Reset Acknowledge sent for AMF[%d] (token %llu)", full ? "Full" : "Partial", amfId,
                    static_cast<unsigned long long>(token));
 }
 

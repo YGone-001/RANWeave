@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <asn/ngap/ASN_NGAP_AMF-UE-NGAP-ID.h>
+#include <asn/ngap/ASN_NGAP_Cause.h>
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
 #include <asn/ngap/ASN_NGAP_NGReset.h>
 #include <asn/ngap/ASN_NGAP_NGResetAcknowledge.h>
@@ -977,12 +978,23 @@ extern "C" void ngap_partial_reset_aper_length_fix(void);
 
 // Build a real NG Reset PDU (APER) and wrap it as an inbound SCTP record for the production dispatcher.
 std::unique_ptr<NmGnbSctp> makeResetMessage(int clientId, int generation, const std::vector<ResetId> &ids,
-                                            bool fullInterface = false)
+                                            bool fullInterface = false, bool includeCause = true)
 {
     ngap_partial_reset_aper_length_fix();
     // Build through the production IE helper (same path the gNB uses for its own messages) so the ResetType CHOICE and
     // its UE-associated logical NG connection list are constructed exactly as the encoder expects.
     auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_NGReset>({});
+    if (includeCause)
+    {
+        const bool causeAdded = asn::ngap::AddProtocolIeIfUsable(
+            *pdu, asn_DEF_ASN_NGAP_Cause, ASN_NGAP_ProtocolIE_ID_id_Cause, ASN_NGAP_Criticality_ignore,
+            [](void *mem) {
+                auto *c = reinterpret_cast<ASN_NGAP_Cause_t *>(mem);
+                c->present = ASN_NGAP_Cause_PR_radioNetwork;
+                c->choice.radioNetwork = ASN_NGAP_CauseRadioNetwork_unspecified;
+            });
+        REQUIRE(causeAdded);
+    }
     const bool added = asn::ngap::AddProtocolIeIfUsable(
         *pdu, asn_DEF_ASN_NGAP_ResetType, ASN_NGAP_ProtocolIE_ID_id_ResetType, ASN_NGAP_Criticality_reject,
         [&](void *mem) {
@@ -1410,19 +1422,21 @@ TEST_CASE("nr/gnb/ngap: partial reset adopts an in-progress normal release witho
     CHECK(f.takeSctp() == nullptr); // no UE Context Release Complete followed
 }
 
-TEST_CASE("nr/gnb/ngap: full (nG-Interface) reset is not executed as partial and deletes no UE")
+TEST_CASE("nr/gnb/ngap: full (nG-Interface) reset retires every UE of the association")
 {
+    // A Full nG-Interface / reset-all reset now retires ALL UE-associated logical NG connections on this association.
     NgapResetFixture f;
     f.addUe(1, 10, 301, 7);
     f.addUe(2, 30, 302, 8);
 
     f.dispatchReset({}, /*full=*/true);
 
-    CHECK(f.takeRrc() == nullptr);
-    CHECK(f.takeGtpRelease() == std::nullopt);
-    CHECK(f.takeSctp() == nullptr);
-    CHECK(f.hasUe(1));
-    CHECK(f.hasUe(2));
+    CHECK(f.takeRrc() != nullptr);              // reset-owned cleanup started for a UE
+    CHECK(f.takeRrc() != nullptr);              // ... for the other UE
+    auto gb = f.takeGtpRelease();
+    REQUIRE(gb);
+    CHECK(f.takeGtpRelease().has_value());
+    CHECK(f.takeSctp() == nullptr);             // no ACK before NG resources retire
 }
 
 // Build an inbound SCTP record from externally produced APER bytes (see tools/nr_partial_reset_aper_pycrate.py).
@@ -1544,12 +1558,175 @@ TEST_CASE("nr/gnb/ngap: partial NG Reset with out-of-bound list size is rejected
     f.addUe(1, 10, 301, 7);
     f.addUe(2, 30, 302, 8);
 
-    // Complete NGReset: Cause + ResetType partOfNG with an empty UE-associated list (count = 0).
-    f.dispatchRaw(makeSctpFromHex(NgapResetFixture::kAmf, f.amf->generation, "00140009000001005800024000"));
+    // Complete NGReset: valid Cause + ResetType(partOfNG) with an empty UE-associated list (count = 0). The failure root is
+    // specifically the SIZE(1..65536) violation, not a missing mandatory field.
+    f.dispatchRaw(makeResetMessage(NgapResetFixture::kAmf, f.amf->generation, {}));
 
     CHECK(f.takeRrc() == nullptr);
     CHECK(f.takeGtpRelease() == std::nullopt);
     CHECK(f.takeSctp() == nullptr); // no NG Reset Acknowledge
     CHECK(f.hasUe(1));
     CHECK(f.hasUe(2));
+}
+
+TEST_CASE("nr/gnb/ngap: FULL-01 full reset retires both UEs, ACK only after all NG retire, no partial list")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+
+    f.dispatchReset({}, /*full=*/true);
+
+    auto r1 = f.takeRrc();
+    auto r2 = f.takeRrc();
+    REQUIRE(r1);
+    REQUIRE(r2);
+    const bool aThenB = (r1->ueId == 1 && r2->ueId == 2);
+    const bool bThenA = (r1->ueId == 2 && r2->ueId == 1);
+    const bool bothTargeted = aThenB || bThenA;
+    CHECK(bothTargeted);
+    auto g1 = f.takeGtpRelease();
+    auto g2 = f.takeGtpRelease();
+    REQUIRE(g1);
+    REQUIRE(g2);
+    CHECK(f.takeSctp() == nullptr); // no ACK before NG resources/IDs retire
+
+    f.deliverGtpAck(g1->ueId, g1->epoch, g1->txn);
+    CHECK(f.takeSctp() == nullptr); // one target still pending -> no ACK
+
+    f.deliverGtpAck(g2->ueId, g2->epoch, g2->txn);
+    auto ack = f.takeSctp();
+    REQUIRE(ack);
+    CHECK(ack->generation == f.amf->generation);
+    std::vector<AckId> echoed;
+    REQUIRE(decodeResetAck(*ack, echoed));
+    CHECK(echoed.empty()); // Full ACK carries no Partial target list
+    CHECK_FALSE(f.hasUe(1));
+    CHECK_FALSE(f.hasUe(2));
+    CHECK(f.takeSctp() == nullptr); // no UE Context Release Complete
+}
+
+TEST_CASE("nr/gnb/ngap: FULL-02 full reset with no owned UE ACKs once and never touches another owner")
+{
+    NgapResetFixture f;
+    f.addUe(3, 50, 500, 9, /*assoc=*/200); // C belongs to another association/owner
+
+    f.dispatchReset({}, /*full=*/true);
+    auto ack = f.takeSctp();
+    REQUIRE(ack);
+    std::vector<AckId> echoed;
+    REQUIRE(decodeResetAck(*ack, echoed));
+    CHECK(echoed.empty());
+    CHECK(f.takeSctp() == nullptr); // exactly one ACK
+    CHECK(f.takeRrc() == nullptr);
+    CHECK(f.takeGtpRelease() == std::nullopt);
+    CHECK(f.hasUe(3)); // other-owner UE untouched
+}
+
+TEST_CASE("nr/gnb/ngap: FULL-03 full reset adopts an in-progress release and freezes in-flight transactions")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+    f.seedPendingDataForUe(2, 4242, 8);
+    const uint64_t releaseToken = f.beginNormalRelease(1);
+    REQUIRE(f.takeRrc());            // A's normal-release AN_RELEASE
+    auto relGtp = f.takeGtpRelease();
+    REQUIRE(relGtp);
+
+    f.dispatchReset({}, /*full=*/true);
+    auto rrcB = f.takeRrc();
+    REQUIRE(rrcB);
+    CHECK(rrcB->ueId == 2);          // only B starts a reset-owned cleanup; A adopted
+    auto gtpB = f.takeGtpRelease();
+    REQUIRE(gtpB);
+    CHECK(gtpB->ueId == 2);
+    CHECK_FALSE(f.hasPendingData(2));
+
+    // Complete A's adopted normal release: retired without emitting a UE Context Release Complete.
+    f.deliverRrcAck(1, 7, releaseToken);
+    f.deliverGtpAck(1, 7, releaseToken);
+    CHECK_FALSE(f.hasUe(1));
+    CHECK(f.takeSctp() == nullptr);  // A done but B still pending; and no Release Complete
+
+    f.deliverGtpAck(gtpB->ueId, gtpB->epoch, gtpB->txn);
+    auto ack = f.takeSctp();
+    REQUIRE(ack);
+    std::vector<AckId> echoed;
+    CHECK(decodeResetAck(*ack, echoed));
+    CHECK(echoed.empty());
+    CHECK_FALSE(f.hasUe(2));
+    CHECK(f.takeSctp() == nullptr);
+}
+
+TEST_CASE("nr/gnb/ngap: FULL-04 overlapping full requests each ACK once without double cleanup")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+
+    f.dispatchReset({}, /*full=*/true);
+    CHECK(f.takeRrc() != nullptr);
+    CHECK(f.takeRrc() != nullptr);
+    auto g1 = f.takeGtpRelease();
+    auto g2 = f.takeGtpRelease();
+    REQUIRE(g1);
+    REQUIRE(g2);
+    f.dispatchReset({}, /*full=*/true); // second legal request while first cleanup in progress
+    CHECK(f.takeRrc() == nullptr);      // no second cleanup of the same UEs
+    CHECK(f.takeGtpRelease() == std::nullopt);
+
+    f.deliverGtpAck(g1->ueId, g1->epoch, g1->txn);
+    f.deliverGtpAck(g2->ueId, g2->epoch, g2->txn);
+    auto a1 = f.takeSctp();
+    auto a2 = f.takeSctp();
+    REQUIRE(a1);
+    REQUIRE(a2);
+    std::vector<AckId> e1;
+    std::vector<AckId> e2;
+    CHECK(decodeResetAck(*a1, e1));
+    CHECK(decodeResetAck(*a2, e2));
+    CHECK(e1.empty());
+    CHECK(e2.empty());
+    CHECK(f.takeSctp() == nullptr);
+    CHECK_FALSE(f.hasUe(1));
+    CHECK_FALSE(f.hasUe(2));
+}
+
+TEST_CASE("nr/gnb/ngap: FULL-05 a full request from a retired attempt never ACKs on the newer attempt")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+    f.dispatchReset({}, /*full=*/true);
+    CHECK(f.takeRrc() != nullptr);
+    CHECK(f.takeRrc() != nullptr);
+    auto g1 = f.takeGtpRelease();
+    auto g2 = f.takeGtpRelease();
+    REQUIRE(g1);
+    REQUIRE(g2);
+
+    f.setGeneration(2); // a newer attempt is installed before the old cleanup settles
+    f.deliverGtpAck(g1->ueId, g1->epoch, g1->txn);
+    f.deliverGtpAck(g2->ueId, g2->epoch, g2->txn);
+    CHECK(f.takeSctp() == nullptr); // old attempt's ACK is dropped
+    CHECK_FALSE(f.hasUe(1));        // but old resources were really retired
+    CHECK_FALSE(f.hasUe(2));
+}
+
+TEST_CASE("nr/gnb/ngap: FULL-06 full reset without mandatory Cause is ignored, no UE touched")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.dispatchRaw(makeResetMessage(NgapResetFixture::kAmf, f.amf->generation, {}, /*fullInterface=*/false,
+                                   /*includeCause=*/false));
+    CHECK(f.takeRrc() == nullptr);            // no reset-owned cleanup started
+    CHECK(f.takeGtpRelease() == std::nullopt); // no NG/user-plane retirement
+    // The spec error path may emit an Error Indication; what must NOT happen is a Reset Acknowledge or any UE change.
+    if (auto out = f.takeSctp())
+    {
+        std::vector<AckId> echoed;
+        CHECK_FALSE(decodeResetAck(*out, echoed));
+    }
+    CHECK(f.hasUe(1));
 }

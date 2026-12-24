@@ -56,7 +56,8 @@ D10_BASELINE = ("d10-baseline",)
 D10_RELEASE = ("d10-release",)
 D10_CONTROL = ("d10-control",)
 D10_PARTIAL = ("d10-partial-reset", "d10-partial-reset-control")
-D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL
+D10_FULL = ("d10-full-reset", "d10-full-reset-control")
+D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL
 # R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
 AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
@@ -468,7 +469,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             environment["RANWEAVE_NR_DUAL_UE"] = "1"
             environment["RANWEAVE_NR_DUAL_MODE"] = {
                 "d10-baseline": "baseline", "d10-release": "release",
-                "d10-partial-reset": "partial-reset"}.get(scenario, "control")
+                "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset"}.get(scenario, "control")
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -506,7 +507,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         relay_scenario = scenario
         relay = cleanup.enter_context(Relay(output, relay_scenario, full,
                                             runtime / "as-reference.key", build / "nr-integration-peer",
-                                            relearn_ue=(scenario == "d10-partial-reset"))) if bearer_aware else None
+                                            relearn_ue=(scenario in ("d10-partial-reset", "d10-full-reset")))) if bearer_aware else None
         ip_socket = None
         if ipv6_case:
             ip_socket = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
@@ -544,7 +545,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             print("RANWEAVE-NR-AMF-RESTART-RECONNECTED", flush=True)
         if scenario in D10_ALL:
             mode = {"d10-baseline": "baseline", "d10-release": "release",
-                    "d10-partial-reset": "partial-reset"}.get(scenario, "control")
+                    "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset"}.get(scenario, "control")
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
             ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
                 "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -558,7 +559,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             (runtime / "ue2.yaml").chmod(0o600)
             relay2 = cleanup.enter_context(Relay(output, scenario, True, runtime / "as-reference-ue2.key",
                                         build / "nr-integration-peer", bind=("127.0.0.5", 4997),
-                                        wire_name="bearer-wire-ue2.json"))
+                                        wire_name="bearer-wire-ue2.json",
+                                        relearn_ue=(scenario == "d10-full-reset")))
             ue_a_proc = start("nr-ue", "ue.log", "-l", "-r", "-c", "ue.yaml")
             wait_for(peer, peer_log, "NR-DUAL-UE-A-READY", 90)
             ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
@@ -568,9 +570,22 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 wait_for(peer, peer_log, "NR-DUAL-A-RESTART-READY", 90)
                 stop(ue_a_proc)
                 ue_a_proc = start("nr-ue", "ue-restart.log", "-l", "-r", "-c", "ue.yaml")
+            if scenario == "d10-full-reset":
+                # Wait until the peer has performed the Full Reset and is about to re-access A. At this point BOTH A and B
+                # are registered and still on their ORIGINAL (pre-Reset) keys; snapshot both old keys before any restart so
+                # pre-Reset DRB frames can be independently decrypted after the re-access overwrites the key files.
+                wait_for(peer, peer_log, "NR-DUAL-A-RESTART-READY", 90)
+                for src, dst in (("as-reference.key", "a-old.key"), ("as-reference-ue2.key", "b-old.key")):
+                    (runtime / dst).write_bytes((runtime / src).read_bytes())
+                stop(ue_a_proc)
+                ue_a_proc = start("nr-ue", "ue-restart.log", "-l", "-r", "-c", "ue.yaml")
+                wait_for(peer, peer_log, "NR-DUAL-B-RESTART-READY", 90)
+                stop(ue_b_proc)
+                ue_b_proc = start("nr-ue", "ue2-restart.log", "-l", "-r", "-c", "ue2.yaml")
             done_marker = {"baseline": "NR-DUAL-UE-BASELINE-COMPLETE", "release": "NR-DUAL-UE-RELEASE-COMPLETE",
                            "control": "NR-DUAL-UE-CONTROL-COMPLETE",
-                           "partial-reset": "NR-DUAL-UE-PARTIAL-RESET-COMPLETE"}[mode]
+                           "partial-reset": "NR-DUAL-UE-PARTIAL-RESET-COMPLETE",
+                           "full-reset": "NR-DUAL-UE-FULL-RESET-COMPLETE"}[mode]
             wait_for(peer, peer_log, done_marker, 150)
             text = read_log(peer_log)
             require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
@@ -578,6 +593,45 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             if mode == "baseline":
                 for marker in ("dual-a-ul", "dual-a-dl", "dual-b-ul", "dual-b-dl"):
                     require(marker in text, f"dual baseline missing payload {marker}")
+            elif mode == "full-reset":
+                for m in ("a-pre-ul", "a-pre-dl", "b-pre-ul", "b-pre-dl",
+                          "NR-DUAL-FULL-RESET-SENT", "NR-DUAL-FULL-RESET-ACK-CONFIRMED",
+                          "NR-DUAL-A-REACCESS-READY", "NR-DUAL-B-REACCESS-READY",
+                          "a-post-ul", "a-post-dl", "b-post-ul", "b-post-dl"):
+                    require(m in text, f"full-reset missing marker {m}")
+                require(read_log(output / "ue-restart.log").count("Initial Registration is successful") == 1,
+                        "A re-access did not register exactly once")
+                require(read_log(output / "ue2-restart.log").count("Initial Registration is successful") == 1,
+                        "B re-access did not register exactly once")
+                require("NR-DUAL-A-RELEASE-COMPLETE" not in text, "full-reset produced a UE Context Release Complete")
+                require(text.count("NR-N3-UPLINK") >= 4 and text.count("NR-N3-DOWNLINK") >= 4,
+                        "full-reset missing bidirectional N3 evidence")
+                # Protection is a HARD gate: pre-Reset frames decrypt with the snapshot old key, post-Reset frames with
+                # the fresh key, for BOTH A and B, binding each direction's real payload.
+                bound_all = []
+                plan = (
+                    (relay.data if relay is not None else None, runtime / "a-old.key", runtime / "as-reference.key",
+                     ("a-pre-ul", "a-pre-dl"), ("a-post-ul", "a-post-dl"), "A"),
+                    (relay2.data if relay2 is not None else None, runtime / "b-old.key", runtime / "as-reference-ue2.key",
+                     ("b-pre-ul", "b-pre-dl"), ("b-post-ul", "b-post-dl"), "B"),
+                )
+                for data, old_key, new_key, pre_names, post_names, tag in plan:
+                    require(data is not None, f"full-reset {tag} protection oracle missing")
+                    gens = sorted({k[0] for k in data.sealed_gen})
+                    # The relay deterministically bumps the capture generation on the genuine UE re-access, so exactly
+                    # two lifecycles (pre=gen 0, post=gen 1) must be present; no epoch/STI guessing.
+                    require(gens == [0, 1], f"full-reset {tag} expected capture generations [0,1], saw {gens}")
+                    frames_old = data.decode_packets_gen(old_key, 0)  # pre-Reset lifecycle, old key
+                    frames_new = data.decode_packets_gen(new_key, 1)  # post-Reset lifecycle, fresh key
+                    plain_old = b"".join(ip for _k, (_q, ip) in sorted(frames_old.items()))
+                    plain_new = b"".join(ip for _k, (_q, ip) in sorted(frames_new.items()))
+                    for nm in pre_names:
+                        require(nm.encode() in plain_old, f"{tag} pre-Reset protection missing {nm}")
+                    for nm in post_names:
+                        require(nm.encode() in plain_new, f"{tag} post-Reset protection missing {nm}")
+                    bound_all.extend(list(pre_names) + list(post_names))
+                (output / "d10-protection-bind.json").write_text(json.dumps({"bound_payloads": bound_all}) + "\n")
+                print(f"RANWEAVE-NR-D10-FULL-PROTECTION-BOUND payloads={','.join(bound_all)}", flush=True)
             else:
                 for marker in ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl"):
                     require(marker in text, f"dual {mode} missing B boundary payload {marker}")
@@ -600,6 +654,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     for m in ("a-before-ul", "a-before-dl", "a-after-ul", "a-after-dl"):
                         require(m in text, f"partial-reset control missing A payload {m}")
                     require("NR-DUAL-A-RESET-SENT" not in text, "no-Reset control unexpectedly reset A")
+                if scenario == "d10-full-reset-control":
+                    for m in ("a-before-ul", "a-before-dl", "a-after-ul", "a-after-dl"):
+                        require(m in text, f"full-reset control missing A payload {m}")
+                    require("NR-DUAL-FULL-RESET-SENT" not in text, "no-Reset control unexpectedly sent Full Reset")
             require(text.count("NR-N3-UPLINK") >= 2 and text.count("NR-N3-DOWNLINK") >= 2,
                     "dual run missing bidirectional N3 evidence")
             if mode in ("release", "control", "partial-reset") and relay2 is not None and relay2.data is not None:

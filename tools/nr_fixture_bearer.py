@@ -51,6 +51,10 @@ class Relay:
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.ue = None
+        # Deterministic per-UE capture generation: bumped exactly when a genuine re-access presents a NEW RLS source
+        # address on this (single-UE) relay. Stamped onto captured DRB frames so pre/post belong to distinct lifecycles
+        # without relying on the (reset-prone) radio epoch or the (possibly reused) STI.
+        self.capture_generation = 0
         self.events = []
         self.sealed = {}
         self.segments = collections.defaultdict(dict)
@@ -125,8 +129,14 @@ class Relay:
                         self.last_dl_env = packet[0:4]
                         self.last_dl_sti = packet[5:13]
                 elif address[0].startswith("127.") and address[1] != 4997:
-                    if self.ue is None or (self.relearn_ue and address != self.ue):
+                    if self.ue is None:
                         self.ue = address
+                    elif self.relearn_ue and address != self.ue:
+                        # A genuine re-access (the UE was restarted) presents a new RLS source address: bump the capture
+                        # generation so post-Reset frames are attributable to the new lifecycle deterministically.
+                        self.ue = address
+                        self.capture_generation += 1
+                        self.record("capture-generation", self.capture_generation)
                     target = self.gnb_target if address == self.ue else None
                     if target == self.gnb_target and len(packet) >= 13:
                         self.last_ul_env = packet[0:4]
@@ -252,7 +262,7 @@ class Relay:
                 raise RuntimeError(f"unexpected raw dedicated RRC transport channel {channel}")
 
         if self.data:
-            frames = self.data.inspect(packet)
+            frames = self.data.inspect(packet, capture_generation=self.capture_generation)
             if frames is not None:
                 return frames
 

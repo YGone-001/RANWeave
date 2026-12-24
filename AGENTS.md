@@ -90,8 +90,11 @@ exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
   `UEContextReleaseComplete`); the ACK is bound to the receiving attempt generation
   (dropped if retired; original generation through the SCTP send guard;
   `clearResetStateForAmf` on shutdown) and is sent once every matched target's NG
-  resources and UE NGAP IDs are removed (radio cleanup is not an ACK gate). A full
-  (nG-Interface) reset is not executed as partial. Standard APER per ITU-T X.691
+  resources and UE NGAP IDs are removed (radio cleanup is not an ACK gate). A Full
+  (nG-Interface / reset-all) reset selects the implicit set of ALL UEs owned by the
+  receiving AMF/attempt (a snapshot; never another AMF or a newly admitted UE), reuses
+  the same reset-owned cleanup/freeze, and returns a Full `NGResetAcknowledge` with NO
+  Partial target list; only a Full successfulOutcome is used. Standard APER per ITU-T X.691
   §11.9.3: `SIZE(1..65536)` is kept; because ub=65536 is not < 64K its length uses
   the general length determinant. asn1c 0.9.29 decodes `range=65536` as NSNNWN
   (2-octet) while its encoder already emits the (standard) general determinant, so
@@ -103,8 +106,11 @@ exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
   verified in isolation (positive 3/3 + no-Reset control 3/3, full-bearer): A's
   NGAP/GTP/RRC resources cleaned, ACK owner-correct, A re-accesses and exchanges
   bidirectional UL/DL, B keeps its original DRB/PSI/QFI/UL-DL TEID before/after with
-  independent protection decrypt and no rebuild. A full (nG-Interface) reset remains
-  out of scope.
+  independent protection decrypt and no rebuild. A Full (nG-Interface / reset-all)
+  reset is verified in isolation (positive 3/3 + no-Reset control 1/1, full-bearer):
+  both UEs' NGAP/GTP/RRC retired, Full ACK without list, both re-access with
+  bidirectional UL/DL and independent per-lifecycle protection decrypt (relay-stamped
+  capture generation), no rebuild. See `docs/protocols/nr-ngap-amf-initiated-full-reset.md`.
 - `nr-rlc` is NR-only; production keeps raw IPv4 profiles 0/1 and AM12 for DRB
 profile 2; CMake keeps it out of `nr-cli`/LTE-only closure. TS 38.322
 V18.2.0: TM no SN, UM 6/12, AM 12/18; reserved bits zero on TX, ignored on

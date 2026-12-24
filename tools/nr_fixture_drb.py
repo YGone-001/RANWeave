@@ -29,6 +29,10 @@ class DataOracle:
         self.release_status_dropped = False
         self.parts = collections.defaultdict(dict)
         self.sealed = {}
+        # Additive per-connection (RLS STI) seal so two lifecycles of the same UE (which reset radio epoch/generation on
+        # re-access) can be decoded independently. Unused by existing scenarios; only populated for complete (si==0) SDUs.
+        self.sealed_gen = {}
+        self.parts_gen = collections.defaultdict(dict)
         self.end_markers = []
         self.bindings = {}
         self.old = None
@@ -38,7 +42,7 @@ class DataOracle:
         self.probes_sent = False
         self.replayed = False
 
-    def inspect(self, packet):
+    def inspect(self, packet, capture_generation=0):
         if len(packet) <= DATA_BODY or packet[4] != 6 or packet[13] != 3 or packet[RLS_BODY] != 2:
             return None
         header = packet[RLS_BODY:DATA_BODY]
@@ -92,6 +96,8 @@ class DataOracle:
         offset = int.from_bytes(rlc[2:4], "big") if si in (2, 3) else 0
         segment = rlc[4 if si in (2, 3) else 2:]
         self.record("drb-amd", direction, drb, lcid, epoch, generation, sn, si, offset, segment.hex())
+        self._store_into(self.sealed_gen, self.parts_gen,
+                         (capture_generation, direction, drb, epoch, sn), si, offset, segment)
         if self.restored:
             key = direction, drb, epoch, sn
             if key not in self.sealed:
@@ -149,10 +155,14 @@ class DataOracle:
         return (packet,)
 
     def store(self, key, si, offset, segment):
+        self._store_into(self.sealed, self.parts, key, si, offset, segment)
+
+    @staticmethod
+    def _store_into(sealed_map, parts_map, key, si, offset, segment):
         if si == 0:
-            self.sealed[key] = segment
+            sealed_map[key] = segment
             return
-        parts = self.parts[key]
+        parts = parts_map[key]
         parts[offset] = segment
         if si == 2:
             parts[-1] = offset + len(segment)
@@ -162,8 +172,8 @@ class DataOracle:
             sealed.extend(parts[cursor])
             cursor += len(parts[cursor])
         if cursor == parts.get(-1):
-            self.sealed[key] = bytes(sealed)
-            del self.parts[key]
+            sealed_map[key] = bytes(sealed)
+            del parts_map[key]
 
     def verify_idle(self, reference, peer_log):
         packets = self.decode_packets_idle(reference)
@@ -237,13 +247,16 @@ class DataOracle:
         packets = self.decode_packets(reference)
         self.verify_traffic(peer_log, packets)
 
-    def decode_packets(self, reference):
+    def decode_packets(self, reference, epoch=None):
         root = reference.read_bytes()
         cipher = algorithm_key(root, 5)
         integrity = algorithm_key(root, 6)
         packets = {}
-        self.end_markers.clear()
-        for (direction, drb, epoch, sn), wire in sorted(self.sealed.items()):
+        if epoch is None:
+            self.end_markers.clear()
+        for (direction, drb, frame_epoch, sn), wire in sorted(self.sealed.items()):
+            if epoch is not None and frame_epoch != epoch:
+                continue
             header, encrypted = wire[:3], wire[3:]
             end_marker = direction == 0 and len(encrypted) == 4 and 0 < header[2] < 64
             if (len(encrypted) < 24 and not end_marker) or int.from_bytes(header[:2], "big") != (0x8000 | sn):
@@ -264,6 +277,30 @@ class DataOracle:
             packets[direction, drb, sn] = qfi, plain[:-4]
             self.record("verified-drb-pdcp", direction, drb, sn, qfi, wire.hex(), plain[:-4].hex())
 
+        return packets
+
+    def decode_packets_gen(self, reference, capture_generation):
+        """Decode the DRB SDUs sealed under one per-UE capture generation (one UE lifecycle) only, with the supplied key."""
+        root = reference.read_bytes()
+        cipher = algorithm_key(root, 5)
+        integrity = algorithm_key(root, 6)
+        packets = {}
+        for (frame_gen, direction, drb, _epoch, sn), wire in sorted(self.sealed_gen.items()):
+            if frame_gen != capture_generation:
+                continue
+            header, encrypted = wire[:3], wire[3:]
+            if len(encrypted) < 24 or int.from_bytes(header[:2], "big") != (0x8000 | sn):
+                continue
+            prefix = sn.to_bytes(4, "big") + bytes([((drb - 1) << 3) | (direction << 2)]) + bytes(3)
+            plain = openssl(("enc", "-aes-128-ctr", "-K", cipher.hex(), "-iv", (prefix + bytes(8)).hex()), encrypted)
+            mac = openssl(("mac", "-cipher", "AES-128-CBC", "-macopt", "hexkey:" + integrity.hex(), "CMAC"),
+                          prefix + header + plain[:-4])
+            if plain == encrypted or not hmac.compare_digest(bytes.fromhex(mac.decode())[:4], plain[-4:]):
+                raise RuntimeError(f"independent DRB protection failed for direction={direction} DRB={drb} COUNT={sn}")
+            qfi = header[2] & 63
+            if header[2] != qfi | (0x80 if direction == 0 else 0):
+                raise RuntimeError("SDAP data header used unsupported markings")
+            packets[direction, drb, sn] = qfi, plain[:-4]
         return packets
 
     def verify_traffic(self, peer_log, packets):

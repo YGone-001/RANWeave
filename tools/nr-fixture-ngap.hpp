@@ -360,6 +360,9 @@ class N2
     // NGResetAcknowledge verifying it echoes that UE.
     void sendNgResetFor(uint32_t ran, uint64_t amf) const;
     void expectNgResetAcknowledgeFor(uint32_t ran, uint64_t amf) const;
+    // Full (nG-Interface / reset-all) NG Reset: implicit target = all UEs of this association; ACK must carry no list.
+    void sendNgResetFull() const;
+    void expectNgResetAcknowledgeFull() const;
     // Strict full-window audit of the UE Context Release outcome on this association: exactly one Release Complete,
     // interleaved UE Context Release Requests classified and counted, no second Complete, and no successful PDU
     // Session Setup Response from the cancelled transaction. Returns a compact "key=value ..." audit summary.

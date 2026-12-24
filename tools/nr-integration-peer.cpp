@@ -556,26 +556,52 @@ void N2::sendNgResetFor(uint32_t ran, uint64_t amf) const
 
 void N2::expectNgResetAcknowledgeFor(uint32_t ran, uint64_t amf) const
 {
+    // Strict Partial ACK matcher: the success response must carry exactly one list item whose AMF and RAN IDs are both
+    // present and equal the requested UE. Empty or extra items are refused.
     ngap_partial_reset_aper_length_fix();
     auto response = outcomeNonUe(20);
     auto &ack = response->choice.successfulOutcome->value.choice.NGResetAcknowledge;
     auto *ie = asn::ngap::GetProtocolIe(&ack, ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList);
-    bool found = false;
-    if (ie != nullptr)
-    {
-        asn::ForeachItem(ie->UE_associatedLogicalNG_connectionList,
-                         [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
-                             const bool hasAmf = item.aMF_UE_NGAP_ID != nullptr;
-                             const bool hasRan = item.rAN_UE_NGAP_ID != nullptr;
-                             const uint64_t a = hasAmf
-                                                    ? static_cast<uint64_t>(asn::GetSigned64(*item.aMF_UE_NGAP_ID))
-                                                    : ~0ull;
-                             const uint32_t r = hasRan ? static_cast<uint32_t>(*item.rAN_UE_NGAP_ID) : ~0u;
-                             if ((!hasAmf || a == amf) && (!hasRan || r == ran))
-                                 found = true;
-                         });
-    }
-    require(found, "NG Reset Acknowledge does not echo the reset UE (ran/amf)");
+    require(ie != nullptr, "NG Reset Acknowledge missing the UE-associated list");
+    size_t count = 0;
+    bool exact = false;
+    asn::ForeachItem(ie->UE_associatedLogicalNG_connectionList,
+                     [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
+                         ++count;
+                         const bool hasAmf = item.aMF_UE_NGAP_ID != nullptr;
+                         const bool hasRan = item.rAN_UE_NGAP_ID != nullptr;
+                         if (hasAmf && hasRan &&
+                             static_cast<uint64_t>(asn::GetSigned64(*item.aMF_UE_NGAP_ID)) == amf &&
+                             static_cast<uint32_t>(*item.rAN_UE_NGAP_ID) == ran)
+                             exact = true;
+                     });
+    require(count == 1 && exact, "NG Reset Acknowledge list is not exactly the expected single {amf,ran} item");
+}
+
+void N2::sendNgResetFull() const
+{
+    ngap_partial_reset_aper_length_fix();
+    auto pdu = makePdu<ASN_NGAP_NGReset>();
+    addIe<ASN_NGAP_Cause_t>(*pdu, asn_DEF_ASN_NGAP_Cause, ASN_NGAP_ProtocolIE_ID_id_Cause,
+        ASN_NGAP_Criticality_ignore, [](auto &v) {
+            v.present = ASN_NGAP_Cause_PR_radioNetwork;
+            v.choice.radioNetwork = ASN_NGAP_CauseRadioNetwork_unspecified;
+        });
+    addIe<ASN_NGAP_ResetType_t>(*pdu, asn_DEF_ASN_NGAP_ResetType, ASN_NGAP_ProtocolIE_ID_id_ResetType,
+        ASN_NGAP_Criticality_reject, [](auto &v) {
+            v.present = ASN_NGAP_ResetType_PR_nG_Interface;
+            v.choice.nG_Interface = ASN_NGAP_ResetAll_reset_all;
+        });
+    send(pdu, 0);
+}
+
+void N2::expectNgResetAcknowledgeFull() const
+{
+    ngap_partial_reset_aper_length_fix();
+    auto response = outcomeNonUe(20);
+    auto &ack = response->choice.successfulOutcome->value.choice.NGResetAcknowledge;
+    require(asn::ngap::GetProtocolIe(&ack, ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList) == nullptr,
+            "Full NG Reset Acknowledge must not contain a UE-associated list");
 }
 
 void N2::sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const
@@ -1694,6 +1720,61 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
                   << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
                   << " ulTeidB=" << ulTeidB << " dlTeidA=" << dlTeidA << " dlTeidB=" << dlTeidB
                   << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
+    if (mode == "full-reset")
+    {
+        // Full (nG-Interface/reset-all) NG Reset: both A and B pre protected bidirectional, then both old contexts are
+        // reset (implicit full target set), both re-access with fresh security/context, both post protected bidirectional.
+        // Same gNB/AMF/SCTP/NG Setup is kept; no reconnect.
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        tb.uplink("b-pre-ul");
+        tb.downlink("b-pre-dl");
+        n2.sendNgResetFull();
+        std::cout << "NR-DUAL-FULL-RESET-SENT ranA=" << ranA << " ranB=" << ranB << std::endl;
+        n2.expectNgResetAcknowledgeFull();
+        std::cout << "NR-DUAL-FULL-RESET-ACK-CONFIRMED" << std::endl;
+        // Re-access A first (harness restarts UE-A on this marker), then B (next marker) - sequential to keep the shared
+        // N2/InitialUEMessage order deterministic.
+        std::cout << "NR-DUAL-A-RESTART-READY" << std::endl;
+        n2.setAmfUeId(301);
+        NasPeer nasA2(n2);
+        require(nasA2.registerUe(profile, "", 0, "as-reference.key", "9f1e2d3c4b5a69788796a5b4c3d2e1f0"),
+                "dual UE-A re-access registration failed");
+        const uint32_t ranA2 = n2.ranIdValue();
+        const uint64_t amfA2 = n2.amfUeIdValue();
+        const uint32_t ulTeidA2 = 0x12340002u;
+        const int ptiA2 = nasA2.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidA2 =
+            nasA2.establish(1, ptiA2, "alpha", OctetString::FromHex("0a460102"), full, {}, 1, ulTeidA2);
+        std::cout << "NR-DUAL-A-REACCESS-READY ran=" << ranA2 << " amf=" << amfA2 << " ul-teid=" << ulTeidA2
+                  << " dl-teid=" << dlTeidA2 << std::endl;
+        std::cout << "NR-DUAL-B-RESTART-READY" << std::endl;
+        n2.setAmfUeId(302);
+        NasPeer nasB2(n2);
+        require(nasB2.registerUe(profile, "imsi-999700000070002", 0x11223345u, "as-reference-ue2.key",
+                                 "a1b2c3d4e5f60718293a4b5c6d7e8f90"),
+                "dual UE-B re-access registration failed");
+        const uint32_t ranB2 = n2.ranIdValue();
+        const uint64_t amfB2 = n2.amfUeIdValue();
+        const uint32_t ulTeidB2 = 0x12340202u;
+        const int ptiB2 = nasB2.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidB2 =
+            nasB2.establish(1, ptiB2, "alpha", OctetString::FromHex("0a470102"), full, {}, 1, ulTeidB2);
+        std::cout << "NR-DUAL-B-REACCESS-READY ran=" << ranB2 << " amf=" << amfB2 << " ul-teid=" << ulTeidB2
+                  << " dl-teid=" << dlTeidB2 << std::endl;
+        Traffic ta2(upf, dlTeidA2, ulTeidA2, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
+        Traffic tb2(upf, dlTeidB2, ulTeidB2, 1, "10.71.1.2", "10.71.1.9", sessionQfi(1, full));
+        ta2.uplink("a-post-ul");
+        ta2.downlink("a-post-dl");
+        tb2.uplink("b-post-ul");
+        tb2.downlink("b-post-dl");
+        std::cout << "NR-DUAL-UE-FULL-RESET-COMPLETE ranA=" << ranA << " ranA2=" << ranA2 << " ranB=" << ranB
+                  << " ranB2=" << ranB2 << " amfA=" << amfA << " amfA2=" << amfA2 << " amfB=" << amfB
+                  << " amfB2=" << amfB2 << " ulTeidA2=" << ulTeidA2 << " dlTeidA2=" << dlTeidA2
+                  << " ulTeidB2=" << ulTeidB2 << " dlTeidB2=" << dlTeidB2 << " concurrency=timesliced" << std::endl;
         require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
         return 0;
     }

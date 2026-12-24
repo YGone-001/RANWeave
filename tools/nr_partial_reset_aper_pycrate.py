@@ -45,6 +45,22 @@ def encode_ngreset(items, cause=("radioNetwork", "unspecified")):
     return data
 
 
+def encode_ngreset_full(cause=("radioNetwork", "unspecified")):
+    """Encode a complete Full NG Reset (Cause + ResetType nG-Interface/reset-all) with Pycrate and APER."""
+    ies = [
+        {"id": 15, "criticality": "ignore", "value": ("Cause", cause)},
+        {"id": 88, "criticality": "reject", "value": ("ResetType", ("nG-Interface", "reset-all"))},
+    ]
+    pdu = _pdu()
+    pdu.set_val(("initiatingMessage", {
+        "procedureCode": 20, "criticality": "reject",
+        "value": ("NGReset", {"protocolIEs": ies}),
+    }))
+    data = pdu.to_aper()
+    pdu.from_aper(data)
+    return data
+
+
 def decode_ngreset_ack(data):
     """Decode a candidate NG Reset Acknowledge PDU with Pycrate and return its ordered UE-associated list."""
     pdu = _pdu()
@@ -70,9 +86,14 @@ def _items_hex(items):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--encode-request", action="store_true")
+    ap.add_argument("--encode-full-request", action="store_true")
     ap.add_argument("--decode-ack")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.encode_full_request:
+        print(encode_ngreset_full().hex())
+        return 0
 
     if args.encode_request:
         one = encode_ngreset([{"rAN-UE-NGAP-ID": 10}])
