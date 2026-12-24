@@ -326,6 +326,25 @@ struct NmGnbSctp : NtsMessage
     }
 };
 
+// Local, explicitly-authorized management event delivered to the NGAP task's own FIFO so the NGAP task can serially
+// advance a gNB-initiated operation without the CLI blocking on NGAP/RRC/GTP responses. The reply address lets the NGAP
+// task answer the CLI from within its single-threaded loop (thread-safe: never touches NGAP state from the app thread).
+struct NmGnbNgapMgmt : NtsMessage
+{
+    enum PR
+    {
+        FULL_RESET_REQUEST, // start a gNB-initiated Full NG Reset on the named READY AMF
+        RESET_STATUS,       // read-only query of the current/last gNB-initiated operation phase
+    } present;
+
+    int amfId{};
+    InetAddress address{};
+
+    explicit NmGnbNgapMgmt(PR present) : NtsMessage(NtsMessageType::GNB_NGAP_MGMT), present(present)
+    {
+    }
+};
+
 struct NmGnbStatusUpdate : NtsMessage
 {
     static constexpr const int NGAP_IS_UP = 1;

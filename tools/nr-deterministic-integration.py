@@ -8,6 +8,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import stat
 import struct
@@ -57,7 +58,10 @@ D10_RELEASE = ("d10-release",)
 D10_CONTROL = ("d10-control",)
 D10_PARTIAL = ("d10-partial-reset", "d10-partial-reset-control")
 D10_FULL = ("d10-full-reset", "d10-full-reset-control")
-D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL
+# gNB-INITIATED Full NG Reset: the gNB's own management entry (driven via nr-cli) launches the reset; the peer only
+# receives it and answers. Uses the same dual-UE full-bearer fixtures as D10_FULL for pre/post protected traffic.
+GNB_RESET = ("gnb-full-reset",)
+D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL + GNB_RESET
 # R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
 AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
@@ -425,7 +429,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     print(f"RANWEAVE-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
     ipv6_case = scenario in (*IP_SCENARIOS, *QOS_SCENARIOS)
     establish_via_cli = full and (scenario in ("success", "amf-restart-r07") or ipv6_case)
-    enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS
+    # The gNB-initiated Full Reset is launched through the real management entry (nr-cli), so that scenario needs the
+    # private CLI process table even though its UEs are driven by the peer (establish_via_cli stays false for it).
+    enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS or scenario in GNB_RESET
     if enable_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
         table = Path("/tmp/RANWEAVE.proc-table")
@@ -469,7 +475,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             environment["RANWEAVE_NR_DUAL_UE"] = "1"
             environment["RANWEAVE_NR_DUAL_MODE"] = {
                 "d10-baseline": "baseline", "d10-release": "release",
-                "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset"}.get(scenario, "control")
+                "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset",
+                "gnb-full-reset": "gnb-full-reset"}.get(scenario, "control")
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -505,9 +512,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # gNB's RRCReconfiguration (touching rrc-config-pending) so the setup transaction stays genuinely pending while
         # the peer injects the UE Context Release Command.
         relay_scenario = scenario
+        relearn_scenarios = ("d10-partial-reset", "d10-full-reset", "gnb-full-reset")
         relay = cleanup.enter_context(Relay(output, relay_scenario, full,
                                             runtime / "as-reference.key", build / "nr-integration-peer",
-                                            relearn_ue=(scenario in ("d10-partial-reset", "d10-full-reset")))) if bearer_aware else None
+                                            relearn_ue=(scenario in relearn_scenarios))) if bearer_aware else None
         ip_socket = None
         if ipv6_case:
             ip_socket = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
@@ -516,7 +524,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         peer = start("nr-integration-peer", peer_log.name, input_pipe=True)
         wait_for(peer, peer_log, "NR-CORE-PEER-READY", 4)
         gnb_log = output / "gnb.log"
-        gnb = start("nr-gnb", gnb_log.name, "-l", "-c", "gnb.yaml")
+        # The gNB-initiated Full Reset drives the real gNB management entry, so its CLI must be enabled for that scenario
+        # (do NOT pass -l/--disable-cmd). Every other scenario keeps the CLI disabled as before.
+        gnb = start("nr-gnb", gnb_log.name, *(("-c", "gnb.yaml") if scenario in GNB_RESET else ("-l", "-c", "gnb.yaml")))
         if scenario == "barred":
             wait_for(peer, peer_log, "NG-SETUP-HELD", 8)
             result = verify_barred()
@@ -545,7 +555,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             print("RANWEAVE-NR-AMF-RESTART-RECONNECTED", flush=True)
         if scenario in D10_ALL:
             mode = {"d10-baseline": "baseline", "d10-release": "release",
-                    "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset"}.get(scenario, "control")
+                    "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset",
+                    "gnb-full-reset": "gnb-full-reset"}.get(scenario, "control")
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
             ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
                 "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -560,7 +571,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             relay2 = cleanup.enter_context(Relay(output, scenario, True, runtime / "as-reference-ue2.key",
                                         build / "nr-integration-peer", bind=("127.0.0.5", 4997),
                                         wire_name="bearer-wire-ue2.json",
-                                        relearn_ue=(scenario == "d10-full-reset")))
+                                        relearn_ue=(scenario in ("d10-full-reset", "gnb-full-reset"))))
             ue_a_proc = start("nr-ue", "ue.log", "-l", "-r", "-c", "ue.yaml")
             wait_for(peer, peer_log, "NR-DUAL-UE-A-READY", 90)
             ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
@@ -582,10 +593,55 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 wait_for(peer, peer_log, "NR-DUAL-B-RESTART-READY", 90)
                 stop(ue_b_proc)
                 ue_b_proc = start("nr-ue", "ue2-restart.log", "-l", "-r", "-c", "ue2.yaml")
+            if scenario == "gnb-full-reset":
+                # Both UEs are registered with pre-Reset traffic; now trigger the gNB's OWN Full Reset through the real
+                # management entry (nr-cli), NOT by the peer. The peer only receives and acknowledges.
+                wait_for(peer, peer_log, "NR-DUAL-GNB-FULL-RESET-PRE-READY", 90)
+
+                # Discover the gNB's registered CLI node name (the real node name is derived from PLMN/gNB-ID at config
+                # load) rather than hard-coding it; --dump lists the nodes visible in this private PID/net namespace.
+                dump = subprocess.run([build / "nr-cli", "--dump"], cwd=runtime, timeout=10,
+                                      capture_output=True, text=True)
+                gnb_names = [ln.strip() for ln in dump.stdout.splitlines()
+                             if ln.strip().startswith("RANWeave-gnb")]
+                require(gnb_names, f"no gNB node in nr-cli --dump: out={dump.stdout!r} err={dump.stderr!r}")
+                gnb_name = gnb_names[0]
+
+                def _gnb_cli(*args):
+                    proc = subprocess.run([build / "nr-cli", gnb_name, *args],
+                                          cwd=runtime, timeout=10, capture_output=True, text=True)
+                    if proc.returncode != 0:
+                        raise RuntimeError(f"nr-cli {gnb_name} {' '.join(args)} failed rc={proc.returncode} "
+                                           f"out={proc.stdout!r} err={proc.stderr!r}")
+                    return proc
+
+                listing = _gnb_cli("-e", "amf-list").stdout
+                match = re.search(r"id:\s*(\d+)", listing)
+                require(match is not None, f"could not parse AMF id from amf-list: {listing!r}")
+                amf_id = match.group(1)
+                trigger_out = _gnb_cli("-e", f"gnb-full-reset {amf_id}").stdout
+                (output / "gnb-reset-trigger.txt").write_text(
+                    f"amf-list:\n{listing}\ntrigger(gnb-full-reset {amf_id}):\n{trigger_out}\n")
+                require("accepted" in trigger_out.lower(), f"gNB Full Reset was not accepted: {trigger_out!r}")
+                print(f"RANWEAVE-NR-GNB-RESET-TRIGGERED amf_id={amf_id}", flush=True)
+
+                wait_for(peer, peer_log, "NR-DUAL-GNB-FULL-RESET-ACK-SENT", 60)
+                # Restart the UEs only AFTER the gNB confirms recovery (peer ACK accepted AND all old targets' NGAP/GTP/
+                # RRC retired); the gNB logs "recovery ready" exactly once when the operation completes.
+                wait_for(gnb, gnb_log, "recovery ready", 60)
+                for src, dst in (("as-reference.key", "a-old.key"), ("as-reference-ue2.key", "b-old.key")):
+                    (runtime / dst).write_bytes((runtime / src).read_bytes())
+                wait_for(peer, peer_log, "NR-DUAL-A-RESTART-READY", 60)
+                stop(ue_a_proc)
+                ue_a_proc = start("nr-ue", "ue-restart.log", "-l", "-r", "-c", "ue.yaml")
+                wait_for(peer, peer_log, "NR-DUAL-B-RESTART-READY", 90)
+                stop(ue_b_proc)
+                ue_b_proc = start("nr-ue", "ue2-restart.log", "-l", "-r", "-c", "ue2.yaml")
             done_marker = {"baseline": "NR-DUAL-UE-BASELINE-COMPLETE", "release": "NR-DUAL-UE-RELEASE-COMPLETE",
                            "control": "NR-DUAL-UE-CONTROL-COMPLETE",
                            "partial-reset": "NR-DUAL-UE-PARTIAL-RESET-COMPLETE",
-                           "full-reset": "NR-DUAL-UE-FULL-RESET-COMPLETE"}[mode]
+                           "full-reset": "NR-DUAL-UE-FULL-RESET-COMPLETE",
+                           "gnb-full-reset": "NR-DUAL-UE-GNB-FULL-RESET-COMPLETE"}[mode]
             wait_for(peer, peer_log, done_marker, 150)
             text = read_log(peer_log)
             require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
@@ -632,6 +688,52 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     bound_all.extend(list(pre_names) + list(post_names))
                 (output / "d10-protection-bind.json").write_text(json.dumps({"bound_payloads": bound_all}) + "\n")
                 print(f"RANWEAVE-NR-D10-FULL-PROTECTION-BOUND payloads={','.join(bound_all)}", flush=True)
+            elif mode == "gnb-full-reset":
+                for m in ("a-pre-ul", "a-pre-dl", "b-pre-ul", "b-pre-dl",
+                          "NR-DUAL-GNB-FULL-RESET-PRE-READY", "NR-DUAL-GNB-FULL-RESET-RECEIVED",
+                          "NR-DUAL-GNB-PEER-RESOURCES-RETIRED", "NR-DUAL-GNB-FULL-RESET-ACK-SENT",
+                          "NR-DUAL-A-REACCESS-READY", "NR-DUAL-B-REACCESS-READY",
+                          "a-post-ul", "a-post-dl", "b-post-ul", "b-post-dl"):
+                    require(m in text, f"gnb-full-reset missing marker {m}")
+                require(read_log(output / "ue-restart.log").count("Initial Registration is successful") == 1,
+                        "A re-access did not register exactly once")
+                require(read_log(output / "ue2-restart.log").count("Initial Registration is successful") == 1,
+                        "B re-access did not register exactly once")
+                require("NR-DUAL-A-RELEASE-COMPLETE" not in text,
+                        "gnb-full-reset produced a UE Context Release Complete")
+                require(text.count("NR-N3-UPLINK") >= 4 and text.count("NR-N3-DOWNLINK") >= 4,
+                        "gnb-full-reset missing bidirectional N3 evidence")
+                # The gNB (not the peer) sent the request; keep the real on-wire request/ACK hex for INDEPENDENT Pycrate
+                # decode (the harness itself only records; the offline gate decodes with the external implementation).
+                req = re.search(r"NR-DUAL-GNB-FULL-RESET-RECEIVED hex=([0-9a-fA-F]+)", text)
+                ack = re.search(r"NR-DUAL-GNB-FULL-RESET-ACK-SENT hex=([0-9a-fA-F]+)", text)
+                require(req is not None and ack is not None, "gnb-full-reset missing on-wire request/ACK hex")
+                (output / "gnb-reset-request.hex").write_text(req.group(1) + "\n")
+                (output / "gnb-reset-ack.hex").write_text(ack.group(1) + "\n")
+                # Protection is a HARD gate: pre-Reset frames decrypt with the snapshot old key, post-Reset with the
+                # fresh key, for BOTH A and B, binding each direction's real payload.
+                bound_all = []
+                plan = (
+                    (relay.data if relay is not None else None, runtime / "a-old.key", runtime / "as-reference.key",
+                     ("a-pre-ul", "a-pre-dl"), ("a-post-ul", "a-post-dl"), "A"),
+                    (relay2.data if relay2 is not None else None, runtime / "b-old.key", runtime / "as-reference-ue2.key",
+                     ("b-pre-ul", "b-pre-dl"), ("b-post-ul", "b-post-dl"), "B"),
+                )
+                for data, old_key, new_key, pre_names, post_names, tag in plan:
+                    require(data is not None, f"gnb-full-reset {tag} protection oracle missing")
+                    gens = sorted({k[0] for k in data.sealed_gen})
+                    require(gens == [0, 1], f"gnb-full-reset {tag} expected capture generations [0,1], saw {gens}")
+                    frames_old = data.decode_packets_gen(old_key, 0)
+                    frames_new = data.decode_packets_gen(new_key, 1)
+                    plain_old = b"".join(ip for _k, (_q, ip) in sorted(frames_old.items()))
+                    plain_new = b"".join(ip for _k, (_q, ip) in sorted(frames_new.items()))
+                    for nm in pre_names:
+                        require(nm.encode() in plain_old, f"{tag} pre-Reset protection missing {nm}")
+                    for nm in post_names:
+                        require(nm.encode() in plain_new, f"{tag} post-Reset protection missing {nm}")
+                    bound_all.extend(list(pre_names) + list(post_names))
+                (output / "d10-protection-bind.json").write_text(json.dumps({"bound_payloads": bound_all}) + "\n")
+                print(f"RANWEAVE-NR-GNB-RESET-PROTECTION-BOUND payloads={','.join(bound_all)}", flush=True)
             else:
                 for marker in ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl"):
                     require(marker in text, f"dual {mode} missing B boundary payload {marker}")
@@ -1621,7 +1723,7 @@ def main():
         return
 
     binaries = ((*BINARIES, "nr-cli") if args.full_bearer and
-                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS)
+                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS, *GNB_RESET)
                 else BINARIES)
     for name in binaries:
         binary = build / name

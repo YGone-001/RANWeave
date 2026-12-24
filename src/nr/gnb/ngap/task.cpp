@@ -121,8 +121,15 @@ void NgapTask::onLoop()
             break; // the attempt this arm belonged to is gone or has been replaced by a newer generation
         if (arm.kind == AmfTimerArm::Kind::SetupDeadline)
             onSetupTimeout(arm.amfId);
+        else if (arm.kind == AmfTimerArm::Kind::GnbFullResetDeadline)
+            onGnbFullResetTimeout(arm.amfId);
         else
             onReconnectTimer(arm.amfId);
+        break;
+    }
+    case NtsMessageType::GNB_NGAP_MGMT: {
+        auto &w = dynamic_cast<NmGnbNgapMgmt &>(*msg);
+        handleGnbMgmt(w);
         break;
     }
     default: {

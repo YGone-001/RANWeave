@@ -38,6 +38,7 @@ enum class NtsMessageType
     GNB_NGAP_TO_GTP,
     GNB_GTP_TO_NGAP,
     GNB_SCTP,
+    GNB_NGAP_MGMT,
 
     UE_APP_TO_TUN,
     UE_APP_TO_NAS,

@@ -363,6 +363,11 @@ class N2
     // Full (nG-Interface / reset-all) NG Reset: implicit target = all UEs of this association; ACK must carry no list.
     void sendNgResetFull() const;
     void expectNgResetAcknowledgeFull() const;
+    // gNB-initiated Full Reset: receive the gNB's own NG RESET (Cause + nG-Interface/reset-all on non-UE stream 0),
+    // returning its raw on-wire hex for independent decode, then send the Full NG Reset Acknowledge (no list IE),
+    // returning the ACK raw hex.
+    void receiveNgResetFull(std::string &rawHex) const;
+    std::string sendNgResetAckFull() const;
     // Strict full-window audit of the UE Context Release outcome on this association: exactly one Release Complete,
     // interleaved UE Context Release Requests classified and counted, no second Complete, and no successful PDU
     // Session Setup Response from the cancelled transaction. Returns a compact "key=value ..." audit summary.

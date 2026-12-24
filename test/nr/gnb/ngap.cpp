@@ -7,6 +7,7 @@
 #include <asn/ngap/ASN_NGAP_AMF-UE-NGAP-ID.h>
 #include <asn/ngap/ASN_NGAP_Cause.h>
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
+#include <asn/ngap/ASN_NGAP_InitiatingMessage.h>
 #include <asn/ngap/ASN_NGAP_NGReset.h>
 #include <asn/ngap/ASN_NGAP_NGResetAcknowledge.h>
 #include <asn/ngap/ASN_NGAP_NGSetupFailure.h>
@@ -145,6 +146,46 @@ struct NgapContextProbe
     {
         const auto *ue = task.findUeContext(ueId);
         return ue && (ue->pduSessions.count(psi) || ue->qosSessions.count(psi));
+    }
+
+    // --- gNB-initiated Full Reset observability (read-only) ---
+    static bool hasGnbFullReset(NgapTask &task, int amfId) { return task.m_gnbFullReset.count(amfId) != 0; }
+    static int gnbFullResetPhase(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbFullReset.find(amfId);
+        return it == task.m_gnbFullReset.end() ? -1 : static_cast<int>(it->second.phase);
+    }
+    static bool gnbFullResetWireAcked(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbFullReset.find(amfId);
+        return it != task.m_gnbFullReset.end() && it->second.wireAcked;
+    }
+    static size_t gnbFullResetTargets(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbFullReset.find(amfId);
+        return it == task.m_gnbFullReset.end() ? 0 : it->second.targets.size();
+    }
+    static size_t gnbFullResetSettled(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbFullReset.find(amfId);
+        return it == task.m_gnbFullReset.end() ? 0 : it->second.localSettled.size();
+    }
+    static bool admissionFrozen(NgapTask &task, int amfId) { return task.isAmfAdmissionFrozen(amfId); }
+    static int gnbFullResetTimerId(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbFullReset.find(amfId);
+        return it == task.m_gnbFullReset.end() ? 0 : it->second.timerId;
+    }
+    static void clearGnbReset(NgapTask &task, int amfId) { task.clearGnbFullResetForAmf(amfId); }
+    static void fireGnbResetTimeout(NgapTask &task, int amfId) { task.onGnbFullResetTimeout(amfId); }
+    static NgapAmfContext *selectAmfForTest(NgapTask &task, int ueId, int32_t slice)
+    {
+        return task.selectAmf(ueId, slice, std::nullopt);
+    }
+    static bool isBoundToAmf(NgapTask &task, int ueId, int amfId)
+    {
+        const auto *ue = task.findUeContext(ueId);
+        return ue && ue->associatedAmfId == amfId;
     }
 };
 
@@ -1090,6 +1131,79 @@ bool decodeResetAck(const NmGnbSctp &msg, std::vector<AckId> &out)
     return isResetAck;
 }
 
+// Decode a gNB-emitted NG RESET (initiatingMessage, procedure NGReset) and verify it is a legal Full request:
+// mandatory Cause present + ResetType nG-Interface/reset-all. Returns true only for that exact, well-formed shape.
+bool decodeSentNgReset(const NmGnbSctp &msg, bool &hasCause, bool &fullResetAll)
+{
+    hasCause = false;
+    fullResetAll = false;
+    auto *pdu = ngap_encode::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, msg.buffer.data(), msg.buffer.size());
+    if (pdu == nullptr)
+        return false;
+    bool ok = false;
+    if (pdu->present == ASN_NGAP_NGAP_PDU_PR_initiatingMessage &&
+        pdu->choice.initiatingMessage->procedureCode == ASN_NGAP_ProcedureCode_id_NGReset &&
+        pdu->choice.initiatingMessage->value.present == ASN_NGAP_InitiatingMessage__value_PR_NGReset)
+    {
+        auto &reset = pdu->choice.initiatingMessage->value.choice.NGReset;
+        hasCause = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_Cause) != nullptr;
+        auto *rt = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_ResetType);
+        if (rt != nullptr && rt->ResetType.present == ASN_NGAP_ResetType_PR_nG_Interface &&
+            rt->ResetType.choice.nG_Interface == ASN_NGAP_ResetAll_reset_all)
+            fullResetAll = true;
+        ok = hasCause && fullResetAll;
+    }
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    return ok;
+}
+
+// Distinguishes the three possible Full NG Reset Acknowledge list shapes so a test can prove the gNB treats
+// "list IE absent" / "list IE present but empty" as a valid Full ACK and a present non-empty list as invalid.
+enum class AckList
+{
+    Absent,
+    PresentEmpty,
+    PresentItem,
+};
+
+std::unique_ptr<NmGnbSctp> makeResetAckMessage(int clientId, int generation, AckList list)
+{
+    ngap_partial_reset_aper_length_fix();
+    std::vector<ASN_NGAP_NGResetAcknowledgeIEs *> ies;
+    if (list != AckList::Absent)
+    {
+        auto *ie = asn::New<ASN_NGAP_NGResetAcknowledgeIEs>();
+        ie->id = ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList;
+        ie->criticality = ASN_NGAP_Criticality_ignore;
+        ie->value.present = ASN_NGAP_NGResetAcknowledgeIEs__value_PR_UE_associatedLogicalNG_connectionList;
+        if (list == AckList::PresentItem)
+        {
+            auto *item = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionItem_t>();
+            item->aMF_UE_NGAP_ID = asn::New<ASN_NGAP_AMF_UE_NGAP_ID_t>();
+            asn::SetSigned64(301, *item->aMF_UE_NGAP_ID);
+            item->rAN_UE_NGAP_ID = asn::New<ASN_NGAP_RAN_UE_NGAP_ID_t>();
+            *item->rAN_UE_NGAP_ID = 10;
+            asn::SequenceAdd(ie->value.choice.UE_associatedLogicalNG_connectionList, item);
+        }
+        ies.push_back(ie);
+    }
+    auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_NGResetAcknowledge>(ies);
+    auto res = asn_encode_to_new_buffer(nullptr, ATS_ALIGNED_BASIC_PER, &asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    REQUIRE(res.buffer != nullptr);
+    REQUIRE(res.result.encoded > 0);
+    const size_t len = static_cast<size_t>(res.result.encoded);
+    auto *buf = new uint8_t[len];
+    std::memcpy(buf, res.buffer, len);
+    free(res.buffer);
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::RECEIVE_MESSAGE);
+    msg->clientId = clientId;
+    msg->generation = generation;
+    msg->stream = 0;
+    msg->buffer = UniqueBuffer{buf, len};
+    return msg;
+}
+
 // Real NgapTask with SCTP/RRC/GTP task sinks; the AMF context is READY on association 100 (generation 1).
 class NgapResetFixture
 {
@@ -1216,6 +1330,33 @@ class NgapResetFixture
         NgapContextProbe::seedPendingData(ngap, ueId, token, epoch);
     }
     bool hasPendingData(int ueId) { return NgapContextProbe::hasPendingData(ngap, ueId); }
+
+    // --- gNB-initiated Full Reset driving helpers (through the real NGAP dispatch) ---
+    void triggerGnbReset(int amfId = kAmf)
+    {
+        auto m = std::make_unique<NmGnbNgapMgmt>(NmGnbNgapMgmt::FULL_RESET_REQUEST);
+        m->amfId = amfId;
+        REQUIRE(ngap.push(std::move(m)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    void deliverFullResetAck(AckList list, int generation = -1)
+    {
+        REQUIRE(ngap.push(makeResetAckMessage(kAmf, generation < 0 ? amf->generation : generation, list)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    bool hasGnbReset(int amfId = kAmf) { return NgapContextProbe::hasGnbFullReset(ngap, amfId); }
+    int gnbResetPhase(int amfId = kAmf) { return NgapContextProbe::gnbFullResetPhase(ngap, amfId); }
+    bool gnbResetWireAcked(int amfId = kAmf) { return NgapContextProbe::gnbFullResetWireAcked(ngap, amfId); }
+    size_t gnbResetTargets(int amfId = kAmf) { return NgapContextProbe::gnbFullResetTargets(ngap, amfId); }
+    size_t gnbResetSettled(int amfId = kAmf) { return NgapContextProbe::gnbFullResetSettled(ngap, amfId); }
+    bool admissionFrozen(int amfId = kAmf) { return NgapContextProbe::admissionFrozen(ngap, amfId); }
+    void fireGnbResetTimeout(int amfId = kAmf) { NgapContextProbe::fireGnbResetTimeout(ngap, amfId); }
+    int gnbResetTimerId(int amfId = kAmf) { return NgapContextProbe::gnbFullResetTimerId(ngap, amfId); }
+    void clearGnbReset(int amfId = kAmf) { NgapContextProbe::clearGnbReset(ngap, amfId); }
+    NgapAmfContext *selectAmf(int ueId, int32_t slice = -1)
+    {
+        return NgapContextProbe::selectAmfForTest(ngap, ueId, slice);
+    }
 };
 
 } // namespace
@@ -1718,7 +1859,9 @@ TEST_CASE("nr/gnb/ngap: FULL-06 full reset without mandatory Cause is ignored, n
 {
     NgapResetFixture f;
     f.addUe(1, 10, 301, 7);
-    f.dispatchRaw(makeResetMessage(NgapResetFixture::kAmf, f.amf->generation, {}, /*fullInterface=*/false,
+    // Single-variable negative: a legal Full request shape (ResetType nG-Interface/reset-all) with ONLY the mandatory
+    // Cause removed. (Historically this used an empty Partial list, a double error, which the task book forbids.)
+    f.dispatchRaw(makeResetMessage(NgapResetFixture::kAmf, f.amf->generation, {}, /*fullInterface=*/true,
                                    /*includeCause=*/false));
     CHECK(f.takeRrc() == nullptr);            // no reset-owned cleanup started
     CHECK(f.takeGtpRelease() == std::nullopt); // no NG/user-plane retirement
@@ -1729,4 +1872,371 @@ TEST_CASE("nr/gnb/ngap: FULL-06 full reset without mandatory Cause is ignored, n
         CHECK_FALSE(decodeResetAck(*out, echoed));
     }
     CHECK(f.hasUe(1));
+}
+
+// ===== gNB-initiated Full NG Reset (GNB-RESET-01..06) =====================================================
+// All of these drive the REAL production NGAP dispatch: the management event is pushed onto the NgapTask FIFO and
+// handled by onLoop(); the emitted NG RESET and the peer's NGResetAcknowledge are encoded/decoded with the real APER
+// codec. Phase values: 0 = WaitingAck, 1 = Completed, 2 = Unconfirmed (see NgapTask::GnbFullResetOp::Phase).
+
+TEST_CASE("nr/gnb/ngap: GNB-RESET-01 management entry emits a legal Full NG Reset and rejects unauthorized triggers")
+{
+    SUBCASE("valid READY AMF sends a legal Cause + nG-Interface/reset-all on non-UE stream 0")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbReset();
+
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        CHECK(sent->present == NmGnbSctp::SEND_MESSAGE);
+        CHECK(sent->stream == 0); // non-UE signalling stream
+        CHECK(sent->generation == f.amf->generation);
+        bool hasCause = false;
+        bool full = false;
+        REQUIRE(decodeSentNgReset(*sent, hasCause, full));
+        CHECK(hasCause);
+        CHECK(full);
+        CHECK(f.hasGnbReset());
+        CHECK(f.gnbResetPhase() == 0); // WaitingAck
+        CHECK(f.gnbResetTimerId() != 0); // a real bounded ACK-wait timer is armed
+        CHECK(f.admissionFrozen());
+
+        // Both old contexts enter the reset-owned cleanup (RRC + GTP), no ACK is emitted by the gNB itself.
+        auto r1 = f.takeRrc();
+        auto r2 = f.takeRrc();
+        REQUIRE(r1);
+        REQUIRE(r2);
+        CHECK(f.takeGtpRelease().has_value());
+        CHECK(f.takeGtpRelease().has_value());
+        CHECK(f.takeSctp() == nullptr);
+    }
+
+    SUBCASE("unknown AMF / non-READY AMF / a second op are rejected with no wire send and no cleanup")
+    {
+        {
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbReset(/*amfId=*/999);
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.takeGtpRelease() == std::nullopt);
+            CHECK_FALSE(f.hasGnbReset(999));
+        }
+        {
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.amf->ngapReady = false;
+            f.triggerGnbReset();
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.takeGtpRelease() == std::nullopt);
+            CHECK_FALSE(f.hasGnbReset());
+        }
+        {
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbReset();
+            REQUIRE(f.takeSctp());
+            REQUIRE(f.takeRrc());
+            REQUIRE(f.takeGtpRelease().has_value());
+            f.triggerGnbReset(); // one operation per transport attempt
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.takeGtpRelease() == std::nullopt);
+        }
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-RESET-02 the Full ACK settles the wire outcome only; completion needs wire ACK AND local retire")
+{
+    SUBCASE("Full ACK first: wire outcome settles, but recovery is withheld until local NGAP/GTP/RRC retire")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbReset();
+        REQUIRE(f.takeSctp());
+        auto r1 = f.takeRrc();
+        auto r2 = f.takeRrc();
+        auto g1 = f.takeGtpRelease();
+        auto g2 = f.takeGtpRelease();
+        REQUIRE(r1);
+        REQUIRE(r2);
+        REQUIRE(g1);
+        REQUIRE(g2);
+
+        f.deliverFullResetAck(AckList::Absent);
+        CHECK(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0); // still WAITING: local cleanup not finished -> no recovery reported
+        CHECK(f.admissionFrozen());
+        CHECK(f.takeSctp() == nullptr); // receiving the ACK emits nothing on the wire
+
+        f.deliverGtpAck(g1->ueId, g1->epoch, g1->txn);
+        f.deliverRrcAck(g1->ueId, g1->epoch, g1->txn);
+        CHECK(f.gnbResetPhase() == 0); // one target still pending
+        f.deliverGtpAck(g2->ueId, g2->epoch, g2->txn);
+        f.deliverRrcAck(g2->ueId, g2->epoch, g2->txn);
+        CHECK(f.gnbResetPhase() == 1); // Completed
+        CHECK_FALSE(f.admissionFrozen());
+        CHECK_FALSE(f.hasUe(1));
+        CHECK_FALSE(f.hasUe(2));
+        CHECK(f.takeSctp() == nullptr); // no extra NG Reset ACK, Release Complete or NG Setup
+    }
+
+    SUBCASE("local retire first: operation stays WAITING until the Full ACK, then completes")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbReset();
+        REQUIRE(f.takeSctp());
+        auto r1 = f.takeRrc();
+        auto r2 = f.takeRrc();
+        auto g1 = f.takeGtpRelease();
+        auto g2 = f.takeGtpRelease();
+        REQUIRE(r1);
+        REQUIRE(r2);
+        REQUIRE(g1);
+        REQUIRE(g2);
+        f.deliverGtpAck(g1->ueId, g1->epoch, g1->txn);
+        f.deliverRrcAck(g1->ueId, g1->epoch, g1->txn);
+        f.deliverGtpAck(g2->ueId, g2->epoch, g2->txn);
+        f.deliverRrcAck(g2->ueId, g2->epoch, g2->txn);
+        CHECK(f.gnbResetSettled() == 2);
+        CHECK(f.gnbResetPhase() == 0); // awaiting the wire ACK
+        CHECK(f.admissionFrozen());
+        f.deliverFullResetAck(AckList::Absent);
+        CHECK(f.gnbResetPhase() == 1);
+        CHECK_FALSE(f.admissionFrozen());
+    }
+
+    SUBCASE("zero-target Full reset still sends and settles exactly once")
+    {
+        NgapResetFixture f; // no UEs owned by this AMF
+        f.triggerGnbReset();
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        bool hasCause = false;
+        bool full = false;
+        REQUIRE(decodeSentNgReset(*sent, hasCause, full));
+        CHECK(full);
+        CHECK(f.gnbResetTargets() == 0);
+        CHECK(f.takeRrc() == nullptr);
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        f.deliverFullResetAck(AckList::Absent);
+        CHECK(f.gnbResetPhase() == 1);
+        CHECK(f.takeSctp() == nullptr); // exactly one NG RESET was sent
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-RESET-03 single request per attempt and late/duplicate/invalid ACKs never re-settle")
+{
+    SUBCASE("second request after sent is rejected; a Full ACK carrying a partial list never settles")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbReset();
+        REQUIRE(f.takeSctp());
+        REQUIRE(f.takeRrc());
+        REQUIRE(f.takeRrc());
+        REQUIRE(f.takeGtpRelease().has_value());
+        REQUIRE(f.takeGtpRelease().has_value());
+        f.triggerGnbReset(); // rejected while an operation is recorded
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(f.takeRrc() == nullptr);
+
+        f.deliverFullResetAck(AckList::PresentItem); // present non-empty list = Partial ACK, invalid for Full
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0);
+        f.deliverFullResetAck(AckList::PresentEmpty); // present-empty list carries no targets -> valid Full ACK
+        CHECK(f.gnbResetWireAcked());
+    }
+
+    SUBCASE("an ACK from an old attempt generation cannot settle the current operation")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbReset();
+        REQUIRE(f.takeSctp());
+        REQUIRE(f.takeRrc());
+        REQUIRE(f.takeGtpRelease().has_value());
+        f.setGeneration(2); // a newer attempt is installed
+        f.deliverFullResetAck(AckList::Absent, /*generation=*/1); // old-gen ACK dropped by the SCTP generation guard
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0);
+    }
+
+    SUBCASE("post-timeout second request is rejected and a late ACK cannot resurrect the terminal operation")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbReset();
+        REQUIRE(f.takeSctp());
+        REQUIRE(f.takeRrc());
+        REQUIRE(f.takeGtpRelease().has_value());
+        f.fireGnbResetTimeout();
+        CHECK(f.gnbResetPhase() == 2); // Unconfirmed terminal
+        f.triggerGnbReset();
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(f.takeRrc() == nullptr);
+        f.deliverFullResetAck(AckList::Absent);
+        CHECK(f.gnbResetPhase() == 2); // late ACK ignored
+        CHECK_FALSE(f.gnbResetWireAcked());
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-RESET-04 timeout is a bounded UNCONFIRMED terminal; old retire continues; new attempt admits")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+    f.triggerGnbReset();
+    REQUIRE(f.takeSctp());
+    auto r1 = f.takeRrc();
+    auto r2 = f.takeRrc();
+    auto g1 = f.takeGtpRelease();
+    auto g2 = f.takeGtpRelease();
+    REQUIRE(r1);
+    REQUIRE(r2);
+    REQUIRE(g1);
+    REQUIRE(g2);
+
+    f.fireGnbResetTimeout();
+    CHECK(f.gnbResetPhase() == 2); // Unconfirmed
+    CHECK(f.admissionFrozen());     // uncertainty never auto-reopens admission
+    CHECK(f.takeSctp() == nullptr); // no automatic resend
+
+    // The old resources still retire on their own real acknowledgements, but the operation stays UNCONFIRMED.
+    f.deliverGtpAck(g1->ueId, g1->epoch, g1->txn);
+    f.deliverRrcAck(g1->ueId, g1->epoch, g1->txn);
+    f.deliverGtpAck(g2->ueId, g2->epoch, g2->txn);
+    f.deliverRrcAck(g2->ueId, g2->epoch, g2->txn);
+    CHECK_FALSE(f.hasUe(1));
+    CHECK_FALSE(f.hasUe(2));
+    CHECK(f.gnbResetPhase() == 2);
+    CHECK(f.admissionFrozen());
+
+    // Positive control: a new transport attempt replaces the terminal guard, so normal admission is not permanently
+    // disabled (this is NOT the same attempt recovering).
+    f.setGeneration(2);
+    f.clearGnbReset();
+    CHECK_FALSE(f.admissionFrozen());
+    CHECK(f.selectAmf(999) == f.amf);
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-RESET-05 two old UEs with in-flight transactions are frozen/adopted once; other owner untouched")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);        // A
+    f.addUe(2, 30, 302, 8);        // B
+    f.addUe(3, 50, 500, 9, 200);   // C: owned by a DIFFERENT association/owner
+    f.seedPendingData(1, 4242, 7);
+    f.seedContext(1);
+    f.seedRate(1);
+    REQUIRE(f.hasPendingData(1));
+    REQUIRE(f.hasPendingContext(1));
+    REQUIRE(f.hasPendingUeRate(1));
+
+    // B already has a normal release in progress (adopt target).
+    const uint64_t relToken = f.beginNormalRelease(2);
+    auto bRrc = f.takeRrc();
+    auto bGtp = f.takeGtpRelease();
+    REQUIRE(bRrc);
+    REQUIRE(bGtp);
+    CHECK(bRrc->ueId == 2);
+    CHECK(bRrc->transaction == relToken);
+
+    f.triggerGnbReset();
+    auto sent = f.takeSctp();
+    REQUIRE(sent);
+
+    // Only A starts a fresh reset-owned cleanup; B is adopted (no second cleanup); C is not selected.
+    auto aRrc = f.takeRrc();
+    REQUIRE(aRrc);
+    CHECK(aRrc->ueId == 1);
+    auto aGtp = f.takeGtpRelease();
+    REQUIRE(aGtp);
+    CHECK(aGtp->ueId == 1);
+    CHECK(f.takeRrc() == nullptr);
+    CHECK(f.takeGtpRelease() == std::nullopt);
+    CHECK(f.gnbResetTargets() == 2);
+    CHECK(f.hasUe(3)); // other owner untouched
+    CHECK_FALSE(f.hasPendingData(1));
+    CHECK_FALSE(f.hasPendingContext(1));
+    CHECK_FALSE(f.hasPendingUeRate(1));
+    CHECK(f.admissionFrozen());
+    CHECK(f.selectAmf(999) == nullptr); // frozen: new admission on this association is blocked
+
+    // A settles via its reset cleanup; B settles via the ADOPTED normal release (no Release Complete).
+    f.deliverGtpAck(aGtp->ueId, aGtp->epoch, aGtp->txn);
+    f.deliverRrcAck(aGtp->ueId, aGtp->epoch, aGtp->txn);
+    f.deliverRrcAck(2, bGtp->epoch, bGtp->txn);
+    f.deliverGtpAck(2, bGtp->epoch, bGtp->txn);
+    CHECK_FALSE(f.hasUe(2));
+    CHECK(f.takeSctp() == nullptr); // adopted release produced no stale UE Context Release Complete
+    CHECK(f.gnbResetSettled() == 2);
+
+    f.deliverFullResetAck(AckList::Absent);
+    CHECK(f.gnbResetPhase() == 1);
+    CHECK_FALSE(f.admissionFrozen());
+    CHECK(f.selectAmf(999) == f.amf); // recovery reopens admission on the same association
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-RESET-06 Full ACK list absent vs present-empty accepted, present-item rejected; inbound intact")
+{
+    SUBCASE("absent and present-empty Full ACK both settle; present non-empty is rejected")
+    {
+        for (const AckList shape : {AckList::Absent, AckList::PresentEmpty})
+        {
+            CAPTURE(static_cast<int>(shape));
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbReset();
+            REQUIRE(f.takeSctp());
+            REQUIRE(f.takeRrc());
+            auto g = f.takeGtpRelease();
+            REQUIRE(g);
+            f.deliverGtpAck(g->ueId, g->epoch, g->txn);
+            f.deliverRrcAck(g->ueId, g->epoch, g->txn);
+            f.deliverFullResetAck(shape);
+            CHECK(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 1);
+        }
+        {
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbReset();
+            REQUIRE(f.takeSctp());
+            REQUIRE(f.takeRrc());
+            auto g = f.takeGtpRelease();
+            REQUIRE(g);
+            f.deliverGtpAck(g->ueId, g->epoch, g->txn);
+            f.deliverRrcAck(g->ueId, g->epoch, g->txn);
+            f.deliverFullResetAck(AckList::PresentItem);
+            CHECK_FALSE(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 0);
+        }
+    }
+
+    SUBCASE("inbound Partial Reset still echoes its exact single-item list (shared-path regression)")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.dispatchReset({ResetId{true, 301, true, 10}});
+        REQUIRE(f.takeRrc());
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+        f.deliverGtpAck(g->ueId, g->epoch, g->txn);
+        auto ack = f.takeSctp();
+        REQUIRE(ack);
+        std::vector<AckId> echoed;
+        REQUIRE(decodeResetAck(*ack, echoed));
+        REQUIRE(echoed.size() == 1);
+        CHECK(echoed[0].amf == 301);
+        CHECK(echoed[0].ran == 10);
+    }
 }

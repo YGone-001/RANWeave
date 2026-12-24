@@ -60,6 +60,22 @@ bool GnbCmdHandler::isAllPaused()
 
 void GnbCmdHandler::handleCmd(NmGnbCliCommand &msg)
 {
+    // gNB-initiated Full NG Reset (and its read-only status query) must NOT run under the pause-everything path and must
+    // NOT block the app thread waiting for NGAP/RRC/GTP outcomes. Hand the request to the NGAP task's own FIFO; the NGAP
+    // task validates it against live state, replies to the CLI from its single-threaded loop, and advances the operation
+    // serially. This keeps NGAP state access single-threaded (no cross-task reads of live context here).
+    if (msg.cmd && (msg.cmd->present == app::GnbCliCommand::GNB_FULL_RESET ||
+                    msg.cmd->present == app::GnbCliCommand::GNB_RESET_STATUS))
+    {
+        auto mgmt = std::make_unique<NmGnbNgapMgmt>(
+            msg.cmd->present == app::GnbCliCommand::GNB_FULL_RESET ? NmGnbNgapMgmt::FULL_RESET_REQUEST
+                                                                   : NmGnbNgapMgmt::RESET_STATUS);
+        mgmt->amfId = msg.cmd->amfId;
+        mgmt->address = msg.address;
+        m_base->ngapTask->push(std::move(mgmt));
+        return;
+    }
+
     pauseTasks();
 
     uint64_t currentTime = utils::CurrentTimeMillis();
@@ -146,6 +162,10 @@ void GnbCmdHandler::handleCmdImpl(NmGnbCliCommand &msg)
         }
         break;
     }
+    case app::GnbCliCommand::GNB_FULL_RESET:
+    case app::GnbCliCommand::GNB_RESET_STATUS:
+        // Routed to the NGAP task in handleCmd() (never under the pause path); they do not reach here.
+        break;
     }
 }
 

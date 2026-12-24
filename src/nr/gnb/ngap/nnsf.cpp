@@ -59,6 +59,12 @@ NgapAmfContext *NgapTask::selectAmf(int ueId, int32_t requestedSliceType,
         if (amf == nullptr)
             continue;
 
+        // A gNB-initiated Full Reset freezes new admission on its association until the operation is confirmed complete
+        // (or, on failure, until a new attempt replaces it). A frozen AMF is never selected, so a new UE cannot be
+        // admitted onto the association that is still retiring its old contexts.
+        if (isAmfAdmissionFrozen(amf->ctxId))
+            continue;
+
         if (anyKnown == nullptr)
             anyKnown = amf;
 

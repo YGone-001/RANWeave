@@ -18,6 +18,7 @@ upper bound is not < 64K) uses the general length determinant for its length (no
 
 import argparse
 import importlib
+import json
 import sys
 
 
@@ -78,6 +79,73 @@ def decode_ngreset_ack(data):
     return []
 
 
+def decode_ngreset_ack_presence(data):
+    """Decode a candidate NG Reset Acknowledge and report the list IE's *presence*, which distinguishes a Full ACK
+    (no list IE at all, or a present-but-empty list) from a present non-empty Partial list. Returning [] alone cannot
+    tell "absent" from "present but empty", so this mode makes that distinction explicit for the evidence."""
+    pdu = _pdu()
+    pdu.from_aper(data)
+    v = pdu.get_val()
+    tag, body = v
+    if tag != "successfulOutcome" or body.get("procedureCode") != 20:
+        raise ValueError(f"not an NGReset successfulOutcome: {v}")
+    value = body.get("value")
+    if not value or value[0] != "NGResetAcknowledge":
+        raise ValueError(f"not an NGResetAcknowledge: {value}")
+    present = False
+    count = 0
+    items = []
+    for ie in value[1].get("protocolIEs", []):
+        if ie.get("id") == 111:
+            present = True
+            items = ie["value"][1] or []
+            count = len(items)
+            break
+    return {
+        "pdu": "NGResetAcknowledge",
+        "procedure": 20,
+        "successfulOutcome": True,
+        "list_ie_present": present,
+        "full_ack_valid": (not present) or count == 0,  # Full ACK: absent OR present-empty acceptable; non-empty = Partial
+        "list_count": count,
+        "items": items,
+    }
+
+
+def decode_ngreset_request(data):
+    """Independently decode a real NG Reset initiating message with Pycrate; report cause presence and the ResetType so
+    an on-wire gNB-generated Full (nG-Interface/reset-all) request can be validated by the external implementation."""
+    pdu = _pdu()
+    pdu.from_aper(data)
+    v = pdu.get_val()
+    tag, body = v
+    if tag != "initiatingMessage" or body.get("procedureCode") != 20:
+        raise ValueError(f"not an NGReset initiatingMessage: {v}")
+    value = body.get("value")
+    if not value or value[0] != "NGReset":
+        raise ValueError(f"not a NGReset: {value}")
+    cause = None
+    reset_type = None
+    for ie in value[1].get("protocolIEs", []):
+        if ie.get("id") == 15:
+            cause = ie["value"]
+        if ie.get("id") == 88:
+            reset_type = ie["value"]
+    # Pycrate wraps an IE value in its CHOICE label, e.g. ("ResetType", ("nG-Interface", "reset-all")); unwrap it so the
+    # Full (nG-Interface/reset-all) shape is judged on the actual choice.
+    choice = reset_type[1] if isinstance(reset_type, tuple) and len(reset_type) == 2 and reset_type[0] == "ResetType" \
+        else reset_type
+    return {
+        "pdu": "NGReset",
+        "procedure": 20,
+        "initiatingMessage": True,
+        "cause_present": cause is not None,
+        "cause": cause,
+        "reset_type": reset_type,
+        "full_reset_all": choice == ("nG-Interface", "reset-all"),
+    }
+
+
 def _items_hex(items):
     return "[" + ", ".join(
         "{" + ",".join(f"{k}={v}" for k, v in it.items()) + "}" for it in items) + "]"
@@ -88,6 +156,8 @@ def main(argv=None):
     ap.add_argument("--encode-request", action="store_true")
     ap.add_argument("--encode-full-request", action="store_true")
     ap.add_argument("--decode-ack")
+    ap.add_argument("--decode-ack-presence")
+    ap.add_argument("--decode-request")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
 
@@ -106,6 +176,14 @@ def main(argv=None):
 
     if args.decode_ack is not None:
         print(_items_hex(decode_ngreset_ack(bytes.fromhex(args.decode_ack))))
+        return 0
+
+    if args.decode_ack_presence is not None:
+        print(json.dumps(decode_ngreset_ack_presence(bytes.fromhex(args.decode_ack_presence)), sort_keys=True))
+        return 0
+
+    if args.decode_request is not None:
+        print(json.dumps(decode_ngreset_request(bytes.fromhex(args.decode_request)), sort_keys=True))
         return 0
 
     if args.selftest:

@@ -146,6 +146,11 @@ static OrderedMap<std::string, CmdEntry> g_gnbCmdEntries = {
     {"ue-list", {"List all UEs associated with the gNB", "", DefaultDesc, false}},
     {"ue-count", {"Print the total number of UEs connected the this gNB", "", DefaultDesc, false}},
     {"ue-release", {"Request a UE context release for the given UE", "<ue-id>", DefaultDesc, false}},
+    {"gnb-full-reset",
+     {"Explicitly trigger a gNB-initiated Full NG Reset (Cause + nG-Interface/reset-all) on the named READY AMF",
+      "<amf-id>", DefaultDesc, true}},
+    {"gnb-reset-status",
+     {"Show the status of the gNB-initiated Full NG Reset for the given AMF", "<amf-id>", DefaultDesc, true}},
 };
 
 static OrderedMap<std::string, CmdEntry> g_ueCmdEntries = {
@@ -210,6 +215,30 @@ static std::unique_ptr<GnbCliCommand> GnbCliParseImpl(const std::string &subCmd,
         cmd->ueId = utils::ParseInt(options.getPositional(0));
         if (cmd->ueId <= 0)
             CMD_ERR("Invalid UE ID")
+        return cmd;
+    }
+    else if (subCmd == "gnb-full-reset")
+    {
+        auto cmd = std::make_unique<GnbCliCommand>(GnbCliCommand::GNB_FULL_RESET);
+        if (options.positionalCount() == 0)
+            CMD_ERR("AMF ID is expected")
+        if (options.positionalCount() > 1)
+            CMD_ERR("Only one AMF ID is expected")
+        cmd->amfId = utils::ParseInt(options.getPositional(0));
+        if (cmd->amfId <= 0)
+            CMD_ERR("Invalid AMF ID")
+        return cmd;
+    }
+    else if (subCmd == "gnb-reset-status")
+    {
+        auto cmd = std::make_unique<GnbCliCommand>(GnbCliCommand::GNB_RESET_STATUS);
+        if (options.positionalCount() == 0)
+            CMD_ERR("AMF ID is expected")
+        if (options.positionalCount() > 1)
+            CMD_ERR("Only one AMF ID is expected")
+        cmd->amfId = utils::ParseInt(options.getPositional(0));
+        if (cmd->amfId <= 0)
+            CMD_ERR("Invalid AMF ID")
         return cmd;
     }
 

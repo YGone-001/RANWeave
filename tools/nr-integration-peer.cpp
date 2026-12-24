@@ -604,6 +604,48 @@ void N2::expectNgResetAcknowledgeFull() const
             "Full NG Reset Acknowledge must not contain a UE-associated list");
 }
 
+void N2::receiveNgResetFull(std::string &rawHex) const
+{
+    // Read exactly one SCTP record from the gNB on the non-UE signalling association and require it to be the gNB's own
+    // initiating NG RESET (procedure 20), not a peer-generated one. Decode with the production codec to confirm the
+    // mandatory Cause + ResetType nG-Interface/reset-all, and hand back the raw on-wire bytes for an INDEPENDENT decode.
+    require(readable(fd, 20000), "N2 receive deadline while awaiting the gNB NG Reset");
+    uint8_t data[8192];
+    sctp_sndrcvinfo info{};
+    int flags{};
+    auto length = sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
+    require(length >= 4 && (flags & MSG_EOR) && ntohl(info.sinfo_ppid) == 60, "invalid N2 SCTP record");
+    require(info.sinfo_stream == 0, "gNB Full NG Reset must arrive on non-UE signalling stream 0");
+    require(data[0] == 0x00 && data[1] == 20, "expected a gNB initiating NGReset (procedure 20)");
+    auto pdu = asn::WrapUnique(codec::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, data, length),
+                               asn_DEF_ASN_NGAP_NGAP_PDU);
+    require(pdu != nullptr, "gNB NG Reset decode failed");
+    require(pdu->present == ASN_NGAP_NGAP_PDU_PR_initiatingMessage &&
+                pdu->choice.initiatingMessage->procedureCode == ASN_NGAP_ProcedureCode_id_NGReset &&
+                pdu->choice.initiatingMessage->value.present == ASN_NGAP_InitiatingMessage__value_PR_NGReset,
+            "gNB message is not a NGReset initiating message");
+    auto &reset = pdu->choice.initiatingMessage->value.choice.NGReset;
+    require(asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_Cause) != nullptr,
+            "gNB NG Reset is missing the mandatory Cause");
+    auto *rt = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_ResetType);
+    require(rt != nullptr && rt->ResetType.present == ASN_NGAP_ResetType_PR_nG_Interface &&
+                rt->ResetType.choice.nG_Interface == ASN_NGAP_ResetAll_reset_all,
+            "gNB NG Reset is not a Full nG-Interface/reset-all request");
+    rawHex = OctetString::FromArray(data, static_cast<size_t>(length)).toHexString();
+}
+
+std::string N2::sendNgResetAckFull() const
+{
+    ngap_partial_reset_aper_length_fix();
+    auto pdu = makePdu<ASN_NGAP_NGResetAcknowledge>(); // no list IE: a legal Full NG Reset Acknowledge
+    auto data = codec::EncodeS(asn_DEF_ASN_NGAP_NGAP_PDU, pdu.get());
+    require(data.length() >= 4, "unable to encode NG Reset Acknowledge");
+    require(sctp_sendmsg(fd, data.data(), data.length(), nullptr, 0, htonl(60), 0, 0, 0, 0) == data.length(),
+            "N2 send failed");
+    return data.toHexString();
+}
+
+
 void N2::sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const
 {
     auto pdu = makePdu<ASN_NGAP_UEContextReleaseCommand>();
@@ -1772,6 +1814,65 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
         tb2.uplink("b-post-ul");
         tb2.downlink("b-post-dl");
         std::cout << "NR-DUAL-UE-FULL-RESET-COMPLETE ranA=" << ranA << " ranA2=" << ranA2 << " ranB=" << ranB
+                  << " ranB2=" << ranB2 << " amfA=" << amfA << " amfA2=" << amfA2 << " amfB=" << amfB
+                  << " amfB2=" << amfB2 << " ulTeidA2=" << ulTeidA2 << " dlTeidA2=" << dlTeidA2
+                  << " ulTeidB2=" << ulTeidB2 << " dlTeidB2=" << dlTeidB2 << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
+    if (mode == "gnb-full-reset")
+    {
+        // gNB-INITIATED Full NG Reset: the production management entry (nr-cli, driven by the harness) makes the gNB's
+        // own NGAP task emit a legal Full NG RESET on this association; the synthetic AMF here only RECEIVES it, retires
+        // its own NG resources/UE NGAP IDs, and answers a Full NG Reset Acknowledge (no list). A/B then re-access.
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        tb.uplink("b-pre-ul");
+        tb.downlink("b-pre-dl");
+        std::cout << "NR-DUAL-GNB-FULL-RESET-PRE-READY ranA=" << ranA << " ranB=" << ranB << std::endl;
+        std::string reqHex;
+        n2.receiveNgResetFull(reqHex); // real gNB-originated request, decoded + raw hex kept for independent decode
+        std::cout << "NR-DUAL-GNB-FULL-RESET-RECEIVED hex=" << reqHex << std::endl;
+        std::cout << "NR-DUAL-GNB-PEER-RESOURCES-RETIRED ranA=" << ranA << " amfA=" << amfA << " ranB=" << ranB
+                  << " amfB=" << amfB << std::endl;
+        const std::string ackHex = n2.sendNgResetAckFull();
+        std::cout << "NR-DUAL-GNB-FULL-RESET-ACK-SENT hex=" << ackHex << std::endl;
+        // Re-access A then B after the harness restarts the UE processes (gated on the gNB recovery-ready marker, which
+        // the gNB only logs once the peer ACK and every old target's NGAP/GTP/RRC retirement are all done).
+        std::cout << "NR-DUAL-A-RESTART-READY" << std::endl;
+        n2.setAmfUeId(301);
+        NasPeer nasA2(n2);
+        require(nasA2.registerUe(profile, "", 0, "as-reference.key", "9f1e2d3c4b5a69788796a5b4c3d2e1f0"),
+                "dual UE-A re-access registration failed");
+        const uint32_t ranA2 = n2.ranIdValue();
+        const uint64_t amfA2 = n2.amfUeIdValue();
+        const uint32_t ulTeidA2 = 0x12340002u;
+        const int ptiA2 = nasA2.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidA2 =
+            nasA2.establish(1, ptiA2, "alpha", OctetString::FromHex("0a460102"), full, {}, 1, ulTeidA2);
+        std::cout << "NR-DUAL-A-REACCESS-READY ran=" << ranA2 << " amf=" << amfA2 << " ul-teid=" << ulTeidA2
+                  << " dl-teid=" << dlTeidA2 << std::endl;
+        std::cout << "NR-DUAL-B-RESTART-READY" << std::endl;
+        n2.setAmfUeId(302);
+        NasPeer nasB2(n2);
+        require(nasB2.registerUe(profile, "imsi-999700000070002", 0x11223345u, "as-reference-ue2.key",
+                                 "a1b2c3d4e5f60718293a4b5c6d7e8f90"),
+                "dual UE-B re-access registration failed");
+        const uint32_t ranB2 = n2.ranIdValue();
+        const uint64_t amfB2 = n2.amfUeIdValue();
+        const uint32_t ulTeidB2 = 0x12340202u;
+        const int ptiB2 = nasB2.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidB2 =
+            nasB2.establish(1, ptiB2, "alpha", OctetString::FromHex("0a470102"), full, {}, 1, ulTeidB2);
+        std::cout << "NR-DUAL-B-REACCESS-READY ran=" << ranB2 << " amf=" << amfB2 << " ul-teid=" << ulTeidB2
+                  << " dl-teid=" << dlTeidB2 << std::endl;
+        Traffic ta2(upf, dlTeidA2, ulTeidA2, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
+        Traffic tb2(upf, dlTeidB2, ulTeidB2, 1, "10.71.1.2", "10.71.1.9", sessionQfi(1, full));
+        ta2.uplink("a-post-ul");
+        ta2.downlink("a-post-dl");
+        tb2.uplink("b-post-ul");
+        tb2.downlink("b-post-dl");
+        std::cout << "NR-DUAL-UE-GNB-FULL-RESET-COMPLETE ranA=" << ranA << " ranA2=" << ranA2 << " ranB=" << ranB
                   << " ranB2=" << ranB2 << " amfA=" << amfA << " amfA2=" << amfA2 << " amfB=" << amfB
                   << " amfB2=" << amfB2 << " ulTeidA2=" << ulTeidA2 << " dlTeidA2=" << dlTeidA2
                   << " ulTeidB2=" << ulTeidB2 << " dlTeidB2=" << dlTeidB2 << " concurrency=timesliced" << std::endl;

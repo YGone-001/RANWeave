@@ -129,6 +129,8 @@ void NgapTask::handleAssociationShutdown(int amfId)
     cancelAmfTimer(amf->setupTimerId);
     // Retire this attempt's partial-reset requests/waiters so no old ACK can be delivered into a newer attempt.
     clearResetStateForAmf(amfId);
+    // Retire any gNB-initiated Full Reset record (finish its guard/timer); a new attempt must not inherit an old one.
+    clearGnbFullResetForAmf(amfId);
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;

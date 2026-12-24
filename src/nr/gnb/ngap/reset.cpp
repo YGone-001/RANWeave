@@ -162,6 +162,11 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
 
 void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full)
 {
+    beginResetCleanup(ue, token, full, 0);
+}
+
+void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full, uint64_t outboundToken)
+{
     m_resetWaiters[ue->ctxId].push_back(token);
     auto releaseIt = m_pendingRelease.find(ue->ctxId);
     auto resetIt = m_resetCleanup.find(ue->ctxId);
@@ -169,6 +174,8 @@ void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full)
     {
         // A normal UE Context Release is already tearing this UE down: adopt it (suppress its Release Complete).
         releaseIt->second.resetSuppressed = true;
+        if (outboundToken != 0)
+            releaseIt->second.outboundResetToken = outboundToken; // gNB-initiated: completion settles the operation
         m_logger->debug("%s Reset[%llu] adopts in-progress release of UE[%d]", full ? "Full" : "Partial",
                         static_cast<unsigned long long>(token), ue->ctxId);
     }
@@ -187,6 +194,7 @@ void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full)
         ResetCleanup cleanup;
         cleanup.txn = ++m_nextResetTransaction;
         cleanup.epoch = ue->radioEpoch;
+        cleanup.outboundToken = outboundToken;
         m_resetCleanup[ue->ctxId] = cleanup;
         auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
         release->ueId = ue->ctxId;

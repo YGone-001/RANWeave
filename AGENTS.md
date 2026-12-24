@@ -111,6 +111,28 @@ exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
   both UEs' NGAP/GTP/RRC retired, Full ACK without list, both re-access with
   bidirectional UL/DL and independent per-lifecycle protection decrypt (relay-stamped
   capture generation), no rebuild. See `docs/protocols/nr-ngap-amf-initiated-full-reset.md`.
+- gNB-initiated Full NG Reset (nG-Interface/reset-all): explicit, opt-in local management
+  only (`nr-cli gnb-full-reset <amf-id>` / `gnb-reset-status <amf-id>`, routed as an
+  `NmGnbNgapMgmt` event to the NGAP task FIFO — never under the pause path, never a
+  network request). The NGAP task rejects unknown / non-READY / second-op /
+  inbound-in-progress (no wire send, no cleanup), snapshots the immutable AMF owner +
+  attempt `generation` + old UEs, sends a legal `Cause=radioNetwork/release-due-to-ngran-
+  generated-reason` + `ResetType=nG-Interface/reset-all` on non-UE stream 0 through
+  `sendNgapNonUeAttempt(generation)`, and freezes/retires old contexts via
+  `beginResetCleanup(..., outboundToken)` (no gNB-side ACK). One operation per transport
+  attempt (terminal guard until the attempt retires; the local token is never a wire id).
+  `receiveNgResetAcknowledge` (successfulOutcome procedure 20) accepts a Full ACK — list IE
+  absent OR present-empty; a present non-empty list (Partial) is rejected — only on the
+  current WAITING attempt; completion needs the wire ACK **and** every old target's
+  NGAP/GTP **and** RRC retirement. A 5 s generation-bound deadline → terminal `UNCONFIRMED`
+  (no auto-resend, admission frozen); admission is frozen while WAITING/UNCONFIRMED and
+  reopened on COMPLETED (failure needs a new attempt); a crossed inbound reset terminates
+  it without false success; `clearGnbFullResetForAmf` retires it on shutdown. Independent
+  Pycrate `--decode-request`/`--decode-ack-presence` verify the real gNB request + Full ACK.
+  Verified in isolation (positive 3/3 full-bearer: the gNB management entry sends, the
+  synthetic AMF receives/retires its UE NGAP IDs/ACKs, both UEs re-access with per-lifecycle
+  protection decrypt; no-Reset control 1/1; AMF-initiated Full representative 1/1). Cases
+  `nr/gnb/ngap:*GNB-RESET*`; see `docs/protocols/nr-ngap-gnb-initiated-full-reset.md`.
 - `nr-rlc` is NR-only; production keeps raw IPv4 profiles 0/1 and AM12 for DRB
 profile 2; CMake keeps it out of `nr-cli`/LTE-only closure. TS 38.322
 V18.2.0: TM no SN, UM 6/12, AM 12/18; reserved bits zero on TX, ignored on

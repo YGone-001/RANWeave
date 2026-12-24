@@ -21,6 +21,8 @@ struct GnbCliCommand
         UE_LIST,
         UE_COUNT,
         UE_RELEASE_REQ,
+        GNB_FULL_RESET,
+        GNB_RESET_STATUS,
     } present;
 
     // AMF_INFO
