@@ -12,8 +12,13 @@ inline std::string EncodeXer(const asn_TYPE_descriptor_t &desc, T *pdu)
 {
     auto res = asn_encode_to_new_buffer(nullptr, ATS_CANONICAL_XER, &desc, pdu);
 
-    if (res.buffer == nullptr || res.result.encoded < 0)
+    if (res.buffer == nullptr)
         return {};
+    if (res.result.encoded < 0)
+    {
+        free(res.buffer);
+        return {};
+    }
 
     std::string s{reinterpret_cast<char *>(res.buffer), reinterpret_cast<char *>(res.buffer) + res.result.encoded};
     free(res.buffer);
@@ -25,8 +30,13 @@ inline bool Encode(const asn_TYPE_descriptor_t &desc, T *pdu, ssize_t &encoded, 
 {
     auto res = asn_encode_to_new_buffer(nullptr, ATS_ALIGNED_CANONICAL_PER, &desc, pdu);
 
-    if (res.buffer == nullptr || res.result.encoded < 0)
+    if (res.buffer == nullptr)
         return false;
+    if (res.result.encoded < 0)
+    {
+        free(res.buffer);
+        return false;
+    }
 
     encoded = res.result.encoded;
     buffer = new uint8_t[encoded];

@@ -5,28 +5,22 @@ namespace nr::gnb
 
 // Does this AMF serve the GUAMI that allocated the given 5G-S-TMSI? The AMF Set ID and
 // AMF Pointer are exactly the part of the GUAMI a 5G-S-TMSI carries.
-static bool servesTmsi(const NgapAmfContext *amf, const GutiMobileIdentity &sTmsi)
+bool NgapTask::servesTmsi(const NgapAmfContext *amf, const GutiMobileIdentity &sTmsi)
 {
     for (const auto &served : amf->servedGuamiList)
     {
-        if (served == nullptr)
-            continue;
-
-        if (served->guami.amfSetId == sTmsi.amfSetId && served->guami.amfPointer == sTmsi.amfPointer)
+        if (served.guami.amfSetId == sTmsi.amfSetId && served.guami.amfPointer == sTmsi.amfPointer)
             return true;
     }
 
     return false;
 }
 
-static bool supportsSlice(const NgapAmfContext *amf, int32_t requestedSliceType)
+bool NgapTask::supportsSlice(const NgapAmfContext *amf, int32_t requestedSliceType)
 {
     for (const auto &plmnSupport : amf->plmnSupportList)
     {
-        if (plmnSupport == nullptr)
-            continue;
-
-        for (const auto &singleSlice : plmnSupport->sliceSupportList.slices)
+        for (const auto &singleSlice : plmnSupport.sliceSupportList.slices)
         {
             if (static_cast<int32_t>(singleSlice.sst) == requestedSliceType)
                 return true;

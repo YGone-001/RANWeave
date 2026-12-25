@@ -85,13 +85,13 @@ void NgapTask::sendNgapNonUe(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu)
     sendNgapNonUeAttempt(associatedAmf, pdu, 0);
 }
 
-void NgapTask::sendNgapNonUeAttempt(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu, int generation)
+bool NgapTask::prepareNgapNonUeAttempt(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu, NgapPreparedNonUe &prepared)
 {
     auto *amf = findAmfContext(associatedAmf);
     if (amf == nullptr)
     {
         asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
-        return;
+        return false;
     }
 
     char errorBuffer[1024];
@@ -101,36 +101,57 @@ void NgapTask::sendNgapNonUeAttempt(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu, i
     {
         m_logger->err("NGAP PDU ASN constraint validation failed");
         asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
-        return;
+        return false;
     }
 
     ssize_t encoded;
     uint8_t *buffer;
-    if (!ngap_encode::Encode(asn_DEF_ASN_NGAP_NGAP_PDU, pdu, encoded, buffer))
-        m_logger->err("NGAP APER encoding failed");
-    else
+    if (!ngap_encode::Encode(asn_DEF_ASN_NGAP_NGAP_PDU, pdu, encoded, buffer) || encoded <= 0 || buffer == nullptr)
     {
-        auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::SEND_MESSAGE);
-        msg->clientId = amf->ctxId;
-        // Carry the caller's immutable attempt token when provided (a late/old Reset ACK keeps its original generation
-        // and is therefore rejected by the SCTP send guard if the entry already belongs to a newer attempt).
-        msg->generation = generation != 0 ? generation : amf->generation;
-        msg->stream = 0;
-        msg->buffer = UniqueBuffer{buffer, static_cast<size_t>(encoded)};
-        m_base->sctpTask->push(std::move(msg));
-
-        if (m_base->nodeListener)
-        {
-            std::string xer = ngap_encode::EncodeXer(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
-            if (xer.length() > 0)
-            {
-                m_base->nodeListener->onSend(app::NodeType::GNB, m_base->config->name, app::NodeType::AMF, amf->amfName,
-                                             app::ConnectionType::NGAP, xer);
-            }
-        }
+        m_logger->err("NGAP APER encoding failed");
+        asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+        return false;
     }
 
+    prepared.buffer = UniqueBuffer{buffer, static_cast<size_t>(encoded)};
+    prepared.xer = ngap_encode::EncodeXer(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
     asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    return true;
+}
+
+bool NgapTask::enqueuePreparedNgapNonUeAttempt(int associatedAmf, NgapPreparedNonUe &&prepared, int generation)
+{
+    auto *amf = findAmfContext(associatedAmf);
+    if (amf == nullptr || prepared.buffer.size() == 0)
+        return false;
+
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::SEND_MESSAGE);
+    msg->clientId = amf->ctxId;
+    // Carry the caller's immutable attempt token when provided (a late/old response keeps its original generation and
+    // is therefore rejected by the SCTP send guard if the entry already belongs to a newer attempt).
+    msg->generation = generation != 0 ? generation : amf->generation;
+    msg->stream = 0;
+    msg->buffer = std::move(prepared.buffer);
+    if (!m_base->sctpTask->push(std::move(msg)))
+    {
+        m_logger->err("NGAP non-UE response was not accepted by the SCTP task queue");
+        return false;
+    }
+
+    if (m_base->nodeListener && !prepared.xer.empty())
+    {
+        m_base->nodeListener->onSend(app::NodeType::GNB, m_base->config->name, app::NodeType::AMF, amf->amfName,
+                                     app::ConnectionType::NGAP, prepared.xer);
+    }
+    return true;
+}
+
+void NgapTask::sendNgapNonUeAttempt(int associatedAmf, ASN_NGAP_NGAP_PDU *pdu, int generation)
+{
+    NgapPreparedNonUe prepared;
+    if (!prepareNgapNonUeAttempt(associatedAmf, pdu, prepared))
+        return;
+    enqueuePreparedNgapNonUeAttempt(associatedAmf, std::move(prepared), generation);
 }
 
 void NgapTask::sendNgapUeAssociated(int ueId, ASN_NGAP_NGAP_PDU *pdu)
@@ -317,7 +338,7 @@ void NgapTask::handleSctpMessage(int amfId, uint16_t stream, const UniqueBuffer 
             receiveDownlinkNasTransport(amf->ctxId, &value.choice.DownlinkNASTransport);
             break;
         case ASN_NGAP_InitiatingMessage__value_PR_AMFConfigurationUpdate:
-            receiveAmfConfigurationUpdate(amf->ctxId, &value.choice.AMFConfigurationUpdate);
+            receiveAmfConfigurationUpdate(amf->ctxId, amf->generation, stream, &value.choice.AMFConfigurationUpdate);
             break;
         case ASN_NGAP_InitiatingMessage__value_PR_OverloadStart:
             receiveOverloadStart(amf->ctxId, amf->generation, stream, &value.choice.OverloadStart);

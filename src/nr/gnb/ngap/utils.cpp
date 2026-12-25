@@ -78,7 +78,7 @@ void GuamiFromAsn_Ref(const ASN_NGAP_GUAMI_t &guami, Guami &target)
     PlmnFromAsn_Ref(guami.pLMNIdentity, target.plmn);
 }
 
-SingleSlice SliceSupportFromAsn(ASN_NGAP_SliceSupportItem &supportItem)
+SingleSlice SliceSupportFromAsn(const ASN_NGAP_SliceSupportItem &supportItem)
 {
     SingleSlice s{};
     s.sst = asn::GetOctet1(supportItem.s_NSSAI.sST);

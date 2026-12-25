@@ -4,12 +4,36 @@
 #include "utils.hpp"
 
 #include <algorithm>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include <nr/gnb/app/task.hpp>
 #include <nr/gnb/rrc/task.hpp>
 #include <nr/gnb/sctp/task.hpp>
 
 #include <asn/ngap/ASN_NGAP_AMFConfigurationUpdate.h>
+#include <asn/ngap/ASN_NGAP_AMFConfigurationUpdateAcknowledge.h>
+#include <asn/ngap/ASN_NGAP_CriticalityDiagnostics.h>
+#include <asn/ngap/ASN_NGAP_CriticalityDiagnostics-IE-List.h>
+#include <asn/ngap/ASN_NGAP_CriticalityDiagnostics-IE-Item.h>
+#include <asn/ngap/ASN_NGAP_TriggeringMessage.h>
+#include <asn/ngap/ASN_NGAP_TypeOfError.h>
+#include <asn/ngap/ASN_NGAP_AMFNameVisibleString.h>
+#include <asn/ngap/ASN_NGAP_AMFNameUTF8String.h>
+#include <asn/ngap/ASN_NGAP_Extended-AMFName.h>
+#include <asn/ngap/ASN_NGAP_PLMNIdentity.h>
+#include <asn/ngap/ASN_NGAP_PLMNSupportList.h>
+#include <asn/ngap/ASN_NGAP_RelativeAMFCapacity.h>
+#include <asn/ngap/ASN_NGAP_S-NSSAI.h>
+#include <asn/ngap/ASN_NGAP_SD.h>
+#include <asn/ngap/ASN_NGAP_SST.h>
+#include <asn/ngap/ASN_NGAP_ServedGUAMIList.h>
+#include <asn/ngap/ASN_NGAP_SliceSupportList.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToAddList.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToRemoveList.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToUpdateList.h>
 #include <asn/ngap/ASN_NGAP_AMFConfigurationUpdateFailure.h>
 #include <asn/ngap/ASN_NGAP_AMFName.h>
 #include <asn/ngap/ASN_NGAP_BroadcastPLMNItem.h>
@@ -55,45 +79,587 @@ static bool CellAccessTypeToRatInformation(ECellAccessType type, ASN_NGAP_RAT_In
     }
 }
 
-template <typename T>
-static void AssignDefaultAmfConfigs(NgapAmfContext *amf, T *msg)
+struct ConfigParseError
 {
-    auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMFName);
-    if (ie)
-        amf->amfName = asn::GetPrintableString(ie->AMFName);
+    NgapCause cause{};
+    const char *reason{};
+    std::optional<NgapConfigNotice> notice{};
+};
+
+static NgapAmfConfigSnapshot CaptureAmfConfig(const NgapAmfContext &amf)
+{
+    return NgapAmfConfigSnapshot{amf.amfName, amf.relativeCapacity, amf.servedGuamiList, amf.plmnSupportList};
+}
+
+static void CommitAmfConfig(NgapAmfContext &amf, NgapAmfConfigSnapshot &&snapshot)
+{
+    amf.amfName = std::move(snapshot.amfName);
+    amf.relativeCapacity = snapshot.relativeCapacity;
+    amf.servedGuamiList = std::move(snapshot.servedGuamiList);
+    amf.plmnSupportList = std::move(snapshot.plmnSupportList);
+}
+
+static bool AsnConstraintsHold(const asn_TYPE_descriptor_t &desc, const void *value)
+{
+    if (value == nullptr)
+        return false;
+    char errorBuffer[512];
+    size_t len = sizeof(errorBuffer);
+    return asn_check_constraints(&desc, value, errorBuffer, &len) == 0;
+}
+
+static std::string AsnStringValue(const OCTET_STRING_t &value)
+{
+    if (value.buf == nullptr || value.size == 0)
+        return {};
+    return std::string(reinterpret_cast<const char *>(value.buf), value.size);
+}
+
+// A PLMN identity is three BCD octets: MCC digits 0..9; a 3-digit MNC uses 0..9 in every nibble, and a 2-digit MNC
+// uses filler 0xF in the high nibble of octet 2 with 0..9 in octet 3. The ASN.1 constraint only checks SIZE(3).
+static bool PlmnOctetsAreSemantic(const ASN_NGAP_PLMNIdentity_t &value)
+{
+    if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_PLMNIdentity, &value) || value.size != 3 || value.buf == nullptr)
+        return false;
+    const uint8_t b0 = value.buf[0];
+    const uint8_t b1 = value.buf[1];
+    const uint8_t b2 = value.buf[2];
+    if ((b0 & 0x0f) > 9 || (b0 >> 4) > 9 || (b1 & 0x0f) > 9)
+        return false;
+    const uint8_t mncHigh = b1 >> 4;
+    if (mncHigh == 0x0f)
+        return (b2 & 0x0f) <= 9 && (b2 >> 4) <= 9;
+    return mncHigh <= 9 && (b2 & 0x0f) <= 9 && (b2 >> 4) <= 9;
+}
+
+template <typename Container>
+static std::optional<ConfigParseError> CheckNestedExtensions(const void *raw, std::initializer_list<long> rejectIds,
+                                                             std::initializer_list<long> ignoreIds,
+                                                             std::vector<NgapConfigNotice> *notices)
+{
+    if (raw == nullptr)
+        return std::nullopt;
+    const auto *container = reinterpret_cast<const Container *>(raw);
+    if (container->list.count < 0 || (container->list.count > 0 && container->list.array == nullptr))
+        return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message,
+                                "malformed nested extension container"};
+    for (int i = 0; i < container->list.count; ++i)
+    {
+        const auto *ext = container->list.array[i];
+        if (ext == nullptr)
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message,
+                                    "null nested extension"};
+        bool knownReject = false;
+        bool knownIgnore = false;
+        for (const long id : rejectIds)
+            knownReject = knownReject || ext->id == id;
+        for (const long id : ignoreIds)
+            knownIgnore = knownIgnore || ext->id == id;
+        if (knownReject)
+        {
+            if (ext->criticality != ASN_NGAP_Criticality_reject)
+                return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message,
+                                        "nested extension criticality does not match its definition"};
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "unsupported nested extension with reject criticality",
+                                    NgapConfigNotice{ext->id, ext->criticality}};
+        }
+        if (knownIgnore)
+        {
+            if (ext->criticality != ASN_NGAP_Criticality_ignore)
+                return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message,
+                                        "nested extension criticality does not match its definition"};
+            continue;
+        }
+        if (ext->criticality == ASN_NGAP_Criticality_reject)
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "unknown nested extension with reject criticality",
+                                    NgapConfigNotice{ext->id, ext->criticality}};
+        if (ext->criticality == ASN_NGAP_Criticality_notify)
+        {
+            if (notices != nullptr)
+                notices->push_back(NgapConfigNotice{ext->id, ext->criticality});
+        }
+    }
+    return std::nullopt;
+}
+
+static std::optional<ConfigParseError> ParseServedGuamiList(const ASN_NGAP_ServedGUAMIList_t &list,
+                                                           std::vector<ServedGuami> &out,
+                                                           std::vector<NgapConfigNotice> *notices = nullptr)
+{
+    if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_ServedGUAMIList, &list) || list.list.count < 1 || list.list.count > 256 ||
+        list.list.array == nullptr)
+        return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                "Served GUAMI List violates ASN.1 constraints"};
+    std::vector<ServedGuami> parsed;
+    parsed.reserve(static_cast<size_t>(list.list.count));
+    for (int i = 0; i < list.list.count; ++i)
+    {
+        const auto *item = list.list.array[i];
+        if (item == nullptr || !AsnConstraintsHold(asn_DEF_ASN_NGAP_ServedGUAMIItem, item))
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "Served GUAMI Item violates ASN.1 constraints"};
+        if (!PlmnOctetsAreSemantic(item->gUAMI.pLMNIdentity))
+            return ConfigParseError{NgapCause::Protocol_semantic_error, "invalid PLMN identity in Served GUAMI Item"};
+        ServedGuami served;
+        ngap_utils::GuamiFromAsn_Ref(item->gUAMI, served.guami);
+        if (item->backupAMFName != nullptr)
+        {
+            if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_AMFName, item->backupAMFName))
+                return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                        "Backup AMF Name violates ASN.1 constraints"};
+            served.backupAmfName = asn::GetPrintableString(*item->backupAMFName);
+        }
+        if (auto extError = CheckNestedExtensions<ASN_NGAP_ProtocolExtensionContainer_174P303>(
+                item->iE_Extensions, {}, {ASN_NGAP_ProtocolIE_ID_id_GUAMIType}, notices))
+            return extError;
+        parsed.push_back(std::move(served));
+    }
+    out = std::move(parsed);
+    return std::nullopt;
+}
+
+static std::optional<ConfigParseError> ParsePlmnSupportList(const ASN_NGAP_PLMNSupportList_t &list,
+                                                           std::vector<PlmnSupport> &out,
+                                                           std::vector<NgapConfigNotice> *notices = nullptr)
+{
+    if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_PLMNSupportList, &list) || list.list.count < 1 || list.list.count > 12 ||
+        list.list.array == nullptr)
+        return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                "PLMN Support List violates ASN.1 constraints"};
+    std::vector<PlmnSupport> parsed;
+    parsed.reserve(static_cast<size_t>(list.list.count));
+    for (int i = 0; i < list.list.count; ++i)
+    {
+        const auto *item = list.list.array[i];
+        if (item == nullptr || !AsnConstraintsHold(asn_DEF_ASN_NGAP_PLMNSupportItem, item))
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "PLMN Support Item violates ASN.1 constraints"};
+        if (!PlmnOctetsAreSemantic(item->pLMNIdentity))
+            return ConfigParseError{NgapCause::Protocol_semantic_error, "invalid PLMN identity in PLMN Support Item"};
+        PlmnSupport support;
+        ngap_utils::PlmnFromAsn_Ref(item->pLMNIdentity, support.plmn);
+
+        if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_SliceSupportList, &item->sliceSupportList) ||
+            item->sliceSupportList.list.count < 1 || item->sliceSupportList.list.count > 1024 ||
+            item->sliceSupportList.list.array == nullptr)
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "Slice Support List violates ASN.1 constraints"};
+        for (int j = 0; j < item->sliceSupportList.list.count; ++j)
+        {
+            const auto *sliceItem = item->sliceSupportList.list.array[j];
+            if (sliceItem == nullptr || !AsnConstraintsHold(asn_DEF_ASN_NGAP_SliceSupportItem, sliceItem) ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_S_NSSAI, &sliceItem->s_NSSAI) ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_SST, &sliceItem->s_NSSAI.sST) ||
+                sliceItem->s_NSSAI.sST.size != 1 || sliceItem->s_NSSAI.sST.buf == nullptr)
+                return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                        "Slice Support Item violates ASN.1 constraints"};
+            if (sliceItem->s_NSSAI.sD != nullptr &&
+                (!AsnConstraintsHold(asn_DEF_ASN_NGAP_SD, sliceItem->s_NSSAI.sD) ||
+                 sliceItem->s_NSSAI.sD->size != 3 || sliceItem->s_NSSAI.sD->buf == nullptr))
+                return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                        "S-NSSAI SD violates ASN.1 constraints"};
+            if (auto extError = CheckNestedExtensions<ASN_NGAP_ProtocolExtensionContainer_174P310>(
+                    sliceItem->s_NSSAI.iE_Extensions, {}, {}, notices))
+                return extError;
+            if (auto extError = CheckNestedExtensions<ASN_NGAP_ProtocolExtensionContainer_174P307>(
+                    sliceItem->iE_Extensions, {}, {}, notices))
+                return extError;
+            support.sliceSupportList.slices.push_back(ngap_utils::SliceSupportFromAsn(*sliceItem));
+        }
+        if (auto extError = CheckNestedExtensions<ASN_NGAP_ProtocolExtensionContainer_174P266>(
+                item->iE_Extensions,
+                {ASN_NGAP_ProtocolIE_ID_id_NPN_Support, ASN_NGAP_ProtocolIE_ID_id_ExtendedSliceSupportList},
+                {ASN_NGAP_ProtocolIE_ID_id_OnboardingSupport}, notices))
+            return extError;
+        parsed.push_back(std::move(support));
+    }
+    out = std::move(parsed);
+    return std::nullopt;
+}
+
+static std::optional<ConfigParseError> ParseExtendedAmfName(const ASN_NGAP_Extended_AMFName_t &ext,
+                                                            std::optional<std::string> &name,
+                                                            std::vector<NgapConfigNotice> *notices = nullptr)
+{
+    if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_Extended_AMFName, &ext))
+        return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                "Extended AMF Name violates ASN.1 constraints"};
+    if (auto extError = CheckNestedExtensions<ASN_NGAP_ProtocolExtensionContainer_174P83>(ext.iE_Extensions, {}, {}, notices))
+        return extError;
+    if (ext.aMFNameVisibleString != nullptr)
+    {
+        if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_AMFNameVisibleString, ext.aMFNameVisibleString) ||
+            ext.aMFNameVisibleString->size == 0 || ext.aMFNameVisibleString->buf == nullptr)
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "Extended AMF Name visible string violates ASN.1 constraints"};
+        // Extended-AMFName does not define a precedence between its two optional name forms; choose visible
+        // deterministically when both are present and disclose that local choice.
+        name = AsnStringValue(*ext.aMFNameVisibleString);
+        return std::nullopt;
+    }
+    if (ext.aMFNameUTF8String != nullptr)
+    {
+        if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_AMFNameUTF8String, ext.aMFNameUTF8String) ||
+            ext.aMFNameUTF8String->size == 0 || ext.aMFNameUTF8String->buf == nullptr)
+            return ConfigParseError{NgapCause::Protocol_abstract_syntax_error_reject,
+                                    "Extended AMF Name UTF-8 string violates ASN.1 constraints"};
+        name = AsnStringValue(*ext.aMFNameUTF8String);
+    }
+    return std::nullopt;
+}
+
+static int AmfConfigIeRank(long id)
+{
+    switch (id)
+    {
+    case ASN_NGAP_ProtocolIE_ID_id_AMFName: return 1;
+    case ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList: return 2;
+    case ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity: return 3;
+    case ASN_NGAP_ProtocolIE_ID_id_PLMNSupportList: return 4;
+    case ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToAddList: return 5;
+    case ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToRemoveList: return 6;
+    case ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToUpdateList: return 7;
+    case ASN_NGAP_ProtocolIE_ID_id_Extended_AMFName: return 8;
+    default: return 0;
+    }
+}
+
+static bool AssignDefaultAmfConfigs(NgapAmfContext *amf, ASN_NGAP_NGSetupResponse *msg)
+{
+    auto staged = CaptureAmfConfig(*amf);
+    const auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_Extended_AMFName);
+    std::optional<std::string> extendedName;
+    const bool hasExtended = ie != nullptr;
+    if (hasExtended)
+    {
+        if (ParseExtendedAmfName(ie->Extended_AMFName, extendedName))
+            return false;
+    }
+
+    if (auto *nameIe = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMFName))
+    {
+        if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_AMFName, &nameIe->AMFName))
+            return false;
+        if (!hasExtended)
+            staged.amfName = asn::GetPrintableString(nameIe->AMFName);
+    }
+    if (hasExtended && extendedName)
+        staged.amfName = *extendedName;
 
     ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity);
     if (ie)
-        amf->relativeCapacity = ie->RelativeAMFCapacity;
+    {
+        if (!AsnConstraintsHold(asn_DEF_ASN_NGAP_RelativeAMFCapacity, &ie->RelativeAMFCapacity))
+            return false;
+        staged.relativeCapacity = ie->RelativeAMFCapacity;
+    }
 
     ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList);
-    if (ie)
-    {
-        utils::ClearAndDelete(amf->servedGuamiList);
-
-        asn::ForeachItem(ie->ServedGUAMIList, [amf](ASN_NGAP_ServedGUAMIItem &item) {
-            auto servedGuami = new ServedGuami();
-            if (item.backupAMFName)
-                servedGuami->backupAmfName = asn::GetPrintableString(*item.backupAMFName);
-            ngap_utils::GuamiFromAsn_Ref(item.gUAMI, servedGuami->guami);
-            amf->servedGuamiList.push_back(servedGuami);
-        });
-    }
+    if (ie && ParseServedGuamiList(ie->ServedGUAMIList, staged.servedGuamiList))
+        return false;
 
     ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_PLMNSupportList);
-    if (ie)
-    {
-        utils::ClearAndDelete(amf->plmnSupportList);
+    if (ie && ParsePlmnSupportList(ie->PLMNSupportList, staged.plmnSupportList))
+        return false;
 
-        asn::ForeachItem(ie->PLMNSupportList, [amf](ASN_NGAP_PLMNSupportItem &item) {
-            auto plmnSupport = new PlmnSupport();
-            ngap_utils::PlmnFromAsn_Ref(item.pLMNIdentity, plmnSupport->plmn);
-            asn::ForeachItem(item.sliceSupportList, [plmnSupport](ASN_NGAP_SliceSupportItem &ssItem) {
-                plmnSupport->sliceSupportList.slices.push_back(ngap_utils::SliceSupportFromAsn(ssItem));
-            });
-            amf->plmnSupportList.push_back(plmnSupport);
-        });
+    CommitAmfConfig(*amf, std::move(staged));
+    return true;
+}
+
+static void FillCriticalityDiagnostics(ASN_NGAP_CriticalityDiagnostics_t &diag,
+                                        const std::vector<NgapConfigNotice> &notices)
+{
+    diag.procedureCode = asn::New<ASN_NGAP_ProcedureCode_t>();
+    *diag.procedureCode = ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate;
+    diag.triggeringMessage = asn::New<ASN_NGAP_TriggeringMessage_t>();
+    *diag.triggeringMessage = ASN_NGAP_TriggeringMessage_initiating_message;
+    diag.procedureCriticality = asn::New<ASN_NGAP_Criticality_t>();
+    *diag.procedureCriticality = ASN_NGAP_Criticality_reject;
+    auto *list = asn::New<ASN_NGAP_CriticalityDiagnostics_IE_List_t>();
+    for (const auto &notice : notices)
+    {
+        auto *item = asn::New<ASN_NGAP_CriticalityDiagnostics_IE_Item_t>();
+        item->iECriticality = notice.criticality;
+        item->iE_ID = notice.id;
+        item->typeOfError = ASN_NGAP_TypeOfError_not_understood;
+        asn::SequenceAdd(*list, item);
     }
+    diag.iEsCriticalityDiagnostics = list;
+}
+
+static ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs *MakeAckDiagnosticsIe(
+    const std::vector<NgapConfigNotice> &notices)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_CriticalityDiagnostics;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_CriticalityDiagnostics;
+    FillCriticalityDiagnostics(ie->value.choice.CriticalityDiagnostics, notices);
+    return ie;
+}
+
+static ASN_NGAP_AMFConfigurationUpdateFailureIEs *MakeFailureDiagnosticsIe(const NgapConfigNotice &notice)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateFailureIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_CriticalityDiagnostics;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_CriticalityDiagnostics;
+    FillCriticalityDiagnostics(ie->value.choice.CriticalityDiagnostics, {notice});
+    return ie;
+}
+
+bool NgapTask::stageAmfConfigurationUpdate(const NgapAmfContext &amf, ASN_NGAP_AMFConfigurationUpdate *msg,
+                                           NgapAmfConfigSnapshot &staged, NgapCause &cause, const char *&reason,
+                                           std::vector<NgapConfigNotice> &notices,
+                                           std::optional<NgapConfigNotice> &failureNotice)
+{
+    staged = CaptureAmfConfig(amf);
+    reason = nullptr;
+    notices.clear();
+    failureNotice.reset();
+    if (msg == nullptr)
+    {
+        cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+        reason = "null AMF Configuration Update message";
+        return false;
+    }
+    const auto &ies = msg->protocolIEs;
+    if (ies.list.count < 0 || (ies.list.count > 0 && ies.list.array == nullptr))
+    {
+        cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+        reason = "malformed protocol IE container";
+        return false;
+    }
+
+    int lastRank = 0;
+    bool tnlPresent = false;
+    bool hasExtendedName = false;
+    std::optional<std::string> extendedName;
+    std::optional<std::string> directName;
+
+    for (int i = 0; i < ies.list.count; ++i)
+    {
+        const auto *ie = ies.list.array[i];
+        if (ie == nullptr)
+        {
+            cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+            reason = "null protocol IE";
+            return false;
+        }
+
+        const int rank = AmfConfigIeRank(ie->id);
+        if (rank > 0)
+        {
+            if (rank <= lastRank)
+            {
+                cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                reason = "duplicate or out-of-order AMF Configuration Update IE";
+                return false;
+            }
+            lastRank = rank;
+        }
+
+        auto checkCriticality = [&](long expected) {
+            if (ie->criticality != expected)
+            {
+                cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                reason = "IE criticality does not match the AMF Configuration Update definition";
+                return false;
+            }
+            return true;
+        };
+
+        if (ie->id == ASN_NGAP_ProtocolIE_ID_id_AMFName)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_reject) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMFName ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_AMFName, &ie->value.choice.AMFName))
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "AMF Name IE is malformed";
+                }
+                return false;
+            }
+            directName = asn::GetPrintableString(ie->value.choice.AMFName);
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_reject) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_ServedGUAMIList)
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "Served GUAMI List IE is malformed";
+                }
+                return false;
+            }
+            if (auto parseError = ParseServedGuamiList(ie->value.choice.ServedGUAMIList, staged.servedGuamiList, &notices))
+            {
+                cause = parseError->cause;
+                reason = parseError->reason;
+                failureNotice = parseError->notice;
+                return false;
+            }
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_ignore) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_RelativeAMFCapacity ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_RelativeAMFCapacity, &ie->value.choice.RelativeAMFCapacity))
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "Relative AMF Capacity IE is malformed";
+                }
+                return false;
+            }
+            staged.relativeCapacity = ie->value.choice.RelativeAMFCapacity;
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_PLMNSupportList)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_reject) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_PLMNSupportList)
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "PLMN Support List IE is malformed";
+                }
+                return false;
+            }
+            if (auto parseError = ParsePlmnSupportList(ie->value.choice.PLMNSupportList, staged.plmnSupportList, &notices))
+            {
+                cause = parseError->cause;
+                reason = parseError->reason;
+                failureNotice = parseError->notice;
+                return false;
+            }
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToAddList)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_ignore) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMF_TNLAssociationToAddList ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_AMF_TNLAssociationToAddList,
+                                    &ie->value.choice.AMF_TNLAssociationToAddList))
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "AMF TNL Association to Add List IE is malformed";
+                }
+                return false;
+            }
+            tnlPresent = true;
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToRemoveList)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_ignore) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMF_TNLAssociationToRemoveList ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_AMF_TNLAssociationToRemoveList,
+                                    &ie->value.choice.AMF_TNLAssociationToRemoveList))
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "AMF TNL Association to Remove List IE is malformed";
+                }
+                return false;
+            }
+            tnlPresent = true;
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToUpdateList)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_ignore) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMF_TNLAssociationToUpdateList ||
+                !AsnConstraintsHold(asn_DEF_ASN_NGAP_AMF_TNLAssociationToUpdateList,
+                                    &ie->value.choice.AMF_TNLAssociationToUpdateList))
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "AMF TNL Association to Update List IE is malformed";
+                }
+                return false;
+            }
+            tnlPresent = true;
+        }
+        else if (ie->id == ASN_NGAP_ProtocolIE_ID_id_Extended_AMFName)
+        {
+            if (!checkCriticality(ASN_NGAP_Criticality_ignore) ||
+                ie->value.present != ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_Extended_AMFName)
+            {
+                if (reason == nullptr)
+                {
+                    cause = NgapCause::Protocol_abstract_syntax_error_falsely_constructed_message;
+                    reason = "Extended AMF Name IE is malformed";
+                }
+                return false;
+            }
+            hasExtendedName = true;
+            if (auto parseError = ParseExtendedAmfName(ie->value.choice.Extended_AMFName, extendedName, &notices))
+            {
+                cause = parseError->cause;
+                reason = parseError->reason;
+                failureNotice = parseError->notice;
+                return false;
+            }
+        }
+        else
+        {
+            // TS 38.413 §10.3.5: unknown reject rejects the procedure; ignore-and-notify continues and reports the
+            // unrecognized IE in Criticality Diagnostics; ignore continues silently.
+            if (ie->criticality == ASN_NGAP_Criticality_reject)
+            {
+                cause = NgapCause::Protocol_abstract_syntax_error_reject;
+                reason = "unknown protocol IE with reject criticality";
+                failureNotice = NgapConfigNotice{ie->id, ie->criticality};
+                return false;
+            }
+            if (ie->criticality == ASN_NGAP_Criticality_notify)
+                notices.push_back(NgapConfigNotice{ie->id, ie->criticality});
+        }
+    }
+
+    if (hasExtendedName)
+    {
+        // TS 38.413: when Extended AMF Name is included, the AMF Name IE shall be ignored.
+        if (extendedName)
+            staged.amfName = *extendedName;
+    }
+    else if (directName)
+        staged.amfName = *directName;
+
+    if (tnlPresent)
+    {
+        cause = NgapCause::Transport_unspecified;
+        reason = "AMF TNL Association add/remove/update is not supported";
+        return false;
+    }
+    return true;
+}
+
+bool NgapTask::publishAmfConfigUpdate(int amfId, int generation, NgapAmfConfigSnapshot &&staged,
+                                      NgapPreparedNonUe &&prepared)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr || generation == 0 || generation != amf->generation || amf->state != EAmfState::CONNECTED ||
+        !amf->ngapReady)
+        return false;
+
+    auto previous = CaptureAmfConfig(*amf);
+    CommitAmfConfig(*amf, std::move(staged));
+    if (!enqueuePreparedNgapNonUeAttempt(amfId, std::move(prepared), generation))
+    {
+        CommitAmfConfig(*amf, std::move(previous));
+        return false;
+    }
+    return true;
 }
 
 void NgapTask::handleAssociationSetup(int amfId, int ascId, int inCount, int outCount)
@@ -434,7 +1000,11 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
     cancelAmfTimer(amf->setupTimerId);
     cancelAmfTimer(amf->reconnectTimerId);
 
-    AssignDefaultAmfConfigs(amf, msg);
+    if (!AssignDefaultAmfConfigs(amf, msg))
+    {
+        m_logger->err("Ignoring malformed NG Setup Response for AMF[%d] (generation %d)", amfId, amf->generation);
+        return;
+    }
 
     amf->state = EAmfState::CONNECTED;
     amf->ngapReady = true;
@@ -527,7 +1097,8 @@ void NgapTask::sendErrorIndication(int amfId, NgapCause cause, int ueId)
         sendNgapNonUe(amfId, pdu);
 }
 
-void NgapTask::receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfigurationUpdate *msg)
+void NgapTask::receiveAmfConfigurationUpdate(int amfId, int generation, uint16_t stream,
+                                              ASN_NGAP_AMFConfigurationUpdate *msg)
 {
     m_logger->debug("AMF configuration update received");
 
@@ -535,46 +1106,79 @@ void NgapTask::receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfiguratio
     if (amf == nullptr)
         return;
 
-    bool tnlModified = false;
-
-    auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToAddList);
-    if (ie && ie->AMF_TNLAssociationToAddList.list.count > 0)
-        tnlModified = true;
-
-    ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToRemoveList);
-    if (ie && ie->AMF_TNLAssociationToRemoveList.list.count > 0)
-        tnlModified = true;
-
-    ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToUpdateList);
-    if (ie && ie->AMF_TNLAssociationToUpdateList.list.count > 0)
-        tnlModified = true;
-
-    // TODO: AMF TNL modification is not supported
-    if (tnlModified)
+    // A procedure on a non-UE association is owned by the current READY attempt on stream 0. A late/stale generation
+    // or a frame delivered despite ignoreStreamIds must not mutate the replacement association's configuration.
+    if (stream != 0)
     {
-        m_logger->err("TNL modification is not supported, rejecting AMF configuration update");
+        m_logger->warn("Ignoring AMF configuration update on stream %u for AMF[%d]", stream, amfId);
+        return;
+    }
+    if (generation == 0 || generation != amf->generation || amf->state != EAmfState::CONNECTED || !amf->ngapReady)
+    {
+        m_logger->warn("Ignoring AMF configuration update for AMF[%d] generation %d (current %d, state %d, ready %d)",
+                       amfId, generation, amf->generation, static_cast<int>(amf->state), amf->ngapReady);
+        return;
+    }
 
+    auto sendFailure = [&](NgapCause cause, const std::optional<NgapConfigNotice> &notice = std::nullopt) {
         auto *ieCause = asn::New<ASN_NGAP_AMFConfigurationUpdateFailureIEs>();
         ieCause->id = ASN_NGAP_ProtocolIE_ID_id_Cause;
         ieCause->criticality = ASN_NGAP_Criticality_ignore;
         ieCause->value.present = ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_Cause;
-        ngap_utils::ToCauseAsn_Ref(NgapCause::Transport_unspecified, ieCause->value.choice.Cause);
+        ngap_utils::ToCauseAsn_Ref(cause, ieCause->value.choice.Cause);
 
-        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateFailure>({ieCause});
-        sendNgapNonUe(amfId, pdu);
-    }
-    else
+        std::vector<ASN_NGAP_AMFConfigurationUpdateFailureIEs *> failureIes{ieCause};
+        if (notice)
+            failureIes.push_back(MakeFailureDiagnosticsIe(*notice));
+        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateFailure>(failureIes);
+        NgapPreparedNonUe prepared;
+        if (!prepareNgapNonUeAttempt(amfId, pdu, prepared))
+        {
+            m_logger->err("AMF configuration update Failure could not be encoded; no response queued");
+            return;
+        }
+        if (!enqueuePreparedNgapNonUeAttempt(amfId, std::move(prepared), generation))
+            m_logger->err("AMF configuration update Failure was not accepted by the SCTP task queue");
+    };
+
+    NgapAmfConfigSnapshot staged;
+    NgapCause cause = NgapCause::Protocol_unspecified;
+    const char *reason = nullptr;
+    std::vector<NgapConfigNotice> notices;
+    std::optional<NgapConfigNotice> failureNotice;
+    if (!stageAmfConfigurationUpdate(*amf, msg, staged, cause, reason, notices, failureNotice))
     {
-        AssignDefaultAmfConfigs(amf, msg);
-
-        auto *ieList = asn::New<ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs>();
-        ieList->id = ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationSetupList;
-        ieList->criticality = ASN_NGAP_Criticality_ignore;
-        ieList->value.present = ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_AMF_TNLAssociationSetupList;
-
-        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateAcknowledge>({ieList});
-        sendNgapNonUe(amfId, pdu);
+        m_logger->err("Rejecting AMF configuration update generation=%d: %s", generation,
+                      reason != nullptr ? reason : "invalid request");
+        sendFailure(cause, failureNotice);
+        return;
     }
+
+    // A metadata-only ACK has no mandatory or result-list IEs: TNL result lists stay absent, and Criticality
+    // Diagnostics is included only when an ignore-and-notify IE/extension was actually ignored. Validate/encode the
+    // response before publishing the staged values.
+    std::vector<ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs *> ackIes;
+    if (!notices.empty())
+        ackIes.push_back(MakeAckDiagnosticsIe(notices));
+    auto *ackPdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateAcknowledge>(ackIes);
+    NgapPreparedNonUe preparedAck;
+    if (!prepareNgapNonUeAttempt(amfId, ackPdu, preparedAck))
+    {
+        m_logger->err("AMF configuration update ACK could not be prepared; keeping previous metadata");
+        sendFailure(NgapCause::Protocol_unspecified);
+        return;
+    }
+
+    if (!publishAmfConfigUpdate(amfId, generation, std::move(staged), std::move(preparedAck)))
+    {
+        m_logger->err("AMF configuration update response was not queued; rolled back metadata for AMF[%d] generation=%d",
+                      amfId, generation);
+        return;
+    }
+
+    m_logger->info("AMF configuration update accepted for AMF[%d] generation=%d name=%s capacity=%lld guami=%zu plmn=%zu",
+                   amfId, generation, amf->amfName.c_str(), static_cast<long long>(amf->relativeCapacity),
+                   amf->servedGuamiList.size(), amf->plmnSupportList.size());
 }
 
 bool NgapTask::clearAmfOverloadPolicy(int amfId, const char *reason)

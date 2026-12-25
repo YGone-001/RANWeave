@@ -82,7 +82,7 @@ Json ToJson(const SctpAssociation &v)
 
 Json ToJson(const ServedGuami &v)
 {
-    return Json::Obj({{"guami", ToJson(v.guami)}, {"backup-amf", v.backupAmfName}});
+    return Json::Obj({{"guami", ToJson(v.guami)}, {"backup-amf", ::ToJson(v.backupAmfName)}});
 }
 
 Json ToJson(const Guami &v)

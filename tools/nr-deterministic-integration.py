@@ -66,8 +66,10 @@ GNB_RESET = ("gnb-full-reset",)
 GNB_PARTIAL = ("gnb-partial-reset", "gnb-partial-reset-control")
 # AMF Overload Start/Stop positive and no-Start/Stop control on the same single-AMF dual-UE full-bearer fixture.
 OVERLOAD = ("overload-start-stop", "overload-no-start-control")
+CONFIG_UPDATE = ("amf-config-update",)
+CONFIG_CONTROL = ("amf-config-update-control",)
 D10_ALL = (D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL + GNB_RESET + GNB_PARTIAL
-           + OVERLOAD)
+           + OVERLOAD + CONFIG_UPDATE + CONFIG_CONTROL)
 # R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
 AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
@@ -581,6 +583,40 @@ def _overload_kv(line):
     return fields
 
 
+
+def _amf_info_fields(text):
+    require("served-guami:" in text and "served-plmn:" in text,
+            f"amf-info output lacks served-guami/served-plmn sections: {text!r}")
+    head, served = text.split("served-guami:", 1)
+    served_raw, plmn_raw = served.split("served-plmn:", 1)
+    def one(raw, key):
+        found = re.findall(rf"(?m)^\s*{key}:\s*(.*?)\s*$", raw)
+        require(len(found) == 1, f"amf-info expected one {key}, saw {found!r} in {raw!r}")
+        return found[0]
+    def many(raw, key):
+        return [v.strip() for v in re.findall(rf"(?m)^\s*(?:-\s+)?{key}:\s*(.*?)\s*$", raw)]
+    def norm_null(values):
+        return [None if v == "null" else v for v in values]
+    return {
+        "name": one(head, "name"), "capacity": int(one(head, "capacity")),
+        "guami_plmns": many(served_raw, "plmn"),
+        "regions": [int(v, 0) for v in many(served_raw, "region-id")],
+        "sets": [int(v, 0) for v in many(served_raw, "set-id")],
+        "pointers": [int(v, 0) for v in many(served_raw, "pointer")],
+        "backups": norm_null(many(served_raw, "backup-amf")),
+        "support_plmns": many(plmn_raw, "plmn"),
+        "ssts": [int(v, 0) for v in many(plmn_raw, "sst")],
+        "sds": norm_null(many(plmn_raw, "sd")),
+    }
+
+
+def _require_amf_state(fields, name, capacity, guami_plmns, regions, sets, pointers, backups,
+                       support_plmns, ssts, sds, where):
+    expected = {"name": name, "capacity": capacity, "guami_plmns": guami_plmns, "regions": regions,
+                "sets": sets, "pointers": pointers, "backups": backups,
+                "support_plmns": support_plmns, "ssts": ssts, "sds": sds}
+    require(fields == expected, f"production amf-info mismatch {where}: got={fields!r} expected={expected!r}")
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
@@ -613,7 +649,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     # The gNB-initiated Full Reset is launched through the real management entry (nr-cli), so that scenario needs the
     # private CLI process table even though its UEs are driven by the peer (establish_via_cli stays false for it).
     enable_cli = (establish_via_cli or scenario in REGISTRATION_SCENARIOS or scenario in GNB_RESET
-                  or scenario in GNB_PARTIAL or scenario in OVERLOAD)
+                  or scenario in GNB_PARTIAL or scenario in OVERLOAD or scenario in CONFIG_UPDATE
+                  or scenario in CONFIG_CONTROL)
     if enable_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
         table = Path("/tmp/RANWEAVE.proc-table")
@@ -662,7 +699,16 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 "gnb-partial-reset": "gnb-partial-reset",
                 "gnb-partial-reset-control": "gnb-partial-reset-control",
                 "overload-start-stop": "overload-start-stop",
-                "overload-no-start-control": "overload-no-start-control"}.get(scenario, "control")
+                "overload-no-start-control": "overload-no-start-control",
+                "amf-config-update": "amf-config-update",
+                "amf-config-update-control": "amf-config-update-control"}.get(scenario, "control")
+        if scenario in CONFIG_UPDATE and binary == "nr-integration-peer":
+            environment["RANWEAVE_NR_CONFIG_UPDATE_FULL_HEX"] = _pycrate_overload_tool(
+                ["--encode-amf-config-update", "full"])
+            environment["RANWEAVE_NR_CONFIG_UPDATE_CAPACITY_HEX"] = _pycrate_overload_tool(
+                ["--encode-amf-config-update", "capacity"])
+            environment["RANWEAVE_NR_CONFIG_UPDATE_TNL_HEX"] = _pycrate_overload_tool(
+                ["--encode-amf-config-update", "tnl"])
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -713,7 +759,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # The gNB-initiated Full Reset drives the real gNB management entry, so its CLI must be enabled for that scenario
         # (do NOT pass -l/--disable-cmd). Every other scenario keeps the CLI disabled as before.
         gnb = start("nr-gnb", gnb_log.name,
-                    *(("-c", "gnb.yaml") if scenario in (*GNB_RESET, *GNB_PARTIAL, *OVERLOAD) else ("-l", "-c", "gnb.yaml")))
+                    *(("-c", "gnb.yaml") if scenario in (*GNB_RESET, *GNB_PARTIAL, *OVERLOAD, *CONFIG_UPDATE, *CONFIG_CONTROL) else ("-l", "-c", "gnb.yaml")))
         if scenario == "barred":
             wait_for(peer, peer_log, "NG-SETUP-HELD", 8)
             result = verify_barred()
@@ -747,7 +793,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     "gnb-partial-reset": "gnb-partial-reset",
                     "gnb-partial-reset-control": "gnb-partial-reset-control",
                     "overload-start-stop": "overload-start-stop",
-                    "overload-no-start-control": "overload-no-start-control"}.get(scenario, "control")
+                    "overload-no-start-control": "overload-no-start-control",
+                    "amf-config-update": "amf-config-update",
+                "amf-config-update-control": "amf-config-update-control"}.get(scenario, "control")
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
             ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
                 "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -759,6 +807,11 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     .replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", ""))
             (runtime / "ue2.yaml").write_text(ue_b + "rlsFullBearer: true\n")
             (runtime / "ue2.yaml").chmod(0o600)
+            if scenario in CONFIG_UPDATE + CONFIG_CONTROL:
+                for cfg_name in ("gnb.yaml", "ue.yaml", "ue2.yaml"):
+                    text = (runtime / cfg_name).read_text()
+                    text = re.sub(r"(?m)^(key|op):.*$", r"\1: 'REDACTED_SYNTHETIC_FIXTURE'", text)
+                    (output / f"sanitized-{cfg_name}").write_text(text)
             relay2 = cleanup.enter_context(Relay(output, scenario, True, runtime / "as-reference-ue2.key",
                                         build / "nr-integration-peer", bind=("127.0.0.5", 4997),
                                         wire_name="bearer-wire-ue2.json",
@@ -787,9 +840,99 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                                        f"out={proc.stdout!r} err={proc.stderr!r}")
                 return proc
 
-            if scenario != "overload-start-stop":
+            if scenario not in ("overload-start-stop", "amf-config-update", "amf-config-update-control"):
                 ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
 
+            if scenario == "amf-config-update-control":
+                # No-update control: A's pre protected probes are already received; capture production readback
+                # before allowing ordinary B registration, with no Configuration Update request or response.
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-CONTROL-PRE-READY ", 90)
+                pre_text = read_log(peer_log)
+                require("NR-N3-UPLINK" in pre_text and "a-pre-ul" in pre_text and
+                        "a-pre-dl" in pre_text, "config control pre-service A probes missing")
+                listing = _gnb_cli("-e", "amf-list").stdout
+                (output / "config-control-amf-list-before.txt").write_text(listing)
+                amf_match = re.search(r"id:\s*(\d+)", listing)
+                require(amf_match is not None, f"could not parse AMF id from amf-list: {listing!r}")
+                control_amf_id = amf_match.group(1)
+                before_yaml = _gnb_cli("-e", f"amf-info {control_amf_id}").stdout
+                (output / "config-control-amf-info-before.yaml").write_text(before_yaml)
+                before_fields = _amf_info_fields(before_yaml)
+                _require_amf_state(before_fields, "isolated-test-amf", 100,
+                                   ["999/70"], [1], [1], [1], [None], ["999/70"], [1], [None],
+                                   "before no-update control")
+                peer.stdin.write(b"0")
+                peer.stdin.flush()
+                ue_b_log = output / "ue2.log"
+                ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+                wait_for(peer, peer_log, "NR-DUAL-UE-B-READY ", 60)
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-CONTROL-COMPLETE ", 90)
+                after_yaml = _gnb_cli("-e", f"amf-info {control_amf_id}").stdout
+                (output / "config-control-amf-info-after.yaml").write_text(after_yaml)
+                after_fields = _amf_info_fields(after_yaml)
+                require(after_fields == before_fields,
+                        f"no-update control metadata changed: before={before_fields!r} after={after_fields!r}")
+                (output / "config-control-amf-info-comparison.json").write_text(json.dumps({
+                    "before": before_fields, "after": after_fields, "equal": True,
+                    "note": "same nr-cli amf-info readback fields before and after ordinary B access; no config update",
+                }, indent=2) + "\n")
+            if scenario == "amf-config-update":
+                # Production AMF Configuration Update positive. The peer sends independently Pycrate-encoded full,
+                # capacity-only and unsupported TNL-bearing updates; production gNB ACKs/Fails on the same association,
+                # and the harness verifies actual nr-cli amf-info readback before allowing each next phase.
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-PRE-READY ", 90)
+                pre_text = read_log(peer_log)
+                require("NR-N3-UPLINK" in pre_text and "a-pre-ul" in pre_text and
+                        "a-pre-dl" in pre_text, "config update pre-service A protected probes missing")
+                listing = _gnb_cli("-e", "amf-list").stdout
+                (output / "config-amf-list-before.txt").write_text(listing)
+                amf_match = re.search(r"id:\s*(\d+)", listing)
+                require(amf_match is not None, f"could not parse AMF id from amf-list: {listing!r}")
+                config_amf_id = amf_match.group(1)
+                before_yaml = _gnb_cli("-e", f"amf-info {config_amf_id}").stdout
+                (output / "config-amf-info-before.yaml").write_text(before_yaml)
+                _require_amf_state(_amf_info_fields(before_yaml), "isolated-test-amf", 100,
+                                   ["999/70"], [1], [1], [1], [None], ["999/70"], [1], [None],
+                                   "before any AMF Configuration Update")
+                peer.stdin.write(b"0")
+                peer.stdin.flush()
+                # Causal handshake 1: peer already received ACK for full update; capture production readback.
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-AFTER-FULL ", 30)
+                after_full_yaml = _gnb_cli("-e", f"amf-info {config_amf_id}").stdout
+                (output / "config-amf-info-after-full.yaml").write_text(after_full_yaml)
+                _require_amf_state(_amf_info_fields(after_full_yaml), "config-amf", 100,
+                                   ["999/70", "310/260"], [1, 2], [1, 300], [1, 12], [None, "backup-amf"],
+                                   ["999/70", "310/260"], [1, 2, 7], [None, "0x010203", None],
+                                   "after full metadata update and actual ACK")
+                peer.stdin.write(b"1")
+                peer.stdin.flush()
+                # Causal handshake 2: capacity-only update ACK consumed; lists/scalars omitted must remain exact.
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-AFTER-CAPACITY ", 30)
+                after_cap_yaml = _gnb_cli("-e", f"amf-info {config_amf_id}").stdout
+                (output / "config-amf-info-after-capacity.yaml").write_text(after_cap_yaml)
+                _require_amf_state(_amf_info_fields(after_cap_yaml), "config-amf", 42,
+                                   ["999/70", "310/260"], [1, 2], [1, 300], [1, 12], [None, "backup-amf"],
+                                   ["999/70", "310/260"], [1, 2, 7], [None, "0x010203", None],
+                                   "after capacity-only update and actual ACK")
+                peer.stdin.write(b"2")
+                peer.stdin.flush()
+                # Causal handshake 3: unsupported TNL Failure actually received; readback must be last accepted state.
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-READY-FOR-B ", 30)
+                after_fail_yaml = _gnb_cli("-e", f"amf-info {config_amf_id}").stdout
+                (output / "config-amf-info-after-failure.yaml").write_text(after_fail_yaml)
+                _require_amf_state(_amf_info_fields(after_fail_yaml), "config-amf", 42,
+                                   ["999/70", "310/260"], [1, 2], [1, 300], [1, 12], [None, "backup-amf"],
+                                   ["999/70", "310/260"], [1, 2, 7], [None, "0x010203", None],
+                                   "after unsupported TNL rejection")
+                require("tnl-should-not-apply" not in after_fail_yaml, "TNL-proposed name leaked into state")
+                (output / "config-tnl-should-not-apply.txt").write_text("tnl-should-not-apply\n")
+                peer.stdin.write(b"b")
+                peer.stdin.flush()
+                # Start the second real independent UE process only after accepted readback + explicit Failure.
+                ue_b_log = output / "ue2.log"
+                ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+                wait_for(peer, peer_log, "NR-DUAL-UE-B-READY ", 60)
+                wait_for(peer, peer_log, "NR-DUAL-CONFIG-COMPLETE ", 90)
             if scenario == "overload-start-stop":
                 # Positive AMF Overload Start/Stop. Order is enforced causally by real protocol/log receipts and stdin
                 # handshakes, never by fixed sleeps:
@@ -1099,7 +1242,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                            "gnb-partial-reset": "NR-DUAL-UE-GNB-PARTIAL-RESET-COMPLETE",
                            "gnb-partial-reset-control": "NR-DUAL-UE-GNB-PARTIAL-CONTROL-COMPLETE",
                            "overload-start-stop": "NR-DUAL-OVERLOAD-COMPLETE",
-                           "overload-no-start-control": "NR-DUAL-UE-OVERLOAD-CONTROL-COMPLETE"}[mode]
+                           "overload-no-start-control": "NR-DUAL-UE-OVERLOAD-CONTROL-COMPLETE",
+                           "amf-config-update": "NR-DUAL-CONFIG-COMPLETE",
+                           "amf-config-update-control": "NR-DUAL-CONFIG-CONTROL-COMPLETE"}[mode]
             wait_for(peer, peer_log, done_marker, 150)
             text = read_log(peer_log)
             require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
@@ -1516,6 +1661,290 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 }, indent=2) + "\n")
                 print(f"RANWEAVE-NR-GNB-PARTIAL-CONTROL-PROTECTION-BOUND payloads={','.join(bound_all)}",
                       flush=True)
+            elif mode == "amf-config-update-control":
+                gnb_text = read_log(gnb_log)
+                ue_a_text = read_log(output / "ue.log")
+                ue_b_text = read_log(ue_b_log)
+                require(gnb_text.count("NG Setup procedure is successful") == 1,
+                        "no-update control did not keep exactly one NG Setup on the same association")
+                require("Association terminated" not in gnb_text,
+                        "no-update control terminated/recreated the N2 association")
+                require("NG Reset" not in gnb_text and "gNB-initiated Partial" not in gnb_text and
+                        "gNB-initiated Full" not in gnb_text,
+                        "no-update control unexpectedly performed an NG Reset")
+                require("AMF configuration update" not in gnb_text,
+                        "no-update control unexpectedly logged an AMF configuration update exchange")
+                require(gnb_text.count("AMF overload start accepted") == 0 and
+                        "AMF overload stop cleared" not in gnb_text,
+                        "no-update control unexpectedly touched Overload policy")
+                require(ue_a_text.count("Initial Registration is successful") == 1 and
+                        ue_b_text.count("Initial Registration is successful") == 1,
+                        "no-update control did not keep A once and register B exactly once")
+                require(relay.capture_generation == 0 and relay2.capture_generation == 0,
+                        "no-update control changed a UE capture generation")
+                require(len(_peer_records(text, ("NG-SETUP",))) == 1,
+                        "no-update control did not keep exactly one peer NG Setup")
+                require(not any(m.startswith("NR-DUAL-CONFIG-RESULT") for m in text.splitlines()),
+                        "no-update control unexpectedly contains a configuration-update result")
+
+                a_ready_line = _overload_marker(read_log(peer_log), "NR-DUAL-UE-A-READY ")
+                am = re.search(r"ran=(\d+) amf=(\d+) stream=(\d+) ul-teid=(\d+) dl-teid=(\d+)", a_ready_line)
+                require(am is not None, f"cannot parse control A-ready marker: {a_ready_line!r}")
+                ran_a, amf_a, stream_a, ul_teid_a, dl_teid_a = (int(x) for x in am.groups())
+                pre_line = _overload_marker(text, "NR-DUAL-CONFIG-CONTROL-PRE-READY ")
+                pm = re.search(r"NR-DUAL-CONFIG-CONTROL-PRE-READY A=(\S+) B=absent hasB=0 "
+                               r"(count=1\|\S+) (local=\S+ peer=\S+)", pre_line)
+                require(pm is not None, f"malformed control pre-ready marker: {pre_line!r}")
+                a_resource_before, pre_digest, endpoints = pm.group(1), pm.group(2), pm.group(3)
+                complete_line = _overload_marker(text, "NR-DUAL-CONFIG-CONTROL-COMPLETE ")
+                cm = re.search(
+                    r"NR-DUAL-CONFIG-CONTROL-COMPLETE ranA=(\d+) amfA=(\d+) streamA=(\d+) ulTeidA=(\d+) "
+                    r"dlTeidA=(\d+) ranB=(\d+) amfB=(\d+) streamB=(\d+) ulTeidB=(\d+) dlTeidB=(\d+) "
+                    r"A=(\S+) (count=2\|\S+) (local=\S+ peer=\S+) concurrency=timesliced", complete_line)
+                require(cm is not None, f"malformed control complete marker: {complete_line!r}")
+                (c_ran_a, c_amf_a, c_stream_a, c_ul_a, c_dl_a, c_ran_b, c_amf_b, c_stream_b,
+                 c_ul_b, c_dl_b) = (int(x) for x in cm.groups()[:10])
+                c_a_resource, c_digest, c_endpoints = cm.group(11), cm.group(12), cm.group(13)
+                require((c_ran_a, c_amf_a, c_stream_a, c_ul_a, c_dl_a) ==
+                        (ran_a, amf_a, stream_a, ul_teid_a, dl_teid_a),
+                        "no-update control A identifiers changed from A-ready")
+                require(c_a_resource == a_resource_before and c_endpoints == endpoints and
+                        c_digest.startswith("count=2|") and "amf=301;" in c_digest and "amf=302;" in c_digest,
+                        "no-update control did not preserve A and add fresh B in peer resource table")
+                require(c_amf_b == 302 and c_ran_b != c_ran_a and c_stream_b != 0 and
+                        (c_ul_b, c_dl_b) != (c_ul_a, c_dl_a),
+                        "no-update control B lacks distinct fresh NGAP/resource identity")
+                b_line = _overload_marker(text, "NR-DUAL-CONFIG-CONTROL-B-READY ")
+                bm = re.search(r"ran=(\d+) amf=(\d+) stream=(\d+) ul-teid=(\d+) dl-teid=(\d+) fresh-lifecycle=1",
+                               b_line)
+                require(bm is not None and tuple(int(x) for x in bm.groups()) ==
+                        (c_ran_b, c_amf_b, c_stream_b, c_ul_b, c_dl_b),
+                        "no-update control B marker does not match accepted fresh lifecycle")
+                resources_line = _overload_marker(text, "NR-DUAL-CONFIG-CONTROL-PEER-RESOURCES ")
+                rv = _overload_kv(resources_line)
+                require(rv.get("A") == a_resource_before and rv.get("B") == "fresh" and
+                        rv.get("count", "").startswith("2|") and resources_line.endswith(c_digest),
+                        "no-update control peer resource preservation marker mismatch")
+
+                for name in ("config-control-amf-info-before.yaml", "config-control-amf-info-after.yaml",
+                             "config-control-amf-info-comparison.json"):
+                    require((output / name).exists() and (output / name).stat().st_size > 0,
+                            f"missing no-update control readback artifact {name}")
+                comparison = json.loads((output / "config-control-amf-info-comparison.json").read_text())
+                require(comparison.get("equal") is True and comparison.get("before") == comparison.get("after"),
+                        f"no-update control production readback mismatch: {comparison!r}")
+
+                sessions = _sessions_by_teid(text)
+                sess_a = sessions.get((c_ul_a, c_dl_a))
+                sess_b = sessions.get((c_ul_b, c_dl_b))
+                require(sess_a is not None and sess_b is not None and
+                        sess_a["psi"] == 1 and sess_b["psi"] == 1,
+                        "no-update control missing real PSI1 mappings for A or B")
+                n3 = _n3_records_by_payload(text)
+                a_expected = ("a-pre-ul", "a-pre-dl", "a-post-ul", "a-post-dl")
+                b_expected = ("b-post-ul", "b-post-dl")
+                require(set(n3) == set(a_expected + b_expected),
+                        f"no-update control N3 payload set mismatch: {sorted(n3)}")
+                a_e, a_eps, a_drbs = _bind_ue_lifecycle(
+                    relay.data, runtime / "as-reference.key", 0, "control A", a_expected, n3,
+                    sess_a, "10.70.1.2", "10.70.1.9")
+                b_e, b_eps, b_drbs = _bind_ue_lifecycle(
+                    relay2.data, runtime / "as-reference-ue2.key", 0, "control B", b_expected, n3,
+                    sess_b, "10.71.1.2", "10.71.1.9")
+                a_summary = _validate_single_bearer_unchanged(relay.data, 0, "control A")
+                b_summary = _validate_single_bearer_unchanged(relay2.data, 0, "control B")
+                bound_all = [e["payload"] for e in a_e + b_e]
+                (output / "config-control-protection-bind.json").write_text(json.dumps({
+                    "mode": "amf-config-update-control", "scenario": scenario, "run_id": run_id,
+                    "config_update_exchange": False,
+                    "readback_before": comparison["before"], "readback_after": comparison["after"],
+                    "readback_equal": True,
+                    "A": {"capture_generation": 0, "radio_epochs": a_eps, "drb_ids": a_drbs,
+                          "session": sess_a, "ran": c_ran_a, "amf": c_amf_a, "stream": c_stream_a,
+                          "preservation": a_summary, "bindings": a_e},
+                    "B": {"capture_generation": 0, "radio_epochs": b_eps, "drb_ids": b_drbs,
+                          "session": sess_b, "ran": c_ran_b, "amf": c_amf_b, "stream": c_stream_b,
+                          "preservation": b_summary, "bindings": b_e},
+                    "resources": {"pre_digest": pre_digest, "after_digest": c_digest,
+                                  "A_Before": a_resource_before, "A_after": c_a_resource,
+                                  "A_preserved": c_a_resource == a_resource_before, "B_fresh": True},
+                    "same_association": {"ng_setup_success_count": 1, "association_terminated": False,
+                                         "reset": False, "endpoints": endpoints},
+                    "bound_payloads": bound_all,
+                }, indent=2) + "\n")
+                print(f"RANWEAVE-NR-CONFIG-CONTROL-PROTECTION-BOUND payloads={','.join(bound_all)} "
+                      f"A_gen=0 B_gen=0 same_association=1", flush=True)
+            elif mode == "amf-config-update":
+                gnb_text = read_log(gnb_log)
+                ue_a_text = read_log(output / "ue.log")
+                ue_b_text = read_log(ue_b_log)
+                require(gnb_text.count("NG Setup procedure is successful") == 1,
+                        "config positive did not keep exactly one NG Setup on the same association")
+                require("Association terminated" not in gnb_text,
+                        "config positive terminated/recreated the N2 association")
+                require("NG Reset" not in gnb_text and "gNB-initiated Partial" not in gnb_text and
+                        "gNB-initiated Full" not in gnb_text,
+                        "config positive unexpectedly performed an NG Reset")
+                require(gnb_text.count("AMF configuration update accepted for AMF[") == 2,
+                        f"expected exactly two accepted AMF configuration updates, log={gnb_text!r}")
+                require(gnb_text.count("Rejecting AMF configuration update generation=") == 1,
+                        "expected exactly one rejected unsupported TNL configuration update")
+                require("AMF configuration update ACK could not be prepared" not in gnb_text and
+                        "AMF configuration update response was not queued" not in gnb_text and
+                        "AMF configuration update Failure could not be encoded" not in gnb_text and
+                        "AMF configuration update Failure was not accepted" not in gnb_text,
+                        "production config response preparation/queue failure occurred")
+                require(gnb_text.count("AMF overload start accepted") == 0 and
+                        "AMF overload stop cleared" not in gnb_text,
+                        "config positive touched Overload policy")
+                require(ue_a_text.count("Initial Registration is successful") == 1 and
+                        ue_b_text.count("Initial Registration is successful") == 1,
+                        "config positive did not keep A once and register B exactly once")
+                require(relay.capture_generation == 0 and relay2.capture_generation == 0,
+                        "config update interval changed a UE capture generation")
+                require(len(_peer_records(text, ("NG-SETUP",))) == 1,
+                        "config positive did not keep exactly one peer NG Setup")
+
+                # Parse synchronized peer markers produced after actual peer outcome receipt and A probes.
+                a_ready_line = _overload_marker(read_log(peer_log), "NR-DUAL-UE-A-READY ")
+                am = re.search(r"ran=(\d+) amf=(\d+) stream=(\d+) ul-teid=(\d+) dl-teid=(\d+)", a_ready_line)
+                require(am is not None, f"cannot parse config A-ready marker: {a_ready_line!r}")
+                ran_a, amf_a, stream_a, ul_teid_a, dl_teid_a = (int(x) for x in am.groups())
+                pre_line = _overload_marker(text, "NR-DUAL-CONFIG-PRE-READY ")
+                pm = re.search(r"NR-DUAL-CONFIG-PRE-READY A=(\S+) B=absent hasB=0 "
+                               r"(count=1\|\S+) (local=\S+ peer=\S+)", pre_line)
+                require(pm is not None, f"malformed config pre-ready marker: {pre_line!r}")
+                a_resource_before, pre_digest, endpoints = pm.group(1), pm.group(2), pm.group(3)
+                results = _peer_records(text, ("NR-DUAL-CONFIG-RESULT",))
+                require(len(results) == 3, f"expected exactly 3 config exchange results, saw {len(results)}")
+                expected_phases = [("full", "success"), ("capacity", "success"), ("tnl_failure", "failure")]
+                exchanges = []
+                for (_marker, fields, line) in results:
+                    phase = fields.get("phase")
+                    require((phase, fields.get("outcome")) in expected_phases,
+                            f"unexpected config result marker: {line!r}")
+                    require(fields.get("procedure") == "0" and fields.get("stream") == "0" and
+                            fields.get("amf") == str(amf_a) and
+                            f"local={fields.get('local')} peer={fields.get('peer')}" == endpoints,
+                            f"config result is not source-bound to the accepted stream0/owner association: {line!r}")
+                    exchanges.append((phase, fields))
+                require([x[0] for x in exchanges] == [x[0] for x in expected_phases],
+                        "config exchange result order is not full -> capacity -> tnl_failure")
+                probes = _peer_records(text, ("NR-DUAL-CONFIG-A-PROBE",))
+                require(len(probes) == 3 and [v.get("phase") for _, v, _ in probes] ==
+                        ["after-update1", "after-update2", "after-failure"],
+                        f"config A probe phases missing or wrong: {probes!r}")
+                for _marker, fields, line in probes:
+                    require(fields.get("A") == a_resource_before and fields.get("count") == "1" and
+                            fields.get("B") == "absent" and fields.get("hasB") == "0" and
+                            fields.get("inboundPending") == "0" and
+                            f"local={fields.get('local')} peer={fields.get('peer')}" == endpoints,
+                            f"config A probe did not preserve exact A resource and endpoints: {line!r}")
+                # Each probe line has the digest as a standalone token; verify it equals the pre digest directly.
+                probe_lines = [ln for ln in text.splitlines() if ln.startswith("NR-DUAL-CONFIG-A-PROBE ")]
+                for ln in probe_lines:
+                    require(f" {pre_digest} " in ln, f"A probe digest changed from pre baseline: {ln!r}")
+
+                # Required production readback YAML files were verified mid-run with causal handshakes.
+                for name in ("config-amf-info-before.yaml", "config-amf-info-after-full.yaml",
+                             "config-amf-info-after-capacity.yaml", "config-amf-info-after-failure.yaml"):
+                    require((output / name).exists() and (output / name).stat().st_size > 0,
+                            f"missing production nr-cli readback {name}")
+
+                # Independent Pycrate verification of actual independently encoded requests and actual peer-received
+                # ACK/Failure wire bytes (no same-library round-trip substitution).
+                py_cfg = []
+                pycrate_by_phase = {}
+                for (phase, fields), expected_hex_cmd in zip(exchanges, ("full", "capacity", "tnl")):
+                    req_hex = fields["req"].lower()
+                    resp_hex = fields["resp"].lower()
+                    expected_req = _pycrate_overload_tool(["--encode-amf-config-update", expected_hex_cmd]).lower()
+                    require(req_hex == expected_req,
+                            f"peer-sent {phase} request hex differs from independently encoded fixture request")
+                    kind = "tnl" if phase == "tnl_failure" else phase
+                    outcome = "failure" if phase == "tnl_failure" else "success"
+                    (output / f"config-{phase}-request.hex").write_text(req_hex + "\n")
+                    (output / f"config-{phase}-response.hex").write_text(resp_hex + "\n")
+                    verify = _pycrate_overload_tool([
+                        "--verify-amf-config", "--config-kind", kind, "--request-hex", req_hex,
+                        "--response-hex", resp_hex, "--expected-outcome", outcome])
+                    require(verify["pass"], f"independent Pycrate {phase} verification failed: {verify}")
+                    pycrate_by_phase[phase] = verify
+                    py_cfg.append({"phase": phase, "request_hex": req_hex, "response_hex": resp_hex,
+                                   "verification": verify})
+                (output / "config-pycrate-wire-verify.json").write_text(json.dumps({
+                    "tool": "tools/nr_partial_reset_aper_pycrate.py", "exchanges": py_cfg,
+                    "note": "requests independently encoded by Pycrate and sent through peer SCTP; responses are "
+                            "actual peer-received production wire bytes decoded by the same independent Pycrate",
+                }, indent=2) + "\n")
+
+                complete_line = _overload_marker(text, "NR-DUAL-CONFIG-COMPLETE ")
+                cm = re.search(
+                    r"NR-DUAL-CONFIG-COMPLETE ranA=(\d+) amfA=(\d+) streamA=(\d+) ulTeidA=(\d+) "
+                    r"dlTeidA=(\d+) ranB=(\d+) amfB=(\d+) streamB=(\d+) ulTeidB=(\d+) dlTeidB=(\d+) "
+                    r"A=(\S+) (count=2\|\S+) (local=\S+ peer=\S+) concurrency=timesliced", complete_line)
+                require(cm is not None, f"malformed config complete marker: {complete_line!r}")
+                (c_ran_a, c_amf_a, c_stream_a, c_ul_a, c_dl_a, c_ran_b, c_amf_b, c_stream_b,
+                 c_ul_b, c_dl_b) = (int(x) for x in cm.groups()[:10])
+                c_a_resource, c_digest, c_endpoints = cm.group(11), cm.group(12), cm.group(13)
+                require((c_ran_a, c_amf_a, c_stream_a, c_ul_a, c_dl_a) ==
+                        (ran_a, amf_a, stream_a, ul_teid_a, dl_teid_a),
+                        "config complete A identifiers changed from A-ready")
+                require(c_a_resource == a_resource_before and f"local=" in endpoints and
+                        c_endpoints == endpoints and c_digest.startswith("count=2|") and
+                        "amf=301;" in c_digest and "amf=302;" in c_digest,
+                        "config complete endpoints/resource table did not preserve A and add fresh B")
+                require(c_amf_b == 302 and c_ran_b != c_ran_a and c_stream_b != 0 and
+                        (c_ul_b, c_dl_b) != (c_ul_a, c_dl_a),
+                        "config update B lacks a distinct fresh accepted NGAP/resource identity")
+                b_line = _overload_marker(text, "NR-DUAL-CONFIG-B-READY ")
+                bm = re.search(r"ran=(\d+) amf=(\d+) stream=(\d+) ul-teid=(\d+) dl-teid=(\d+) fresh-lifecycle=1",
+                               b_line)
+                require(bm is not None and tuple(int(x) for x in bm.groups()) ==
+                        (c_ran_b, c_amf_b, c_stream_b, c_ul_b, c_dl_b),
+                        "config B marker does not match accepted fresh resource lifecycle")
+
+                sessions = _sessions_by_teid(text)
+                sess_a = sessions.get((c_ul_a, c_dl_a))
+                sess_b = sessions.get((c_ul_b, c_dl_b))
+                require(sess_a is not None and sess_b is not None and
+                        sess_a["psi"] == 1 and sess_b["psi"] == 1,
+                        "config positive missing real PSI1 mappings for A or B")
+                n3 = _n3_records_by_payload(text)
+                a_expected = ("a-pre-ul", "a-pre-dl", "a-mid1-ul", "a-mid1-dl", "a-mid2-ul", "a-mid2-dl",
+                              "a-mid3-ul", "a-mid3-dl", "a-post-ul", "a-post-dl")
+                b_expected = ("b-post-ul", "b-post-dl")
+                require(set(n3) == set(a_expected + b_expected),
+                        f"config positive N3 payload set mismatch: {sorted(n3)}")
+                a_e, a_eps, a_drbs = _bind_ue_lifecycle(
+                    relay.data, runtime / "as-reference.key", 0, "config A", a_expected, n3,
+                    sess_a, "10.70.1.2", "10.70.1.9")
+                b_e, b_eps, b_drbs = _bind_ue_lifecycle(
+                    relay2.data, runtime / "as-reference-ue2.key", 0, "config B", b_expected, n3,
+                    sess_b, "10.71.1.2", "10.71.1.9")
+                a_summary = _validate_single_bearer_unchanged(relay.data, 0, "config A")
+                b_summary = _validate_single_bearer_unchanged(relay2.data, 0, "config B")
+                bound_all = [e["payload"] for e in a_e + b_e]
+                (output / "config-protection-bind.json").write_text(json.dumps({
+                    "mode": "amf-config-update", "scenario": scenario, "run_id": run_id,
+                    "exchanges": pycrate_by_phase,
+                    "exact_readback_handshakes": ["after-full", "after-capacity", "after-failure"],
+                    "A": {"capture_generation": 0, "radio_epochs": a_eps, "drb_ids": a_drbs,
+                          "session": sess_a, "ran": c_ran_a, "amf": c_amf_a, "stream": c_stream_a,
+                          "preservation": a_summary, "bindings": a_e},
+                    "B": {"capture_generation": 0, "radio_epochs": b_eps, "drb_ids": b_drbs,
+                          "session": sess_b, "ran": c_ran_b, "amf": c_amf_b, "stream": c_stream_b,
+                          "preservation": b_summary, "bindings": b_e},
+                    "resources": {"pre_digest": pre_digest, "after_digest": c_digest,
+                                  "A_Before": a_resource_before, "A_after": c_a_resource,
+                                  "A_preserved": c_a_resource == a_resource_before, "B_fresh": True},
+                    "same_association": {"ng_setup_success_count": 1, "association_terminated": False,
+                                         "reset": False, "endpoints": endpoints,
+                                         "stream": 0, "ngap_generations": pycrate_by_phase},
+                    "bound_payloads": bound_all,
+                }, indent=2) + "\n")
+                print(f"RANWEAVE-NR-CONFIG-PROTECTION-BOUND payloads={','.join(bound_all)} "
+                      f"A_gen=0 B_gen=0 same_association=1", flush=True)
             elif mode == "overload-start-stop":
                 gnb_text = read_log(gnb_log)
                 ue_a_text = read_log(output / "ue.log")

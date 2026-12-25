@@ -1,11 +1,37 @@
 #include <ext/doctest/doctest.h>
 
 #include <memory>
+#include <iostream>
 #include <tuple>
 #include <unordered_map>
 #include <unistd.h>
 
 #include <asn/ngap/ASN_NGAP_AMF-UE-NGAP-ID.h>
+#include <asn/ngap/ASN_NGAP_AMFConfigurationUpdate.h>
+#include <asn/ngap/ASN_NGAP_AMFConfigurationUpdateAcknowledge.h>
+#include <asn/ngap/ASN_NGAP_AMFConfigurationUpdateFailure.h>
+#include <asn/ngap/ASN_NGAP_AMFName.h>
+#include <asn/ngap/ASN_NGAP_Extended-AMFName.h>
+#include <asn/ngap/ASN_NGAP_RelativeAMFCapacity.h>
+#include <asn/ngap/ASN_NGAP_ServedGUAMIList.h>
+#include <asn/ngap/ASN_NGAP_ServedGUAMIItem.h>
+#include <asn/ngap/ASN_NGAP_PLMNSupportItem.h>
+#include <asn/ngap/ASN_NGAP_SliceSupportItem.h>
+#include <asn/ngap/ASN_NGAP_PLMNSupportList.h>
+#include <asn/ngap/ASN_NGAP_SliceSupportList.h>
+#include <asn/ngap/ASN_NGAP_S-NSSAI.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToAddList.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToRemoveList.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToUpdateList.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToAddItem.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToRemoveItem.h>
+#include <asn/ngap/ASN_NGAP_AMF-TNLAssociationToUpdateItem.h>
+#include <asn/ngap/ASN_NGAP_CPTransportLayerInformation.h>
+#include <asn/ngap/ASN_NGAP_CriticalityDiagnostics.h>
+#include <asn/ngap/ASN_NGAP_CriticalityDiagnostics-IE-List.h>
+#include <asn/ngap/ASN_NGAP_CriticalityDiagnostics-IE-Item.h>
+#include <asn/ngap/ASN_NGAP_TypeOfError.h>
+#include <asn/ngap/ASN_NGAP_TriggeringMessage.h>
 #include <asn/ngap/ASN_NGAP_Cause.h>
 #include <asn/ngap/ASN_NGAP_InitialUEMessage.h>
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
@@ -39,6 +65,7 @@
 #include <nr/gnb/app/task.hpp>
 #include <nr/gnb/gtp/task.hpp>
 #include <nr/gnb/ngap/encode.hpp>
+#include <nr/gnb/ngap/utils.hpp>
 #include <nr/gnb/ngap/task.hpp>
 #include <nr/gnb/rrc/task.hpp>
 #include <nr/gnb/sctp/task.hpp>
@@ -295,6 +322,56 @@ struct NgapContextProbe
     static NgapAmfContext *selectAmfForTest(NgapTask &task, int ueId, int32_t slice)
     {
         return task.selectAmf(ueId, slice, std::nullopt);
+    }
+    static NgapAmfContext *selectAmfWithTmsiForTest(NgapTask &task, int ueId, int32_t slice,
+                                                    const GutiMobileIdentity &sTmsi)
+    {
+        return task.selectAmf(ueId, slice, sTmsi);
+    }
+    static bool servesTmsiForTest(NgapTask &task, int amfId, const GutiMobileIdentity &sTmsi)
+    {
+        auto *amf = task.findAmfContext(amfId);
+        return amf != nullptr && NgapTask::servesTmsi(amf, sTmsi);
+    }
+    static bool supportsSliceForTest(NgapTask &task, int amfId, int32_t sliceType)
+    {
+        auto *amf = task.findAmfContext(amfId);
+        return amf != nullptr && NgapTask::supportsSlice(amf, sliceType);
+    }
+    // Narrow local seams for testing preparation/queue rejection and configuration lifecycle without a socket.
+    static bool publishConfigForTest(NgapTask &task, int amfId, int generation, NgapAmfConfigSnapshot staged,
+                                     bool validPrepared)
+    {
+        NgapPreparedNonUe prepared;
+        if (validPrepared)
+        {
+            auto *buf = new uint8_t[1]{0x00};
+            prepared.buffer = UniqueBuffer{buf, 1};
+            prepared.xer = "test-prepared";
+        }
+        return task.publishAmfConfigUpdate(amfId, generation, std::move(staged), std::move(prepared));
+    }
+    static bool prepareInvalidAckForTest(NgapTask &task, int amfId)
+    {
+        auto *ieList = asn::New<ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs>();
+        ieList->id = ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationSetupList;
+        ieList->criticality = ASN_NGAP_Criticality_ignore;
+        ieList->value.present = ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_AMF_TNLAssociationSetupList;
+        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateAcknowledge>({ieList});
+        NgapPreparedNonUe prepared;
+        return task.prepareNgapNonUeAttempt(amfId, pdu, prepared);
+    }
+    static void deliverConfigUpdate(NgapTask &task, int amfId, int generation, uint16_t stream,
+                                    ASN_NGAP_AMFConfigurationUpdate *msg)
+    {
+        task.receiveAmfConfigurationUpdate(amfId, generation, stream, msg);
+    }
+    static NgapAmfConfigSnapshot captureConfig(NgapTask &task, int amfId)
+    {
+        auto *amf = task.findAmfContext(amfId);
+        return amf != nullptr ? NgapAmfConfigSnapshot{amf->amfName, amf->relativeCapacity, amf->servedGuamiList,
+                                                      amf->plmnSupportList}
+                              : NgapAmfConfigSnapshot{};
     }
     static bool isBoundToAmf(NgapTask &task, int ueId, int amfId)
     {
@@ -4212,4 +4289,871 @@ TEST_CASE("nr/gnb/ngap: overload selector admission freeze ordering uses overloa
                                                   ASN_RRC_EstablishmentCause_mo_VoiceCall) == false);
     CHECK_FALSE(NgapContextProbe::overloadRejects(f.task(), OverloadNgapFixture::kAmf,
                                                   ASN_RRC_EstablishmentCause_mt_Access));
+}
+
+// --- AMF Configuration Update test builders and wire assertions ---
+namespace amf_config_test
+{
+
+void setPlmn(ASN_NGAP_PLMNIdentity_t &target, const Plmn &plmn)
+{
+    // MCC/MNC digit coding for 3GPP PLMN identity, including the 0xF filler for a two-digit MNC.
+    int mcc1 = (plmn.mcc / 100) % 10;
+    int mcc2 = (plmn.mcc / 10) % 10;
+    int mcc3 = plmn.mcc % 10;
+    int mnc1 = (plmn.mnc / 100) % 10;
+    int mnc2 = (plmn.mnc / 10) % 10;
+    int mnc3 = plmn.mnc % 10;
+    uint8_t b0 = static_cast<uint8_t>((mcc2 << 4) | mcc1);
+    uint8_t b1{};
+    uint8_t b2{};
+    if (plmn.isLongMnc)
+    {
+        b1 = static_cast<uint8_t>((mnc1 << 4) | mcc3);
+        b2 = static_cast<uint8_t>((mnc3 << 4) | mnc2);
+    }
+    else
+    {
+        b1 = static_cast<uint8_t>((0x0f << 4) | mcc3);
+        b2 = static_cast<uint8_t>((mnc3 << 4) | mnc2);
+    }
+    asn::SetOctetString3(target, octet3{b0, b1, b2});
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeNameIe(const std::string &name)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_AMFName;
+    ie->criticality = ASN_NGAP_Criticality_reject;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMFName;
+    asn::SetPrintableString(ie->value.choice.AMFName, name);
+    return ie;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeExtendedNameIe(const std::optional<std::string> &visible,
+                                                      const std::optional<std::string> &utf8)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_Extended_AMFName;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_Extended_AMFName;
+    if (visible)
+    {
+        ie->value.choice.Extended_AMFName.aMFNameVisibleString = asn::New<ASN_NGAP_AMFNameVisibleString_t>();
+        asn::SetPrintableString(*ie->value.choice.Extended_AMFName.aMFNameVisibleString, *visible);
+    }
+    if (utf8)
+    {
+        ie->value.choice.Extended_AMFName.aMFNameUTF8String = asn::New<ASN_NGAP_AMFNameUTF8String_t>();
+        asn::SetPrintableString(*ie->value.choice.Extended_AMFName.aMFNameUTF8String, *utf8);
+    }
+    return ie;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeCapacityIe(int64_t capacity)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_RelativeAMFCapacity;
+    ie->value.choice.RelativeAMFCapacity = capacity;
+    return ie;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeServedIe(
+    const std::vector<std::tuple<Plmn, int, int, int, std::optional<std::string>>> &items)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList;
+    ie->criticality = ASN_NGAP_Criticality_reject;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_ServedGUAMIList;
+    for (const auto &[plmn, region, set, pointer, backup] : items)
+    {
+        auto *item = asn::New<ASN_NGAP_ServedGUAMIItem>();
+        setPlmn(item->gUAMI.pLMNIdentity, plmn);
+        asn::SetBitStringInt<8>(region, item->gUAMI.aMFRegionID);
+        asn::SetBitStringInt<10>(set, item->gUAMI.aMFSetID);
+        asn::SetBitStringInt<6>(pointer, item->gUAMI.aMFPointer);
+        if (backup)
+        {
+            item->backupAMFName = asn::New<ASN_NGAP_AMFName_t>();
+            asn::SetPrintableString(*item->backupAMFName, *backup);
+        }
+        asn::SequenceAdd(ie->value.choice.ServedGUAMIList, item);
+    }
+    return ie;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makePlmnIe(
+    const std::vector<std::tuple<Plmn, std::vector<std::pair<uint8_t, std::optional<octet3>>>>> &items)
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_PLMNSupportList;
+    ie->criticality = ASN_NGAP_Criticality_reject;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_PLMNSupportList;
+    for (const auto &[plmn, slices] : items)
+    {
+        auto *item = asn::New<ASN_NGAP_PLMNSupportItem>();
+        setPlmn(item->pLMNIdentity, plmn);
+        for (const auto &[sst, sd] : slices)
+        {
+            auto *slice = asn::New<ASN_NGAP_SliceSupportItem>();
+            asn::SetOctetString1(slice->s_NSSAI.sST, sst);
+            if (sd)
+            {
+                slice->s_NSSAI.sD = asn::New<ASN_NGAP_SD_t>();
+                asn::SetOctetString3(*slice->s_NSSAI.sD, *sd);
+            }
+            asn::SequenceAdd(item->sliceSupportList, slice);
+        }
+        asn::SequenceAdd(ie->value.choice.PLMNSupportList, item);
+    }
+    return ie;
+}
+
+ASN_NGAP_CPTransportLayerInformation_t makeEndpointAddress()
+{
+    ASN_NGAP_CPTransportLayerInformation_t address{};
+    address.present = ASN_NGAP_CPTransportLayerInformation_PR_endpointIPAddress;
+    asn::SetBitStringInt<32>(0x7f000001u, address.choice.endpointIPAddress);
+    return address;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeTnlAddIe()
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToAddList;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMF_TNLAssociationToAddList;
+    auto *item = asn::New<ASN_NGAP_AMF_TNLAssociationToAddItem_t>();
+    item->aMF_TNLAssociationAddress = makeEndpointAddress();
+    item->tNLAddressWeightFactor = 1;
+    asn::SequenceAdd(ie->value.choice.AMF_TNLAssociationToAddList, item);
+    return ie;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeTnlRemoveIe()
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToRemoveList;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMF_TNLAssociationToRemoveList;
+    auto *item = asn::New<ASN_NGAP_AMF_TNLAssociationToRemoveItem_t>();
+    item->aMF_TNLAssociationAddress = makeEndpointAddress();
+    asn::SequenceAdd(ie->value.choice.AMF_TNLAssociationToRemoveList, item);
+    return ie;
+}
+
+ASN_NGAP_AMFConfigurationUpdateIEs *makeTnlUpdateIe()
+{
+    auto *ie = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    ie->id = ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToUpdateList;
+    ie->criticality = ASN_NGAP_Criticality_ignore;
+    ie->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_AMF_TNLAssociationToUpdateList;
+    auto *item = asn::New<ASN_NGAP_AMF_TNLAssociationToUpdateItem_t>();
+    item->aMF_TNLAssociationAddress = makeEndpointAddress();
+    item->tNLAddressWeightFactor = asn::New<ASN_NGAP_TNLAddressWeightFactor_t>();
+    *item->tNLAddressWeightFactor = 7;
+    asn::SequenceAdd(ie->value.choice.AMF_TNLAssociationToUpdateList, item);
+    return ie;
+}
+
+std::unique_ptr<NmGnbSctp> wrapIngress(ASN_NGAP_NGAP_PDU *pdu, int clientId, int generation, int stream)
+{
+    auto raw = ngap_encode::EncodeS(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    REQUIRE(raw.length() > 0);
+    auto *buf = new uint8_t[raw.length()];
+    std::memcpy(buf, raw.data(), raw.length());
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::RECEIVE_MESSAGE);
+    msg->clientId = clientId;
+    msg->generation = generation;
+    msg->stream = static_cast<uint16_t>(stream);
+    msg->buffer = UniqueBuffer{buf, raw.length()};
+    return msg;
+}
+
+void installMetadata(NgapAmfContext &amf)
+{
+    amf.amfName = "old-amf";
+    amf.relativeCapacity = 77;
+    ServedGuami oldGuami;
+    oldGuami.guami.plmn = Plmn{999, 70, false};
+    oldGuami.guami.amfRegionId = 1;
+    oldGuami.guami.amfSetId = 1;
+    oldGuami.guami.amfPointer = 1;
+    oldGuami.backupAmfName = "old-backup";
+    amf.servedGuamiList = {oldGuami};
+    PlmnSupport oldPlmn;
+    oldPlmn.plmn = Plmn{999, 70, false};
+    oldPlmn.sliceSupportList.slices = {SingleSlice{1, std::nullopt},
+                                       SingleSlice{9, octet3{0x0a, 0x0b, 0x0c}}};
+    amf.plmnSupportList = {oldPlmn};
+}
+
+struct DiagEntry
+{
+    long id{};
+    long criticality{};
+    long type{};
+};
+
+struct DecodedOutcome
+{
+    bool valid{};
+    bool isSuccess{};
+    bool isFailure{};
+    long procedure{-1};
+    long causePresent{-1};
+    long causeValue{-1};
+    bool hasTimeToWait{};
+    bool hasTnlSetupList{};
+    bool hasTnlResultList{};
+    bool hasAckDiagnostics{};
+    bool hasFailureDiagnostics{};
+    std::vector<long> ackIeIds;
+    std::vector<long> failureIeIds;
+    bool hasDiagFields{};
+    long diagProcedure{-1};
+    long diagTrigger{-1};
+    long diagProcedureCriticality{-1};
+    std::vector<DiagEntry> diagItems;
+};
+
+void fillDiagnostics(const ASN_NGAP_CriticalityDiagnostics_t &cd, DecodedOutcome &out)
+{
+    out.hasDiagFields = cd.procedureCode != nullptr && cd.triggeringMessage != nullptr &&
+                        cd.procedureCriticality != nullptr;
+    if (cd.procedureCode != nullptr)
+        out.diagProcedure = *cd.procedureCode;
+    if (cd.triggeringMessage != nullptr)
+        out.diagTrigger = *cd.triggeringMessage;
+    if (cd.procedureCriticality != nullptr)
+        out.diagProcedureCriticality = *cd.procedureCriticality;
+    if (cd.iEsCriticalityDiagnostics != nullptr)
+    {
+        for (int i = 0; i < cd.iEsCriticalityDiagnostics->list.count; ++i)
+        {
+            auto *item = cd.iEsCriticalityDiagnostics->list.array[i];
+            REQUIRE(item != nullptr);
+            out.diagItems.push_back(DiagEntry{static_cast<long>(item->iE_ID), item->iECriticality, item->typeOfError});
+        }
+    }
+}
+
+DecodedOutcome decodeOutcome(const NmGnbSctp &sent)
+{
+    DecodedOutcome out;
+    auto *pdu = ngap_encode::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, sent.buffer.data(),
+                                                        sent.buffer.size());
+    if (pdu == nullptr)
+        return out;
+    out.valid = true;
+    if (pdu->present == ASN_NGAP_NGAP_PDU_PR_successfulOutcome &&
+        pdu->choice.successfulOutcome->procedureCode == ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate &&
+        pdu->choice.successfulOutcome->value.present ==
+            ASN_NGAP_SuccessfulOutcome__value_PR_AMFConfigurationUpdateAcknowledge)
+    {
+        out.isSuccess = true;
+        out.procedure = pdu->choice.successfulOutcome->procedureCode;
+        auto *ack = &pdu->choice.successfulOutcome->value.choice.AMFConfigurationUpdateAcknowledge;
+        for (int i = 0; i < ack->protocolIEs.list.count; ++i)
+        {
+            auto *ie = static_cast<ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs_t *>(
+                ack->protocolIEs.list.array[i]);
+            REQUIRE(ie != nullptr);
+            out.ackIeIds.push_back(static_cast<long>(ie->id));
+            if (ie->value.present ==
+                ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_AMF_TNLAssociationSetupList)
+                out.hasTnlSetupList = true;
+            else if (ie->value.present == ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_TNLAssociationList)
+                out.hasTnlResultList = true;
+            else if (ie->value.present ==
+                     ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_CriticalityDiagnostics)
+            {
+                out.hasAckDiagnostics = true;
+                fillDiagnostics(ie->value.choice.CriticalityDiagnostics, out);
+            }
+        }
+    }
+    else if (pdu->present == ASN_NGAP_NGAP_PDU_PR_unsuccessfulOutcome &&
+             pdu->choice.unsuccessfulOutcome->procedureCode == ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate &&
+             pdu->choice.unsuccessfulOutcome->value.present ==
+                 ASN_NGAP_UnsuccessfulOutcome__value_PR_AMFConfigurationUpdateFailure)
+    {
+        out.isFailure = true;
+        out.procedure = pdu->choice.unsuccessfulOutcome->procedureCode;
+        auto *failure = &pdu->choice.unsuccessfulOutcome->value.choice.AMFConfigurationUpdateFailure;
+        for (int i = 0; i < failure->protocolIEs.list.count; ++i)
+        {
+            auto *ie = static_cast<ASN_NGAP_AMFConfigurationUpdateFailureIEs_t *>(
+                failure->protocolIEs.list.array[i]);
+            REQUIRE(ie != nullptr);
+            out.failureIeIds.push_back(static_cast<long>(ie->id));
+            if (ie->value.present == ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_Cause)
+            {
+                out.causePresent = ie->value.choice.Cause.present;
+                if (ie->value.choice.Cause.present == ASN_NGAP_Cause_PR_transport)
+                    out.causeValue = ie->value.choice.Cause.choice.transport;
+                else if (ie->value.choice.Cause.present == ASN_NGAP_Cause_PR_protocol)
+                    out.causeValue = ie->value.choice.Cause.choice.protocol;
+            }
+            else if (ie->value.present == ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_TimeToWait)
+                out.hasTimeToWait = true;
+            else if (ie->value.present ==
+                     ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_CriticalityDiagnostics)
+            {
+                out.hasFailureDiagnostics = true;
+                fillDiagnostics(ie->value.choice.CriticalityDiagnostics, out);
+            }
+        }
+    }
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    return out;
+}
+
+std::string typedReadback(NgapResetFixture &f)
+{
+    // Exactly the Json/YAML representation the AMF_INFO command sends; no task pause or background threads involved.
+    return ToJson(*f.amf).dumpYaml();
+}
+
+bool plmnEqual(const Plmn &a, const Plmn &b)
+{
+    return a.mcc == b.mcc && a.mnc == b.mnc && a.isLongMnc == b.isLongMnc;
+}
+
+bool sliceEqual(const SingleSlice &a, const SingleSlice &b)
+{
+    return a.sst == b.sst && a.sd.has_value() == b.sd.has_value() &&
+           (!a.sd || static_cast<uint32_t>(*a.sd) == static_cast<uint32_t>(*b.sd));
+}
+
+bool snapshotEqual(const NgapAmfConfigSnapshot &a, const NgapAmfConfigSnapshot &b)
+{
+    if (a.amfName != b.amfName || a.relativeCapacity != b.relativeCapacity ||
+        a.servedGuamiList.size() != b.servedGuamiList.size() ||
+        a.plmnSupportList.size() != b.plmnSupportList.size())
+        return false;
+    for (size_t i = 0; i < a.servedGuamiList.size(); ++i)
+    {
+        const auto &x = a.servedGuamiList[i];
+        const auto &y = b.servedGuamiList[i];
+        if (!plmnEqual(x.guami.plmn, y.guami.plmn) || x.guami.amfRegionId != y.guami.amfRegionId ||
+            x.guami.amfSetId != y.guami.amfSetId || x.guami.amfPointer != y.guami.amfPointer ||
+            x.backupAmfName.has_value() != y.backupAmfName.has_value() ||
+            (x.backupAmfName && *x.backupAmfName != *y.backupAmfName))
+            return false;
+    }
+    for (size_t i = 0; i < a.plmnSupportList.size(); ++i)
+    {
+        const auto &x = a.plmnSupportList[i];
+        const auto &y = b.plmnSupportList[i];
+        if (!plmnEqual(x.plmn, y.plmn) || x.sliceSupportList.slices.size() != y.sliceSupportList.slices.size())
+            return false;
+        for (size_t j = 0; j < x.sliceSupportList.slices.size(); ++j)
+        {
+            if (!sliceEqual(x.sliceSupportList.slices[j], y.sliceSupportList.slices[j]))
+                return false;
+        }
+    }
+    return true;
+}
+
+NgapAmfConfigSnapshot snapshotOf(NgapResetFixture &f, int amfId = NgapResetFixture::kAmf)
+{
+    return NgapContextProbe::captureConfig(f.accessNgapTask(), amfId);
+}
+
+void dispatchConfig(NgapResetFixture &f, std::vector<ASN_NGAP_AMFConfigurationUpdateIEs *> ies, int generation = -1,
+                    int stream = 0)
+{
+    auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdate>(ies);
+    int gen = generation < 0 ? f.amf->generation : generation;
+    f.dispatchRaw(wrapIngress(pdu, NgapResetFixture::kAmf, gen, stream));
+}
+
+void deliverRawUnknown(NgapResetFixture &f, long unknownId, ASN_NGAP_Criticality_t criticality,
+                       const std::string &newName, int generation = -1, int stream = 0)
+{
+    auto *msg = asn::New<ASN_NGAP_AMFConfigurationUpdate>();
+    auto *unknown = asn::New<ASN_NGAP_AMFConfigurationUpdateIEs>();
+    unknown->id = unknownId;
+    unknown->criticality = criticality;
+    unknown->value.present = ASN_NGAP_AMFConfigurationUpdateIEs__value_PR_NOTHING;
+    asn::SequenceAdd(msg->protocolIEs, unknown);
+    asn::SequenceAdd(msg->protocolIEs, makeNameIe(newName));
+    int gen = generation < 0 ? f.amf->generation : generation;
+    NgapContextProbe::deliverConfigUpdate(f.accessNgapTask(), NgapResetFixture::kAmf, gen,
+                                           static_cast<uint16_t>(stream), msg);
+    asn::Free(asn_DEF_ASN_NGAP_AMFConfigurationUpdate, msg);
+}
+
+} // namespace amf_config_test
+
+TEST_CASE("nr/gnb/ngap: AMF configuration update ACK is legal, applies exact metadata, and is readable")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    amf_config_test::installMetadata(*f.amf);
+
+    std::vector<ASN_NGAP_AMFConfigurationUpdateIEs *> ies;
+    ies.push_back(amf_config_test::makeNameIe("new-amf"));
+    ies.push_back(amf_config_test::makeCapacityIe(42));
+    ies.push_back(amf_config_test::makeServedIe(
+        {{Plmn{310, 260, true}, 2, 300, 12, std::string("backup-amf")}}));
+    ies.push_back(amf_config_test::makePlmnIe(
+        {{Plmn{310, 260, true}, {{1, std::nullopt}, {2, octet3{0x01, 0x02, 0x03}}}}}));
+    amf_config_test::dispatchConfig(f, std::move(ies));
+
+    auto sent = f.takeSctp();
+    REQUIRE(sent);
+    CHECK(sent->present == NmGnbSctp::SEND_MESSAGE);
+    CHECK(sent->clientId == NgapResetFixture::kAmf);
+    CHECK(sent->generation == 1);
+    CHECK(sent->stream == 0);
+    auto decoded = amf_config_test::decodeOutcome(*sent);
+    REQUIRE(decoded.valid);
+    REQUIRE(decoded.isSuccess);
+    CHECK(decoded.ackIeIds.empty()); // metadata-only ACK carries no mandatory IE and no present-empty TNL list
+    CHECK_FALSE(decoded.hasTnlSetupList);
+    CHECK_FALSE(decoded.hasTnlResultList);
+    CHECK(f.takeSctp() == nullptr);
+
+    auto now = amf_config_test::snapshotOf(f);
+    CHECK(now.amfName == "new-amf");
+    CHECK(now.relativeCapacity == 42);
+    REQUIRE(now.servedGuamiList.size() == 1);
+    CHECK(now.servedGuamiList[0].guami.plmn.mcc == 310);
+    CHECK(now.servedGuamiList[0].guami.plmn.mnc == 260);
+    CHECK(now.servedGuamiList[0].guami.plmn.isLongMnc);
+    CHECK(now.servedGuamiList[0].guami.amfSetId == 300);
+    CHECK(now.servedGuamiList[0].guami.amfPointer == 12);
+    CHECK(now.servedGuamiList[0].backupAmfName == std::optional<std::string>("backup-amf"));
+    REQUIRE(now.plmnSupportList.size() == 1);
+    CHECK(now.plmnSupportList[0].plmn.mcc == 310);
+    CHECK(now.plmnSupportList[0].plmn.mnc == 260);
+    CHECK(now.plmnSupportList[0].plmn.isLongMnc);
+    REQUIRE(now.plmnSupportList[0].sliceSupportList.slices.size() == 2);
+    CHECK(now.plmnSupportList[0].sliceSupportList.slices[0].sst == 1);
+    CHECK_FALSE(now.plmnSupportList[0].sliceSupportList.slices[0].sd.has_value());
+    CHECK(now.plmnSupportList[0].sliceSupportList.slices[1].sst == 2);
+    REQUIRE(now.plmnSupportList[0].sliceSupportList.slices[1].sd.has_value());
+    CHECK(static_cast<uint32_t>(*now.plmnSupportList[0].sliceSupportList.slices[1].sd) == 0x010203u);
+
+    // Existing UE ownership is untouched by a non-UE configuration transaction.
+    CHECK(f.hasUe(1));
+    CHECK(f.ueAmfId(1) == 301);
+
+    // Real CLI readback (same Json/YAML path an operator sees), and the omitted backup name is null, not stale.
+    auto cli = amf_config_test::typedReadback(f);
+    CHECK(cli.find("new-amf") != std::string::npos);
+    CHECK(cli.find("old-amf") == std::string::npos);
+    CHECK(cli.find("backup-amf") != std::string::npos);
+    CHECK(cli.find("old-backup") == std::string::npos);
+}
+
+TEST_CASE("nr/gnb/ngap: AMF configuration update preserves omitted fields and replaces complete lists")
+{
+    NgapResetFixture f;
+    amf_config_test::installMetadata(*f.amf);
+    const auto old = amf_config_test::snapshotOf(f);
+
+    SUBCASE("capacity-only update preserves name and both lists; zero is accepted distinctly")
+    {
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeCapacityIe(0)});
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        auto decoded = amf_config_test::decodeOutcome(*sent);
+        REQUIRE(decoded.isSuccess);
+        CHECK(decoded.ackIeIds.empty());
+        auto now = amf_config_test::snapshotOf(f);
+        CHECK(now.relativeCapacity == 0);
+        CHECK(now.amfName == old.amfName);
+        CHECK(amf_config_test::snapshotEqual(
+            NgapAmfConfigSnapshot{"old-amf", 0, old.servedGuamiList, old.plmnSupportList}, now));
+    }
+
+    SUBCASE("ServedGUAMIList is replaced whole; backup presence/absence and field boundaries are exact")
+    {
+        std::vector<ASN_NGAP_AMFConfigurationUpdateIEs *> ies;
+        ies.push_back(amf_config_test::makeServedIe(
+            {{Plmn{999, 70, false}, 1, 2, 3, std::nullopt},
+             {Plmn{310, 260, true}, 255, 1023, 63, std::string("backup-z")}}));
+        amf_config_test::dispatchConfig(f, std::move(ies));
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        auto decoded = amf_config_test::decodeOutcome(*sent);
+        REQUIRE(decoded.isSuccess);
+        CHECK(decoded.ackIeIds.empty());
+        auto now = amf_config_test::snapshotOf(f);
+        CHECK(now.relativeCapacity == 77);
+        CHECK(now.amfName == "old-amf");
+        REQUIRE(now.servedGuamiList.size() == 2);
+        CHECK(now.servedGuamiList[0].guami.plmn.mcc == 999);
+        CHECK(now.servedGuamiList[0].guami.plmn.mnc == 70);
+        CHECK_FALSE(now.servedGuamiList[0].guami.plmn.isLongMnc);
+        CHECK(now.servedGuamiList[0].guami.amfSetId == 2);
+        CHECK_FALSE(now.servedGuamiList[0].backupAmfName.has_value());
+        CHECK(now.servedGuamiList[1].guami.plmn.mcc == 310);
+        CHECK(now.servedGuamiList[1].guami.plmn.mnc == 260);
+        CHECK(now.servedGuamiList[1].guami.plmn.isLongMnc);
+        CHECK(now.servedGuamiList[1].guami.amfRegionId == 255);
+        CHECK(now.servedGuamiList[1].guami.amfSetId == 1023);
+        CHECK(now.servedGuamiList[1].guami.amfPointer == 63);
+        CHECK(now.servedGuamiList[1].backupAmfName == std::optional<std::string>("backup-z"));
+        CHECK(amf_config_test::snapshotEqual(
+            NgapAmfConfigSnapshot{"old-amf", 77, now.servedGuamiList, old.plmnSupportList}, now));
+
+        // The old sole GUAMI (set 1 / pointer 1) was replaced, not merged; both replacement entries remain exact.
+        const bool firstKeepsOldIdentity =
+            now.servedGuamiList[0].guami.amfSetId == 1 && now.servedGuamiList[0].guami.amfPointer == 1;
+        CHECK_FALSE(firstKeepsOldIdentity);
+    }
+
+    SUBCASE("PLMNSupportList is replaced whole; nested SST/SD presence is exact and repeats do not grow it")
+    {
+        auto plmnIes = []() {
+            return amf_config_test::makePlmnIe(
+                {{Plmn{310, 260, true}, {{1, std::nullopt}, {2, octet3{0x01, 0x02, 0x03}}}},
+                 {Plmn{999, 70, false}, {{5, octet3{0x00, 0xff, 0xee}}}}});
+        };
+        amf_config_test::dispatchConfig(f, {plmnIes()});
+        auto first = f.takeSctp();
+        REQUIRE(first);
+        auto firstDecoded = amf_config_test::decodeOutcome(*first);
+        REQUIRE(firstDecoded.isSuccess);
+        CHECK(firstDecoded.ackIeIds.empty());
+        auto firstSnap = amf_config_test::snapshotOf(f);
+        REQUIRE(firstSnap.plmnSupportList.size() == 2);
+        CHECK(firstSnap.plmnSupportList[0].plmn.mcc == 310);
+        CHECK(firstSnap.plmnSupportList[0].plmn.mnc == 260);
+        CHECK(firstSnap.plmnSupportList[0].plmn.isLongMnc);
+        REQUIRE(firstSnap.plmnSupportList[0].sliceSupportList.slices.size() == 2);
+        CHECK_FALSE(firstSnap.plmnSupportList[0].sliceSupportList.slices[0].sd.has_value());
+        CHECK(firstSnap.plmnSupportList[0].sliceSupportList.slices[1].sst == 2);
+        REQUIRE(firstSnap.plmnSupportList[0].sliceSupportList.slices[1].sd.has_value());
+        CHECK(static_cast<uint32_t>(*firstSnap.plmnSupportList[0].sliceSupportList.slices[1].sd) == 0x010203u);
+        CHECK(firstSnap.plmnSupportList[1].plmn.mcc == 999);
+        CHECK(firstSnap.plmnSupportList[1].plmn.mnc == 70);
+        CHECK_FALSE(firstSnap.plmnSupportList[1].plmn.isLongMnc);
+        REQUIRE(firstSnap.plmnSupportList[1].sliceSupportList.slices.size() == 1);
+        CHECK(firstSnap.plmnSupportList[1].sliceSupportList.slices[0].sst == 5);
+        REQUIRE(firstSnap.plmnSupportList[1].sliceSupportList.slices[0].sd.has_value());
+        CHECK(static_cast<uint32_t>(*firstSnap.plmnSupportList[1].sliceSupportList.slices[0].sd) == 0x00ffeeu);
+        CHECK(firstSnap.relativeCapacity == 77);
+        CHECK(firstSnap.amfName == "old-amf");
+        CHECK(amf_config_test::snapshotEqual(
+            NgapAmfConfigSnapshot{"old-amf", 77, old.servedGuamiList, firstSnap.plmnSupportList}, firstSnap));
+
+        // Repeating the identical update is accepted without accumulating duplicates or stale entries.
+        amf_config_test::dispatchConfig(f, {plmnIes()});
+        auto second = f.takeSctp();
+        REQUIRE(second);
+        auto secondDecoded = amf_config_test::decodeOutcome(*second);
+        REQUIRE(secondDecoded.isSuccess);
+        auto secondSnap = amf_config_test::snapshotOf(f);
+        CHECK(amf_config_test::snapshotEqual(firstSnap, secondSnap));
+    }
+
+    SUBCASE("Extended AMF Name takes precedence when both name forms are present; plain name still updates alone")
+    {
+        amf_config_test::dispatchConfig(
+            f, {amf_config_test::makeNameIe("ignored-direct"),
+                amf_config_test::makeExtendedNameIe("ext-visible", std::nullopt)});
+        auto first = f.takeSctp();
+        REQUIRE(first);
+        CHECK(amf_config_test::decodeOutcome(*first).isSuccess);
+        CHECK(f.amf->amfName == "ext-visible");
+
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeExtendedNameIe(std::nullopt, "ext-utf8")});
+        auto second = f.takeSctp();
+        REQUIRE(second);
+        CHECK(amf_config_test::decodeOutcome(*second).isSuccess);
+        CHECK(f.amf->amfName == "ext-utf8");
+
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("plain-new")});
+        auto third = f.takeSctp();
+        REQUIRE(third);
+        CHECK(amf_config_test::decodeOutcome(*third).isSuccess);
+        CHECK(f.amf->amfName == "plain-new");
+        CHECK(f.amf->relativeCapacity == 77);
+        CHECK(amf_config_test::snapshotEqual(
+            NgapAmfConfigSnapshot{"plain-new", 77, old.servedGuamiList, old.plmnSupportList},
+            amf_config_test::snapshotOf(f)));
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: AMF configuration update TNL/invalid requests fail atomically and later lawful updates work")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    amf_config_test::installMetadata(*f.amf);
+    const auto old = amf_config_test::snapshotOf(f);
+
+    auto expectTransportFailure = [&](ASN_NGAP_AMFConfigurationUpdateIEs *tnlIe) {
+        std::vector<ASN_NGAP_AMFConfigurationUpdateIEs *> ies;
+        ies.push_back(amf_config_test::makeNameIe("tnl-should-not-apply"));
+        ies.push_back(amf_config_test::makeCapacityIe(11));
+        ies.push_back(amf_config_test::makeServedIe(
+            {{Plmn{310, 260, true}, 4, 400, 20, std::nullopt}}));
+        ies.push_back(amf_config_test::makePlmnIe(
+            {{Plmn{310, 260, true}, {{33, std::nullopt}}}}));
+        ies.push_back(tnlIe);
+        amf_config_test::dispatchConfig(f, std::move(ies));
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        auto decoded = amf_config_test::decodeOutcome(*sent);
+        REQUIRE(decoded.valid);
+        REQUIRE(decoded.isFailure);
+        CHECK(decoded.procedure == ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate);
+        REQUIRE(decoded.causePresent == ASN_NGAP_Cause_PR_transport);
+        CHECK(decoded.causeValue == ASN_NGAP_CauseTransport_unspecified);
+        CHECK(decoded.failureIeIds == std::vector<long>{ASN_NGAP_ProtocolIE_ID_id_Cause});
+        CHECK_FALSE(decoded.hasTimeToWait);
+        CHECK_FALSE(decoded.hasFailureDiagnostics);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+        CHECK(f.takeSctp() == nullptr);
+    };
+
+    SUBCASE("TNL Add list is rejected with legal Failure and no partial metadata commit")
+    {
+        expectTransportFailure(amf_config_test::makeTnlAddIe());
+    }
+    SUBCASE("TNL Remove list is rejected with legal Failure and no partial metadata commit")
+    {
+        expectTransportFailure(amf_config_test::makeTnlRemoveIe());
+    }
+    SUBCASE("TNL Update list is rejected with legal Failure and no partial metadata commit")
+    {
+        expectTransportFailure(amf_config_test::makeTnlUpdateIe());
+    }
+
+    SUBCASE("unknown IE criticality: ignore continues, notify reports diagnostics, reject fails without mutation")
+    {
+        // Unknown IE with ignore criticality is ignored; the valid update still applies and reports no diagnostics.
+        amf_config_test::deliverRawUnknown(f, 999, ASN_NGAP_Criticality_ignore, "ignore-applied");
+        auto ignored = f.takeSctp();
+        REQUIRE(ignored);
+        auto ignoredDecoded = amf_config_test::decodeOutcome(*ignored);
+        REQUIRE(ignoredDecoded.isSuccess);
+        CHECK(ignoredDecoded.ackIeIds.empty());
+        CHECK(f.amf->amfName == "ignore-applied");
+        auto afterIgnore = amf_config_test::snapshotOf(f);
+
+        // Unknown IE with notify criticality applies the update and reports the ignored IE in CriticalityDiagnostics.
+        amf_config_test::deliverRawUnknown(f, 998, ASN_NGAP_Criticality_notify, "notify-applied");
+        auto notified = f.takeSctp();
+        REQUIRE(notified);
+        auto notifiedDecoded = amf_config_test::decodeOutcome(*notified);
+        REQUIRE(notifiedDecoded.isSuccess);
+        CHECK(notifiedDecoded.ackIeIds ==
+              std::vector<long>{ASN_NGAP_ProtocolIE_ID_id_CriticalityDiagnostics});
+        CHECK(notifiedDecoded.hasAckDiagnostics);
+        REQUIRE(notifiedDecoded.hasDiagFields);
+        CHECK(notifiedDecoded.diagProcedure == ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate);
+        CHECK(notifiedDecoded.diagTrigger == ASN_NGAP_TriggeringMessage_initiating_message);
+        CHECK(notifiedDecoded.diagProcedureCriticality == ASN_NGAP_Criticality_reject);
+        REQUIRE(notifiedDecoded.diagItems.size() == 1);
+        CHECK(notifiedDecoded.diagItems[0].id == 998);
+        CHECK(notifiedDecoded.diagItems[0].criticality == ASN_NGAP_Criticality_notify);
+        CHECK(notifiedDecoded.diagItems[0].type == ASN_NGAP_TypeOfError_not_understood);
+        CHECK(f.amf->amfName == "notify-applied");
+        auto afterNotify = amf_config_test::snapshotOf(f);
+
+        // Unknown IE with reject criticality fails the procedure, preserves metadata, and names the offending IE.
+        amf_config_test::deliverRawUnknown(f, 997, ASN_NGAP_Criticality_reject, "reject-not-applied");
+        auto rejected = f.takeSctp();
+        REQUIRE(rejected);
+        auto rejectedDecoded = amf_config_test::decodeOutcome(*rejected);
+        REQUIRE(rejectedDecoded.valid);
+        REQUIRE(rejectedDecoded.isFailure);
+        REQUIRE(rejectedDecoded.causePresent == ASN_NGAP_Cause_PR_protocol);
+        CHECK(rejectedDecoded.causeValue == ASN_NGAP_CauseProtocol_abstract_syntax_error_reject);
+        CHECK(rejectedDecoded.failureIeIds ==
+              (std::vector<long>{ASN_NGAP_ProtocolIE_ID_id_Cause,
+                                 ASN_NGAP_ProtocolIE_ID_id_CriticalityDiagnostics}));
+        REQUIRE(rejectedDecoded.hasFailureDiagnostics);
+        REQUIRE(rejectedDecoded.diagItems.size() == 1);
+        CHECK(rejectedDecoded.diagItems[0].id == 997);
+        CHECK(rejectedDecoded.diagItems[0].criticality == ASN_NGAP_Criticality_reject);
+        CHECK(rejectedDecoded.diagItems[0].type == ASN_NGAP_TypeOfError_not_understood);
+        CHECK(amf_config_test::snapshotEqual(afterNotify, amf_config_test::snapshotOf(f)));
+    }
+
+    SUBCASE("response preparation and queue rejection seams leave the previous metadata in place")
+    {
+        // A malformed ACK (present-empty TNL result IE) is refused at preparation, not queued.
+        CHECK_FALSE(NgapContextProbe::prepareInvalidAckForTest(f.accessNgapTask(), NgapResetFixture::kAmf));
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+
+        // A staged configuration whose prepared response is rejected is rolled back before anything is queued.
+        NgapAmfConfigSnapshot staged = old;
+        staged.amfName = "rollback-should-not-stick";
+        staged.relativeCapacity = 200;
+        CHECK_FALSE(NgapContextProbe::publishConfigForTest(f.accessNgapTask(), NgapResetFixture::kAmf,
+                                                           f.amf->generation, std::move(staged), false));
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+        CHECK(NgapContextProbe::ueCount(f.accessNgapTask()) == 1);
+    }
+
+    SUBCASE("a later lawful metadata-only update succeeds after every rejection")
+    {
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeCapacityIe(9)});
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        auto decoded = amf_config_test::decodeOutcome(*sent);
+        REQUIRE(decoded.isSuccess);
+        CHECK(decoded.ackIeIds.empty());
+        CHECK(f.amf->relativeCapacity == 9);
+        CHECK(f.amf->amfName == "old-amf");
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: AMF configuration update belongs to the current READY stream-0 attempt only")
+{
+    NgapResetFixture f;
+    f.addUe(1, 10, 301, 7);
+    f.addUe(2, 30, 302, 8);
+    amf_config_test::installMetadata(*f.amf);
+    const auto old = amf_config_test::snapshotOf(f);
+
+    auto *other = NgapContextProbe::addAmfId(f.accessNgapTask(), 101);
+    other->generation = 1;
+    other->state = EAmfState::CONNECTED;
+    other->ngapReady = true;
+    other->amfName = "other-amf";
+    other->relativeCapacity = 55;
+    const auto otherBefore = NgapContextProbe::captureConfig(f.accessNgapTask(), 101);
+
+    SUBCASE("wrong stream is ignored without mutation or any response")
+    {
+        auto *msg = asn::New<ASN_NGAP_AMFConfigurationUpdate>();
+        asn::SequenceAdd(msg->protocolIEs, amf_config_test::makeNameIe("wrong-stream"));
+        NgapContextProbe::deliverConfigUpdate(f.accessNgapTask(), NgapResetFixture::kAmf, f.amf->generation, 1, msg);
+        asn::Free(asn_DEF_ASN_NGAP_AMFConfigurationUpdate, msg);
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+    }
+
+    SUBCASE("stale or zero generation and non-READY / non-CONNECTED states are ignored")
+    {
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("stale-gen")}, /*generation=*/2);
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("zero-gen")}, /*generation=*/0);
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+
+        f.amf->state = EAmfState::WAITING_NG_SETUP;
+        f.amf->ngapReady = false;
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("not-ready")});
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+
+        f.amf->state = EAmfState::CONNECTED;
+        f.amf->ngapReady = false;
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("not-ready-2")});
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+
+        f.amf->state = EAmfState::WAITING_NG_SETUP;
+        f.amf->ngapReady = true;
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("not-ready-3")});
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(amf_config_test::snapshotEqual(old, amf_config_test::snapshotOf(f)));
+    }
+
+    SUBCASE("a reused generation after reconnect is the current owner, while previous generation remains stale")
+    {
+        // The current attempt's accepted update is legal.
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("gen-1-owner")});
+        auto current = f.takeSctp();
+        REQUIRE(current);
+        CHECK(amf_config_test::decodeOutcome(*current).isSuccess);
+        CHECK(f.amf->amfName == "gen-1-owner");
+
+        // Reconnect advances the immutable generation; the previous generation's frame cannot mutate the new attempt.
+        f.setGeneration(2);
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("late-gen-1")}, /*generation=*/1);
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(f.amf->amfName == "gen-1-owner");
+
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeNameIe("gen-2-owner")}, /*generation=*/2);
+        auto fresh = f.takeSctp();
+        REQUIRE(fresh);
+        CHECK(fresh->generation == 2);
+        CHECK(amf_config_test::decodeOutcome(*fresh).isSuccess);
+        CHECK(f.amf->amfName == "gen-2-owner");
+    }
+
+    SUBCASE("other AMF metadata and existing UE records are untouched by configuration and rejected frames")
+    {
+        amf_config_test::dispatchConfig(f, {amf_config_test::makeCapacityIe(31)});
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        CHECK(amf_config_test::decodeOutcome(*sent).isSuccess);
+        CHECK(f.amf->relativeCapacity == 31);
+        CHECK(amf_config_test::snapshotEqual(otherBefore, NgapContextProbe::captureConfig(f.accessNgapTask(), 101)));
+        CHECK(f.hasUe(1));
+        CHECK(f.hasUe(2));
+        CHECK(f.ueAmfId(1) == 301);
+        CHECK(f.ueAmfId(2) == 302);
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: AMF configuration consumers see exact guards, slices, and readback without relying on fallback")
+{
+    NgapResetFixture f;
+    amf_config_test::installMetadata(*f.amf);
+
+    std::vector<ASN_NGAP_AMFConfigurationUpdateIEs *> ies;
+    ies.push_back(amf_config_test::makeNameIe("consumer-amf"));
+    ies.push_back(amf_config_test::makeCapacityIe(255));
+    ies.push_back(amf_config_test::makeServedIe(
+        {{Plmn{310, 260, true}, 5, 321, 17, std::string("backup-sel")}}));
+    std::vector<std::pair<uint8_t, std::optional<octet3>>> consumerSlices{{22, octet3{0x01, 0x02, 0x03}}};
+    ies.push_back(amf_config_test::makePlmnIe({{Plmn{310, 260, true}, consumerSlices}}));
+    amf_config_test::dispatchConfig(f, std::move(ies));
+    auto sent = f.takeSctp();
+    REQUIRE(sent);
+    auto decoded = amf_config_test::decodeOutcome(*sent);
+    REQUIRE(decoded.isSuccess);
+    CHECK(decoded.ackIeIds.empty());
+
+    CHECK(f.amf->relativeCapacity == 255);
+    const GutiMobileIdentity newTmsi(Plmn{310, 260, true}, 5, 321, 17, octet4{1, 2, 3, 4});
+    const GutiMobileIdentity oldTmsi(Plmn{999, 70, false}, 1, 1, 1, octet4{1, 2, 3, 4});
+    CHECK(NgapContextProbe::servesTmsiForTest(f.accessNgapTask(), NgapResetFixture::kAmf, newTmsi));
+    CHECK_FALSE(NgapContextProbe::servesTmsiForTest(f.accessNgapTask(), NgapResetFixture::kAmf, oldTmsi));
+    CHECK(NgapContextProbe::supportsSliceForTest(f.accessNgapTask(), NgapResetFixture::kAmf, 22));
+    CHECK_FALSE(NgapContextProbe::supportsSliceForTest(f.accessNgapTask(), NgapResetFixture::kAmf, 1));
+    CHECK_FALSE(NgapContextProbe::supportsSliceForTest(f.accessNgapTask(), NgapResetFixture::kAmf, 9));
+
+    // Genuine guard match, genuinely distinct from the no-match fallback below.
+    auto *matched = NgapContextProbe::selectAmfWithTmsiForTest(f.accessNgapTask(), 77, -1, newTmsi);
+    REQUIRE(matched != nullptr);
+    CHECK(matched->ctxId == NgapResetFixture::kAmf);
+    CHECK(NgapContextProbe::servesTmsiForTest(f.accessNgapTask(), matched->ctxId, newTmsi));
+
+    auto *matchedSlice = NgapContextProbe::selectAmfWithTmsiForTest(f.accessNgapTask(), 77, 22, newTmsi);
+    REQUIRE(matchedSlice != nullptr);
+    CHECK(matchedSlice->ctxId == NgapResetFixture::kAmf);
+    CHECK(NgapContextProbe::supportsSliceForTest(f.accessNgapTask(), matchedSlice->ctxId, 22));
+
+    // The sole connected AMF is still returned when nothing matches; this is fallback, not a predicate match.
+    auto *fallback = NgapContextProbe::selectAmfWithTmsiForTest(f.accessNgapTask(), 77, 9, oldTmsi);
+    REQUIRE(fallback != nullptr);
+    CHECK(fallback->ctxId == NgapResetFixture::kAmf);
+    CHECK_FALSE(NgapContextProbe::servesTmsiForTest(f.accessNgapTask(), fallback->ctxId, oldTmsi));
+    CHECK_FALSE(NgapContextProbe::supportsSliceForTest(f.accessNgapTask(), fallback->ctxId, 9));
+
+    auto cli = amf_config_test::typedReadback(f);
+    CHECK(cli.find("consumer-amf") != std::string::npos);
+    CHECK(cli.find("backup-sel") != std::string::npos);
+    CHECK(cli.find("old-amf") == std::string::npos);
+    CHECK(cli.find("old-backup") == std::string::npos);
 }

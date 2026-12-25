@@ -226,6 +226,23 @@ affect a later arm) and preserves normal NAS retry. Cases `nr/gnb/ngap: overload
 `docs/protocols/nr-ngap-amf-overload-start-stop.md` (one-AMF ordinary
 reject-signalling isolated; other actions component-only; no percentage,
 slice, multi-AMF/failover, emergency-service or real-core claim).
+- AMF configuration update: TS 38.413 procedure 0 is accepted only for the
+current READY CONNECTED non-UE stream-0 generation. `stageAmfConfigurationUpdate`
+validates/stages supported AMF Name/Extended AMF Name, Relative AMFCapacity,
+ServedGUAMIList and PLMNSupportList into owned values without live mutation
+(omitted fields retained, supplied lists wholly replaced, exact PLMN/backup/
+SST/SD presence preserved); metadata-only ACK has neither TNL result-list IE
+(present empty is invalid). `prepareNgapNonUeAttempt`/`publishAmfConfigUpdate`
+validate/encode before commit+generation-bound enqueue and roll back on queue
+rejection; unsupported TNL Add/Remove/Update yields a lawful Failure
+`transport/unspecified` with no metadata/TNL change. Readback is the real
+`amf-info`; actual selection uses only Set/Pointer and SST with connected-AMF
+fallback (no PLMN/SD/capacity weighting). Cases `nr/gnb/ngap: AMF configuration*`;
+Pycrate `--verify-amf-config`; isolated scenarios
+`amf-config-update`/`amf-config-update-control` plus prior `overload-start-stop`
+representative; see `docs/protocols/nr-ngap-amf-configuration-update.md` (one
+READY AMF/association; no actual TNL, multi-AMF, real-core or continuous
+zero-interruption claim).
 
 ## GTP-U receive path
 

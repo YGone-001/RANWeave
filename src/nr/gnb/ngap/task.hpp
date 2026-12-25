@@ -38,6 +38,31 @@ extern "C"
 namespace nr::gnb
 {
 
+// Owned copy of the supported AMF application metadata. Used to stage a Configuration Update without touching the
+// published context until the whole request has been validated and its response has been encoded.
+struct NgapAmfConfigSnapshot
+{
+    std::string amfName{};
+    int64_t relativeCapacity{};
+    std::vector<ServedGuami> servedGuamiList{};
+    std::vector<PlmnSupport> plmnSupportList{};
+};
+
+// Already-validated/APER-encoded non-UE NGAP response waiting for the queue. The buffer is owned; xer is the same PDU
+// for the optional node listener only. Queue acceptance is not socket send and not peer receipt.
+struct NgapPreparedNonUe
+{
+    UniqueBuffer buffer{};
+    std::string xer{};
+};
+
+// An unrecognized IE/extension reported in Criticality Diagnostics (ignore-and-notify or reject criticality).
+struct NgapConfigNotice
+{
+    long id{};
+    long criticality{};
+};
+
 class SctpTask;
 class GnbRrcTask;
 class GtpTask;
@@ -309,7 +334,14 @@ class NgapTask : public NtsTask
     void receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg);
     void receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg);
     void receiveErrorIndication(int amfId, ASN_NGAP_ErrorIndication *msg);
-    void receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfigurationUpdate *msg);
+    void receiveAmfConfigurationUpdate(int amfId, int generation, uint16_t stream,
+                                       ASN_NGAP_AMFConfigurationUpdate *msg);
+    bool stageAmfConfigurationUpdate(const NgapAmfContext &amf, ASN_NGAP_AMFConfigurationUpdate *msg,
+                                     NgapAmfConfigSnapshot &staged, NgapCause &cause, const char *&reason,
+                                     std::vector<NgapConfigNotice> &notices,
+                                     std::optional<NgapConfigNotice> &failureNotice);
+    bool publishAmfConfigUpdate(int amfId, int generation, NgapAmfConfigSnapshot &&staged,
+                                NgapPreparedNonUe &&prepared);
     void receiveOverloadStart(int amfId, int generation, uint16_t stream, ASN_NGAP_OverloadStart *msg);
     void receiveOverloadStop(int amfId, int generation, uint16_t stream, ASN_NGAP_OverloadStop *msg);
     // Publish the current immutable policy snapshot to RRC when (and only when) its enforced meaning changes; a real
@@ -322,6 +354,11 @@ class NgapTask : public NtsTask
 
     /* Message transport */
     void sendNgapNonUe(int amfId, ASN_NGAP_NGAP_PDU *pdu);
+    // Narrow prepare/enqueue boundary for a non-UE response whose acceptance must be ordered with a local commit.
+    // prepare validates/encodes and consumes pdu; enqueue pushes the already-encoded bytes with an immutable attempt
+    // generation and reports whether the task queue accepted them (not socket send or peer receipt).
+    bool prepareNgapNonUeAttempt(int amfId, ASN_NGAP_NGAP_PDU *pdu, NgapPreparedNonUe &prepared);
+    bool enqueuePreparedNgapNonUeAttempt(int amfId, NgapPreparedNonUe &&prepared, int generation);
     // Non-UE send that carries an explicit immutable attempt generation (0 == use the current context generation) so
     // the outbound SEND_MESSAGE keeps its original attempt identity through the SCTP send guard.
     void sendNgapNonUeAttempt(int amfId, ASN_NGAP_NGAP_PDU *pdu, int generation);
@@ -402,6 +439,8 @@ class NgapTask : public NtsTask
     void sendContextRelease(int ueId, NgapCause cause);
 
     /* NAS Node Selection */
+    static bool servesTmsi(const NgapAmfContext *amf, const GutiMobileIdentity &sTmsi);
+    static bool supportsSlice(const NgapAmfContext *amf, int32_t requestedSliceType);
     NgapAmfContext *selectAmf(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
     NgapAmfContext *selectNewAmfForReAllocation(int ueId, int initiatedAmfId, int amfSetId);
 

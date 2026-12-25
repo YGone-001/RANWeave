@@ -52,7 +52,7 @@ struct Guami
 struct ServedGuami
 {
     Guami guami{};
-    std::string backupAmfName{};
+    std::optional<std::string> backupAmfName{};
 };
 
 // TODO: update cli and json for overload related types
@@ -125,8 +125,8 @@ struct NgapAmfContext
     int setupTimerId{};     // timerId of the currently armed NG Setup deadline for this attempt (0 == none)
     int reconnectTimerId{}; // timerId of the currently pending reconnect timer for this attempt (0 == none)
     OverloadInfo overloadInfo{};
-    std::vector<ServedGuami *> servedGuamiList{};
-    std::vector<PlmnSupport *> plmnSupportList{};
+    std::vector<ServedGuami> servedGuamiList{};
+    std::vector<PlmnSupport> plmnSupportList{};
 };
 
 struct RlsUeContext

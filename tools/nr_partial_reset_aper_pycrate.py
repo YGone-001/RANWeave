@@ -512,6 +512,270 @@ def _items_hex(items):
         "{" + ",".join(f"{k}={v}" for k, v in it.items()) + "}" for it in items) + "]"
 
 
+
+# --- AMF Configuration Update independent reference (TS 38.413 §8.7.3 / §9.2.6.7-.9) ---
+def _plmn_bytes(mcc, mnc, long_mnc):
+    mcc1, mcc2, mcc3 = (mcc // 100) % 10, (mcc // 10) % 10, mcc % 10
+    mnc1, mnc2, mnc3 = (mnc // 100) % 10, (mnc // 10) % 10, mnc % 10
+    b0 = ((mcc2 << 4) | mcc1) & 0xff
+    if long_mnc:
+        b1 = ((mnc1 << 4) | mcc3) & 0xff
+        b2 = ((mnc3 << 4) | mnc2) & 0xff
+    else:
+        b1 = ((0x0f << 4) | mcc3) & 0xff
+        b2 = ((mnc3 << 4) | mnc2) & 0xff
+    return bytes([b0, b1, b2])
+
+
+def _amf_config_requests():
+    """Fixed synthetic fixture updates: full metadata replacement, capacity-only, unsupported TNL add."""
+    full = [
+        {"id": 1, "criticality": "reject", "value": ("AMFName", "config-amf")},
+        {"id": 96, "criticality": "reject", "value": ("ServedGUAMIList", [
+            {"gUAMI": {"pLMNIdentity": _plmn_bytes(999, 70, False),
+                       "aMFRegionID": (1, 8), "aMFSetID": (1, 10), "aMFPointer": (1, 6)}},
+            {"gUAMI": {"pLMNIdentity": _plmn_bytes(310, 260, True),
+                       "aMFRegionID": (2, 8), "aMFSetID": (300, 10), "aMFPointer": (12, 6)},
+             "backupAMFName": "backup-amf"},
+        ])},
+        {"id": 80, "criticality": "reject", "value": ("PLMNSupportList", [
+            {"pLMNIdentity": _plmn_bytes(999, 70, False),
+             "sliceSupportList": [{"s-NSSAI": {"sST": b"\x01"}}]},
+            {"pLMNIdentity": _plmn_bytes(310, 260, True),
+             "sliceSupportList": [{"s-NSSAI": {"sST": b"\x02", "sD": b"\x01\x02\x03"}},
+                                  {"s-NSSAI": {"sST": b"\x07"}}]},
+        ])},
+    ]
+    capacity = [{"id": 86, "criticality": "ignore", "value": ("RelativeAMFCapacity", 42)}]
+    tnl = [
+        {"id": 1, "criticality": "reject", "value": ("AMFName", "tnl-should-not-apply")},
+        {"id": 86, "criticality": "ignore", "value": ("RelativeAMFCapacity", 9)},
+        {"id": 6, "criticality": "ignore", "value": ("AMF-TNLAssociationToAddList", [
+            {"aMF-TNLAssociationAddress": ("endpointIPAddress", (0x7f000001, 32)),
+             "tNLAddressWeightFactor": 1}]),
+        },
+    ]
+    return {"full": full, "capacity": capacity, "tnl": tnl}
+
+
+def encode_amf_config_update(kind):
+    if kind not in _amf_config_requests():
+        raise ValueError(f"unknown AMF configuration fixture kind: {kind}")
+    pdu = _pdu()
+    pdu.set_val(("initiatingMessage", {
+        "procedureCode": 0, "criticality": "reject",
+        "value": ("AMFConfigurationUpdate", {"protocolIEs": _amf_config_requests()[kind]}),
+    }))
+    return pdu.to_aper()
+
+
+def _bits(v):
+    return [int(v[0]), int(v[1])] if isinstance(v, tuple) and len(v) == 2 else v
+
+
+def _decode_amf_config_request(data):
+    pdu = _pdu()
+    pdu.from_aper(data)
+    val = pdu.get_val()
+    require_ngap = val[0] == "initiatingMessage" and val[1]["procedureCode"] == 0 and \
+        val[1]["criticality"] == "reject" and val[1]["value"][0] == "AMFConfigurationUpdate"
+    if not require_ngap:
+        raise ValueError(f"not an initiating AMFConfigurationUpdate: {val[0]}")
+    ies = val[1]["value"][1].get("protocolIEs", [])
+    out = {"pdu": "AMFConfigurationUpdate", "procedureCode": 0, "category": val[0],
+           "criticality": val[1]["criticality"], "criticality_diagnostics": False,
+           "unknown_ies": [], "ie_ids": [ie["id"] for ie in ies],
+           "ie_criticalities": {str(ie["id"]): ie["criticality"] for ie in ies},
+           "name_present": False, "name": None, "capacity_present": False, "capacity": None,
+           "served_present": False, "served": [], "plmn_present": False, "plmn": [],
+           "tnl_present": [], "tnl": []}
+    for ie in ies:
+        iid = ie["id"]
+        crit = ie["criticality"]
+        vname, value = ie["value"]
+        if iid == 1:
+            out.update(name_present=True, name=value)
+        elif iid == 86:
+            out.update(capacity_present=True, capacity=int(value))
+        elif iid == 96:
+            out["served_present"] = True
+            for item in value:
+                guami = item["gUAMI"]
+                out["served"].append({
+                    "plmn_hex": guami["pLMNIdentity"].hex(),
+                    "region": _bits(guami["aMFRegionID"]),
+                    "set": _bits(guami["aMFSetID"]),
+                    "pointer": _bits(guami["aMFPointer"]),
+                    "backup_present": "backupAMFName" in item,
+                    "backup": item.get("backupAMFName"),
+                })
+        elif iid == 80:
+            out["plmn_present"] = True
+            for item in value:
+                supports = []
+                for s in item["sliceSupportList"]:
+                    sn = s["s-NSSAI"]
+                    supports.append({"sst_hex": sn["sST"].hex(),
+                                     "sd_present": "sD" in sn,
+                                     "sd_hex": sn["sD"].hex() if "sD" in sn else None})
+                out["plmn"].append({"plmn_hex": item["pLMNIdentity"].hex(), "slices": supports})
+        elif iid in (6, 7, 8):
+            kind = {6: "add", 7: "remove", 8: "update"}[iid]
+            out["tnl_present"].append(kind)
+            for item in value:
+                addr = item["aMF-TNLAssociationAddress"]
+                addr_val = addr[1] if isinstance(addr, tuple) and len(addr) == 2 else addr
+                entry = {"kind": kind, "address_kind": addr[0] if isinstance(addr, tuple) else None,
+                         "address": _bits(addr_val)}
+                for key in ("tNLAddressWeightFactor", "tNLAssociationUsage"):
+                    if key in item:
+                        entry[key] = int(item[key]) if key == "tNLAddressWeightFactor" else item[key]
+                out["tnl"].append(entry)
+        elif iid == 274:
+            raise ValueError("Extended AMFName not part of the fixed acceptance fixture")
+        elif iid == 19:
+            out["criticality_diagnostics"] = True
+        else:
+            out["unknown_ies"].append({"id": iid, "criticality": crit})
+    return out
+
+
+def decode_amf_config_update(data):
+    return _decode_amf_config_request(data)
+
+
+def _decode_amf_config_outcome(data):
+    pdu = _pdu()
+    pdu.from_aper(data)
+    val = pdu.get_val()
+    category, body = val[0], val[1]
+    if body["procedureCode"] != 0:
+        raise ValueError(f"wrong AMFConfigurationUpdate procedure code: {body['procedureCode']}")
+    if category == "successfulOutcome" and body["value"][0] == "AMFConfigurationUpdateAcknowledge":
+        ies = body["value"][1].get("protocolIEs", [])
+        ids = [ie["id"] for ie in ies]
+        return {"category": category, "pdu": body["value"][0], "procedureCode": 0,
+                "criticality": body["criticality"], "ie_ids": ids,
+                "tnl_setup_list_present": 5 in ids, "tnl_result_list_present": 4 in ids,
+                "criticality_diagnostics_present": 19 in ids, "ie_count": len(ies)}
+    if category == "unsuccessfulOutcome" and body["value"][0] == "AMFConfigurationUpdateFailure":
+        ies = body["value"][1].get("protocolIEs", [])
+        ids = [ie["id"] for ie in ies]
+        cause = None
+        for ie in ies:
+            if ie["id"] == 15:
+                cause = ie["value"][1] if isinstance(ie["value"], tuple) else ie["value"]
+        return {"category": category, "pdu": body["value"][0], "procedureCode": 0,
+                "criticality": body["criticality"], "ie_ids": ids, "cause": cause,
+                "cause_present": cause is not None,
+                "time_to_wait_present": 107 in ids,
+                "tnl_setup_list_present": 5 in ids, "tnl_result_list_present": 4 in ids,
+                "criticality_diagnostics_present": 19 in ids, "ie_count": len(ies)}
+    raise ValueError(f"not an AMFConfigurationUpdate outcome: {category} / {body.get('value', (None,))[0]}")
+
+
+def decode_amf_config_response(data):
+    return _decode_amf_config_outcome(data)
+
+
+def _expected_config_request(kind):
+    if kind == "full":
+        return {
+            "ie_ids": [1, 96, 80], "name_present": True, "name": "config-amf",
+            "capacity_present": False, "capacity": None,
+            "served": [
+                {"plmn_hex": "99f907", "region": [1, 8], "set": [1, 10], "pointer": [1, 6],
+                 "backup_present": False, "backup": None},
+                {"plmn_hex": "132006", "region": [2, 8], "set": [300, 10], "pointer": [12, 6],
+                 "backup_present": True, "backup": "backup-amf"},
+            ],
+            "plmn": [
+                {"plmn_hex": "99f907", "slices": [{"sst_hex": "01", "sd_present": False, "sd_hex": None}]},
+                {"plmn_hex": "132006", "slices": [
+                    {"sst_hex": "02", "sd_present": True, "sd_hex": "010203"},
+                    {"sst_hex": "07", "sd_present": False, "sd_hex": None},
+                ]},
+            ],
+            "tnl_present": [], "tnl": [],
+        }
+    if kind == "capacity":
+        return {"ie_ids": [86], "name_present": False, "name": None,
+                "capacity_present": True, "capacity": 42,
+                "served": [], "plmn": [], "tnl_present": [], "tnl": []}
+    if kind == "tnl":
+        return {"ie_ids": [1, 86, 6], "name_present": True, "name": "tnl-should-not-apply",
+                "capacity_present": True, "capacity": 9, "served": [], "plmn": [],
+                "tnl_present": ["add"],
+                "tnl": [{"kind": "add", "address_kind": "endpointIPAddress",
+                         "address": [0x7f000001, 32], "tNLAddressWeightFactor": 1}]}
+    raise ValueError(kind)
+
+
+
+def encode_amf_config_ack():
+    pdu = _pdu()
+    pdu.set_val(("successfulOutcome", {
+        "procedureCode": 0, "criticality": "reject",
+        "value": ("AMFConfigurationUpdateAcknowledge", {"protocolIEs": []}),
+    }))
+    return pdu.to_aper()
+
+
+def encode_amf_config_failure(cause=("transport", "unspecified"), extra_ies=None):
+    ies = [{"id": 15, "criticality": "ignore", "value": ("Cause", cause)}]
+    ies += list(extra_ies or [])
+    pdu = _pdu()
+    pdu.set_val(("unsuccessfulOutcome", {
+        "procedureCode": 0, "criticality": "reject",
+        "value": ("AMFConfigurationUpdateFailure", {"protocolIEs": ies}),
+    }))
+    return pdu.to_aper()
+
+
+def verify_amf_config_exchange(kind, request_hex, response_hex, expected_outcome):
+    request = decode_amf_config_update(bytes.fromhex(request_hex))
+    response = decode_amf_config_response(bytes.fromhex(response_hex))
+    expected = _expected_config_request(kind)
+    checks = []
+    def check(cond, label):
+        checks.append({"check": label, "pass": bool(cond)})
+        return bool(cond)
+
+    for key, want in expected.items():
+        check(request.get(key) == want, f"request.{key} exact")
+    check(request["served_present"] == bool(expected["served"]), "request.served_present exact")
+    check(request["plmn_present"] == bool(expected["plmn"]), "request.plmn_present exact")
+    ok = all(c["pass"] for c in checks)
+    if expected_outcome == "success":
+        c2 = [
+            check(response["category"] == "successfulOutcome", "response successfulOutcome"),
+            check(response["pdu"] == "AMFConfigurationUpdateAcknowledge", "response ACK message"),
+            check(response["procedureCode"] == 0, "response procedureCode 0"),
+            check(response["ie_count"] == 0, "plain ACK carries no IE including no present-empty TNL result list"),
+            check(response["tnl_setup_list_present"] is False, "ACK AMF-TNLAssociationSetupList absent"),
+            check(response["tnl_result_list_present"] is False, "ACK TNLAssociationList absent"),
+            check(response["criticality_diagnostics_present"] is False, "ACK diagnostics absent for metadata-only"),
+        ]
+        ok = ok and all(c2)
+    elif expected_outcome == "failure":
+        cause = response.get("cause")
+        check(response["category"] == "unsuccessfulOutcome", "response unsuccessfulOutcome")
+        check(response["pdu"] == "AMFConfigurationUpdateFailure", "response Failure message")
+        check(response["procedureCode"] == 0, "response procedureCode 0")
+        check(response["cause_present"], "Failure mandatory Cause present")
+        check(cause == ("transport", "unspecified") if isinstance(cause, tuple) else cause == ["transport", "unspecified"],
+              "Failure Cause transport/unspecified (ASN.1 ENUMERATED unspecified)")
+        check(response["ie_ids"] == [15], "Failure has exactly Cause and no TNL result/diagnostic/TimeToWait IE")
+        check(response["time_to_wait_present"] is False, "Failure TimeToWait absent")
+        check(response["tnl_setup_list_present"] is False, "Failure TNL setup list absent")
+        check(response["tnl_result_list_present"] is False, "Failure TNL result list absent")
+        ok = ok and all(c["pass"] for c in checks)
+    else:
+        raise ValueError(expected_outcome)
+    return {"pass": ok, "kind": kind, "expected_outcome": expected_outcome,
+            "request": request, "response": response, "checks": checks}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--encode-request", action="store_true")
@@ -532,6 +796,13 @@ def main(argv=None):
     ap.add_argument("--expected-action", default="reject-rrc-cr-signalling")
     ap.add_argument("--decode-rrc-reject", metavar="HEX")
     ap.add_argument("--decode-rrc-setup-request", metavar="HEX")
+    ap.add_argument("--encode-amf-config-update", metavar="KIND")
+    ap.add_argument("--decode-amf-config-update", metavar="HEX")
+    ap.add_argument("--decode-amf-config-response", metavar="HEX")
+    ap.add_argument("--verify-amf-config", action="store_true")
+    ap.add_argument("--config-kind", choices=("full", "capacity", "tnl"))
+    ap.add_argument("--response-hex")
+    ap.add_argument("--expected-outcome", choices=("success", "failure"))
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
 
@@ -599,6 +870,26 @@ def main(argv=None):
             ap.error("--verify-gnb-overload requires --start-hex and --stop-hex")
         result = verify_gnb_overload(bytes.fromhex(args.start_hex), bytes.fromhex(args.stop_hex),
                                      args.expected_action)
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result["pass"] else 1
+
+    if args.encode_amf_config_update is not None:
+        print(encode_amf_config_update(args.encode_amf_config_update).hex())
+        return 0
+
+    if args.decode_amf_config_update is not None:
+        print(json.dumps(decode_amf_config_update(bytes.fromhex(args.decode_amf_config_update)), sort_keys=True))
+        return 0
+
+    if args.decode_amf_config_response is not None:
+        print(json.dumps(decode_amf_config_response(bytes.fromhex(args.decode_amf_config_response)), sort_keys=True))
+        return 0
+
+    if args.verify_amf_config:
+        if not (args.config_kind and args.request_hex and args.response_hex and args.expected_outcome):
+            ap.error("--verify-amf-config requires --config-kind --request-hex --response-hex --expected-outcome")
+        result = verify_amf_config_exchange(args.config_kind, args.request_hex, args.response_hex,
+                                            args.expected_outcome)
         print(json.dumps(result, sort_keys=True))
         return 0 if result["pass"] else 1
 
@@ -679,15 +970,30 @@ def main(argv=None):
                     and setup_dec["establishmentCauseOrdinal"] == 3
                     and setup_dec["identity_kind"] == "ng-5G-S-TMSI-Part1"
                     and setup_dec["identity_present"])
+        # AMF Configuration Update independent reference: fixture requests decode exactly, plain ACK has no TNL
+        # result-list IE, TNL request gets a legal Failure Cause (cause transport/unspecified), and wrong outcome/cause fails.
+        cfg_full = verify_amf_config_exchange("full", encode_amf_config_update("full").hex(),
+                                              encode_amf_config_ack().hex(), "success")
+        cfg_cap = verify_amf_config_exchange("capacity", encode_amf_config_update("capacity").hex(),
+                                             encode_amf_config_ack().hex(), "success")
+        cfg_tnl = verify_amf_config_exchange("tnl", encode_amf_config_update("tnl").hex(),
+                                             encode_amf_config_failure().hex(), "failure")
+        cfg_cross_bad = not verify_amf_config_exchange("full", encode_amf_config_update("full").hex(),
+                                                       encode_amf_config_failure().hex(), "success")["pass"]
+        cfg_tnl_wrong_cause = not verify_amf_config_exchange(
+            "tnl", encode_amf_config_update("tnl").hex(),
+            encode_amf_config_failure(("radioNetwork", "unspecified")).hex(), "failure")["pass"]
+        cfg_ok = (cfg_full["pass"] and cfg_cap["pass"] and cfg_tnl["pass"] and
+                  cfg_cross_bad and cfg_tnl_wrong_cause)
         ok_all = (ok and good and neg and full_ok and full_absent_if_partial
                   and full_presence["list_ie_present"] is False
                   and overload_actions_ok and overload_pair["pass"] and overload_negatives
-                  and overload_no_ack and rrc_ok and setup_ok)
+                  and overload_no_ack and rrc_ok and setup_ok and cfg_ok)
         print("SELFTEST", "PASS" if ok_all else "FAIL",
               f"items={ok} partial={good} negatives={neg} full={full_ok} full_rejects_partial={full_absent_if_partial}"
               f" overload_actions={overload_actions_ok} overload_pair={overload_pair['pass']}"
               f" overload_negatives={overload_negatives} overload_no_ack={overload_no_ack} rrc_reject={rrc_ok}"
-              f" rrc_setup_request={setup_ok}",
+              f" rrc_setup_request={setup_ok} amf_config={cfg_ok}",
               "hex=" + data.hex())
         return 0 if ok_all else 1
 

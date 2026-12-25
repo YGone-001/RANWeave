@@ -277,6 +277,37 @@ class N2
         require(setsockopt(fd, IPPROTO_SCTP, SCTP_EVENTS, &events, sizeof(events)) == 0, "SCTP events unavailable");
     }
 
+    // Send exact externally encoded NGAP APER bytes on this accepted association and return the sent hex.
+    std::string sendRawCaptured(const std::string &hex, uint16_t stream) const
+    {
+        auto data = OctetString::FromHex(hex);
+        require(data.length() >= 4, "raw NGAP request too short");
+        require(sctp_sendmsg(fd, data.data(), data.length(), nullptr, 0, htonl(60), 0, stream, 0, 0)
+                    == static_cast<int>(data.length()), "raw NGAP send failed");
+        return OctetString::FromArray(data.data(), data.length()).toHexString();
+    }
+
+    // Receive exactly one peer-visible AMF Configuration Update outcome (ACK or Failure) on non-UE stream 0,
+    // returning both the decoded production PDU and the exact received wire hex.
+    Pdu receiveConfigOutcome(uint16_t &stream, std::string &rawHex, uint8_t &category) const
+    {
+        require(readable(fd, 20000), "N2 config outcome deadline");
+        uint8_t data[8192];
+        sctp_sndrcvinfo info{};
+        int flags{};
+        auto length = sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
+        require(length >= 4 && (flags & MSG_EOR) && ntohl(info.sinfo_ppid) == 60, "invalid N2 config outcome record");
+        stream = info.sinfo_stream;
+        category = data[0];
+        require((data[0] == 0x20 && data[1] == 0x00) || (data[0] == 0x40 && data[1] == 0x00),
+                "unexpected NGAP response envelope for AMF Configuration Update");
+        auto pdu = asn::WrapUnique(codec::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, data, length),
+                                   asn_DEF_ASN_NGAP_NGAP_PDU);
+        require(pdu != nullptr, "production config outcome decode failed");
+        rawHex = OctetString::FromArray(data, length).toHexString();
+        return pdu;
+    }
+
     void setup(bool hold = false) const
     {
         uint16_t stream{};

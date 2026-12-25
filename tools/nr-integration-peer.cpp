@@ -2023,6 +2023,196 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
               << " ul-teid=" << ulTeidA << " dl-teid=" << dlTeidA << std::endl;
     const char *modeEnv = std::getenv("RANWEAVE_NR_DUAL_MODE");
     const std::string mode = modeEnv ? modeEnv : "baseline";
+    if (mode == "amf-config-update-control")
+    {
+        // No-update control: same dual-UE environment as the positive, but no AMF Configuration Update request or
+        // response is sent. A keeps its original protected bearer before and after a fresh ordinary B registration,
+        // PDU session, DRB and protected UL/DL on the same N2 association / single NG Setup.
+        const int qfi = sessionQfi(1, full);
+        const std::string endpoints = n2.transportEndpoints();
+        Traffic ta(upf, dlTeidA, ulTeidA, 1, "10.70.1.2", "10.70.1.9", qfi);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        const std::string aResourceBefore = n2.activeResourceOf(amfA);
+        const std::string digestBefore = n2.resourceTableDigest();
+        require(aResourceBefore != "absent" && n2.activeResourceCount() == 1 && !n2.hasActiveResource(302),
+                "pre-control synthetic AMF table must contain only active UE A");
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        std::cout << "NR-DUAL-CONFIG-CONTROL-PRE-READY A=" << aResourceBefore << " B=absent hasB=0 "
+                  << digestBefore << " " << endpoints << std::endl;
+        require(readable(STDIN_FILENO, 60000) && std::cin.get() == '0', "config control pre handshake missing");
+
+        n2.setAmfUeId(302);
+        NasPeer nasB(n2);
+        require(nasB.registerUe(profile, "imsi-999700000070002", 0x11223345u, "as-reference-ue2.key"),
+                "config control UE-B registration failed");
+        const uint32_t ranB = n2.ranIdValue();
+        const uint16_t streamB = n2.ueStreamValue();
+        const uint64_t amfB = n2.amfUeIdValue();
+        const uint32_t ulTeidB = 0x12340101u;
+        const int ptiB = nasB.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidB =
+            nasB.establish(1, ptiB, "alpha", OctetString::FromHex("0a470102"), full, {}, 1, ulTeidB);
+        require(ranA != ranB, "config control A/B share one RAN-UE-NGAP-ID");
+        require(amfA != amfB, "config control A/B share one AMF-UE-NGAP-ID");
+        require(dlTeidA != dlTeidB, "config control A/B share one DL TEID");
+        std::cout << "NR-DUAL-UE-B-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+                  << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << std::endl;
+        std::cout << "NR-DUAL-CONFIG-CONTROL-B-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+                  << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << " fresh-lifecycle=1" << std::endl;
+        Traffic tb(upf, dlTeidB, ulTeidB, 1, "10.71.1.2", "10.71.1.9", qfi);
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
+        tb.uplink("b-post-ul");
+        tb.downlink("b-post-dl");
+        ta.uplink("a-post-ul");
+        ta.downlink("a-post-dl");
+        const std::string aResourceAfter = n2.activeResourceOf(amfA);
+        const std::string digestAfter = n2.resourceTableDigest();
+        require(aResourceAfter == aResourceBefore && n2.activeResourceCount() == 2 &&
+                n2.hasActiveResource(amfA) && n2.hasActiveResource(amfB),
+                "config control did not keep A's exact resource and add fresh B");
+        std::cout << "NR-DUAL-CONFIG-CONTROL-PEER-RESOURCES A=" << aResourceAfter
+                  << " B=fresh count=2 " << digestAfter << std::endl;
+        std::cout << "NR-DUAL-CONFIG-CONTROL-COMPLETE ranA=" << ranA << " amfA=" << amfA
+                  << " streamA=" << streamA << " ulTeidA=" << ulTeidA << " dlTeidA=" << dlTeidA
+                  << " ranB=" << ranB << " amfB=" << amfB << " streamB=" << streamB
+                  << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB << " A=" << aResourceAfter
+                  << " " << digestAfter << " " << endpoints << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q',
+                "config control cleanup acknowledgement missing");
+        return 0;
+    }
+    if (mode == "amf-config-update")
+    {
+        // AMF Configuration Update positive: the synthetic AMF sends independently Pycrate-encoded normal metadata
+        // updates and an unsupported TNL-bearing update on this same accepted NG-C/SCTP association / non-UE stream 0.
+        // A stays on its original bearer across pre/mid/post protected probes; after both actual ACK(s) and the
+        // explicit Failure + harness production readback, B performs a fresh ordinary registration/PDU/DRB.
+        const int qfi = sessionQfi(1, full);
+        const std::string endpoints = n2.transportEndpoints();
+        Traffic ta(upf, dlTeidA, ulTeidA, 1, "10.70.1.2", "10.70.1.9", qfi);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        const std::string aResourceBefore = n2.activeResourceOf(amfA);
+        const std::string digestBefore = n2.resourceTableDigest();
+        require(aResourceBefore != "absent" && n2.activeResourceCount() == 1 && !n2.hasActiveResource(302),
+                "pre-config synthetic AMF table must contain only active UE A");
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        std::cout << "NR-DUAL-CONFIG-PRE-READY A=" << aResourceBefore << " B=absent hasB=0 " << digestBefore
+                  << " " << endpoints << std::endl;
+        require(readable(STDIN_FILENO, 60000) && std::cin.get() == '0', "config pre handshake missing");
+
+        auto exchange = [&](const char *phase, const char *envName, bool expectSuccess) {
+            const char *hex = std::getenv(envName);
+            require(hex && *hex, "missing config fixture hex env");
+            const std::string reqHex = n2.sendRawCaptured(hex, 0);
+            uint16_t stream = 0;
+            std::string respHex;
+            uint8_t category = 0;
+            auto pdu = n2.receiveConfigOutcome(stream, respHex, category);
+            require(stream == 0, "AMF Configuration Update outcome arrived on non-zero SCTP stream");
+            if (expectSuccess)
+            {
+                require(category == 0x20 && pdu->present == ASN_NGAP_NGAP_PDU_PR_successfulOutcome &&
+                            pdu->choice.successfulOutcome->procedureCode ==
+                                ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate &&
+                            pdu->choice.successfulOutcome->value.present ==
+                                ASN_NGAP_SuccessfulOutcome__value_PR_AMFConfigurationUpdateAcknowledge,
+                        "expected a successfulOutcome AMFConfigurationUpdateAcknowledge");
+                const auto &ack =
+                    pdu->choice.successfulOutcome->value.choice.AMFConfigurationUpdateAcknowledge;
+                require(ack.protocolIEs.list.count == 0,
+                        "metadata-only ACK must omit both TNL result-list IEs and carry no other IE");
+            }
+            else
+            {
+                require(category == 0x40 && pdu->present == ASN_NGAP_NGAP_PDU_PR_unsuccessfulOutcome &&
+                            pdu->choice.unsuccessfulOutcome->procedureCode ==
+                                ASN_NGAP_ProcedureCode_id_AMFConfigurationUpdate &&
+                            pdu->choice.unsuccessfulOutcome->value.present ==
+                                ASN_NGAP_UnsuccessfulOutcome__value_PR_AMFConfigurationUpdateFailure,
+                        "expected an unsuccessfulOutcome AMFConfigurationUpdateFailure");
+                const auto &failure =
+                    pdu->choice.unsuccessfulOutcome->value.choice.AMFConfigurationUpdateFailure;
+                const auto *cause = asn::ngap::GetProtocolIe(&failure, ASN_NGAP_ProtocolIE_ID_id_Cause);
+                require(failure.protocolIEs.list.count == 1 && cause &&
+                            cause->Cause.present == ASN_NGAP_Cause_PR_transport &&
+                            cause->Cause.choice.transport == ASN_NGAP_CauseTransport_unspecified,
+                        "TNL-bearing configuration Failure must carry only Cause transport/unspecified");
+            }
+            std::cout << "NR-DUAL-CONFIG-RESULT phase=" << phase << " req=" << reqHex << " resp=" << respHex
+                      << " outcome=" << (expectSuccess ? "success" : "failure")
+                      << " procedure=0 stream=0 amf=" << N2::fixtureAmfId() << " " << endpoints << std::endl;
+        };
+
+        auto probe = [&](const char *phase, const char *ulPayload, const char *dlPayload) {
+            ta.uplink(ulPayload);
+            ta.downlink(dlPayload);
+            require(n2.activeResourceOf(amfA) == aResourceBefore && n2.activeResourceCount() == 1 &&
+                        n2.resourceTableDigest() == digestBefore,
+                    "configuration episode changed synthetic AMF resource table for A");
+            require(!n2.inboundPending(50), "unexpected inbound NGAP message between configuration exchanges");
+            std::cout << "NR-DUAL-CONFIG-A-PROBE phase=" << phase << " " << digestBefore << " A="
+                      << aResourceBefore << " count=1 B=absent hasB=0 inboundPending=0 " << endpoints
+                      << std::endl;
+        };
+
+        exchange("full", "RANWEAVE_NR_CONFIG_UPDATE_FULL_HEX", true);
+        probe("after-update1", "a-mid1-ul", "a-mid1-dl");
+        std::cout << "NR-DUAL-CONFIG-AFTER-FULL A=" << aResourceBefore << " " << digestBefore << " " << endpoints
+                  << std::endl;
+        require(readable(STDIN_FILENO, 60000) && std::cin.get() == '1', "config readback-1 handshake missing");
+
+        exchange("capacity", "RANWEAVE_NR_CONFIG_UPDATE_CAPACITY_HEX", true);
+        probe("after-update2", "a-mid2-ul", "a-mid2-dl");
+        std::cout << "NR-DUAL-CONFIG-AFTER-CAPACITY A=" << aResourceBefore << " " << digestBefore << " " << endpoints
+                  << std::endl;
+        require(readable(STDIN_FILENO, 60000) && std::cin.get() == '2', "config readback-2 handshake missing");
+
+        exchange("tnl_failure", "RANWEAVE_NR_CONFIG_UPDATE_TNL_HEX", false);
+        probe("after-failure", "a-mid3-ul", "a-mid3-dl");
+        std::cout << "NR-DUAL-CONFIG-READY-FOR-B A=" << aResourceBefore << " " << digestBefore << " " << endpoints
+                  << std::endl;
+        require(readable(STDIN_FILENO, 60000) && std::cin.get() == 'b', "config B start not requested");
+
+        n2.setAmfUeId(302);
+        NasPeer nasB(n2);
+        require(nasB.registerUe(profile, "imsi-999700000070002", 0x11223345u, "as-reference-ue2.key"),
+                "config update post-update UE-B registration failed");
+        const uint32_t ranB = n2.ranIdValue();
+        const uint16_t streamB = n2.ueStreamValue();
+        const uint64_t amfB = n2.amfUeIdValue();
+        const uint32_t ulTeidB = 0x12340101u;
+        const int ptiB = nasB.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidB = nasB.establish(1, ptiB, "alpha", OctetString::FromHex("0a470102"), full, {}, 1,
+                                                ulTeidB);
+        require(ranB != ranA && amfB == 302 && amfB != amfA && dlTeidB != dlTeidA,
+                "config update B did not get a fresh accepted lifecycle/resource");
+        require(n2.activeResourceCount() == 2 && n2.activeResourceOf(amfA) == aResourceBefore &&
+                    n2.hasActiveResource(amfB),
+                "config update B did not preserve A and add fresh B in the synthetic AMF table");
+        std::cout << "NR-DUAL-UE-B-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+                  << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << std::endl;
+        std::cout << "NR-DUAL-CONFIG-B-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+                  << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << " fresh-lifecycle=1" << std::endl;
+        Traffic tb(upf, dlTeidB, ulTeidB, 1, "10.71.1.2", "10.71.1.9", qfi);
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
+        ta.uplink("a-post-ul");
+        ta.downlink("a-post-dl");
+        tb.uplink("b-post-ul");
+        tb.downlink("b-post-dl");
+        require(n2.activeResourceOf(amfA) == aResourceBefore && n2.activeResourceCount() == 2 &&
+                    n2.hasActiveResource(amfB),
+                "post-config synthetic AMF table lost A's original resource or lacks B");
+        const std::string digestAfter = n2.resourceTableDigest();
+        std::cout << "NR-DUAL-CONFIG-COMPLETE ranA=" << ranA << " amfA=" << amfA << " streamA=" << streamA
+                  << " ulTeidA=" << ulTeidA << " dlTeidA=" << dlTeidA << " ranB=" << ranB << " amfB=" << amfB
+                  << " streamB=" << streamB << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB
+                  << " A=" << aResourceBefore << " " << digestAfter << " " << endpoints
+                  << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "config update cleanup acknowledgement missing");
+        return 0;
+    }
     if (mode == "overload-start-stop")
     {
         // AMF Overload Start/Stop positive: A is already registered/serving; the synthetic AMF sends a real AMF-wide
