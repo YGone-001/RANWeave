@@ -21,6 +21,7 @@ class UeTimer
 
   public:
     void start(bool clearExpiryCount = true);
+    void startWithInterval(int seconds, bool clearExpiryCount = true);
     void start(const nas::IEGprsTimer2 &v, bool clearExpiryCount = true);
     void start(const nas::IEGprsTimer3 &v, bool clearExpiryCount = true);
     void setInterval(const nas::IEGprsTimer3 &v);

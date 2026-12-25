@@ -208,6 +208,24 @@ a fresh PDCP COUNT, never a same-key reset. T3517 expiry or Service Reject must
 not fabricate restoration or delete the session. CI keeps the blocking idle
 Release job. See `docs/protocols/nr-cm-idle-service-restoration.md`; real-core
 triggers are authorization-gated.
+- AMF overload: TS 38.413 OverloadStart/Stop are one-way non-UE stream-0
+messages for the current READY attempt, with no NGAP ACK. Only a single READY
+AMF with an action-only AMF-wide Start (no traffic-load-reduction percentage,
+no NSSAI list) enforces `EvaluateOverloadAdmission` in `src/nr/gnb/overload.hpp`;
+unsupported/missing/unknown shapes supersede stale policy without reject-all,
+and unrecognized causes stay eligible. Every accepted Start/Stop publishes an
+immutable revisioned `OverloadAdmissionPolicy` to the RRC FIFO; Stop is
+idempotent per owner and retirement/fresh NG Setup clears it. RRC rejects
+eligible new requests before `createUe()` with lawful DL-CCCH RRCReject and
+`waitTime=5`; `handleInitialNasTransport` revalidates before allocating NGAP
+context and uses phase-correct DL-DCCH release, never late RRCReject or orphan
+state. UE RRC consumes `waitTime` via monotonic T302 (stale timers cannot
+affect a later arm) and preserves normal NAS retry. Cases `nr/gnb/ngap: overload*`,
+`nr/gnb/rrc: overload*`, `nr/ue/rrc: T302*`/`RRCReject*`; isolated scenarios
+`overload-start-stop`/`overload-no-start-control`; see
+`docs/protocols/nr-ngap-amf-overload-start-stop.md` (one-AMF ordinary
+reject-signalling isolated; other actions component-only; no percentage,
+slice, multi-AMF/failover, emergency-service or real-core claim).
 
 ## GTP-U receive path
 

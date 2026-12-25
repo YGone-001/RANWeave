@@ -84,20 +84,18 @@ void NgapTask::createAmfContext(const GnbAmfConfig &conf)
     m_amfCtx[ctx->ctxId] = ctx;
 }
 
-void NgapTask::createUeContext(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi)
+NgapUeContext *NgapTask::createUeContext(int ueId, int amfId)
 {
+    auto it = m_amfCtx.find(amfId);
+    if (it == m_amfCtx.end() || it->second == nullptr)
+        return nullptr;
+
     auto *ctx = new NgapUeContext(ueId);
     ctx->amfUeNgapId = -1;
     ctx->ranUeNgapId = ++m_ueNgapIdCounter;
-
+    ctx->associatedAmfId = amfId;
     m_ueCtx[ctx->ctxId] = ctx;
-
-    // Perform AMF selection
-    auto *amf = selectAmf(ueId, requestedSliceType, sTmsi);
-    if (amf == nullptr)
-        m_logger->err("AMF selection for UE[%d] failed. Could not find a suitable AMF.", ueId);
-    else
-        ctx->associatedAmfId = amf->ctxId;
+    return ctx;
 }
 
 NgapUeContext *NgapTask::findUeContext(int ctxId)

@@ -41,6 +41,8 @@ namespace nr::ue
 class UeRrcTask : public NtsTask
 {
   private:
+    static constexpr int TIMER_ID_T302 = 2;
+
     TaskBase *m_base;
     std::unique_ptr<Logger> m_logger;
 
@@ -92,10 +94,13 @@ class UeRrcTask : public NtsTask
 
   public:
     explicit UeRrcTask(TaskBase *base);
-    ~UeRrcTask() override = default;
+    ~UeRrcTask() override;
 
     // Fixture-only: drives the same RRC-to-NAS event as a real serving-cell change.
     void simulateServingCellChange(int tac);
+
+    [[nodiscard]] bool isAccessBarredByT302() const;
+    [[nodiscard]] int t302RemainingSeconds() const;
 
   protected:
     void onStart() override;
@@ -154,6 +159,9 @@ class UeRrcTask : public NtsTask
     void receiveRrcSetup(int cellId, const ASN_RRC_RRCSetup &msg);
     void receiveRrcReject(int cellId, const ASN_RRC_RRCReject &msg);
     void receiveRrcRelease(const ASN_RRC_RRCRelease &msg);
+    void armT302(int waitSeconds);
+    void onT302TimerExpired();
+    void stopT302(const char *reason);
 
     void receiveBearer(int cellId, const OctetString &wire);
     void receiveDataConfig(const ASN_RRC_RRCReconfiguration &message);

@@ -1,5 +1,6 @@
 #include "task.hpp"
 #include <nr/gnb/gtp/task.hpp>
+#include <nr/gnb/overload.hpp>
 #include "utils.hpp"
 
 #include <algorithm>
@@ -131,6 +132,15 @@ void NgapTask::handleAssociationShutdown(int amfId)
     clearResetStateForAmf(amfId);
     // Retire any gNB-initiated Full/Partial Reset record (finish its guard/timer); a new attempt must not inherit an old one.
     clearGnbResetForAmf(amfId);
+    // AMF overload policy is attempt-owned too: association loss retires it before any reconnect/fresh NG Setup.
+    const bool overloadCleared = clearAmfOverloadPolicy(amfId, "association-shutdown");
+    if (overloadCleared)
+    {
+        ++m_overloadRevision;
+        publishOverloadPolicy("association-shutdown");
+    }
+    else
+        refreshOverloadPolicyPublication("association-shutdown");
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
@@ -175,6 +185,14 @@ void NgapTask::connectAmf(int amfId)
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
+    // A fresh transport attempt must never inherit the retired attempt's overload policy.
+    if (clearAmfOverloadPolicy(amfId, "connect-new-attempt"))
+    {
+        ++m_overloadRevision;
+        publishOverloadPolicy("connect-new-attempt");
+    }
+    else
+        refreshOverloadPolicyPublication("connect-new-attempt");
     // Allocate a fresh, unmixable transport generation for this attempt BEFORE issuing the connect request; every SCTP
     // event of this attempt carries it, so a late event from a previous attempt is rejected by generation.
     amf->generation++;
@@ -260,6 +278,15 @@ void NgapTask::retireAmfAttempt(int amfId, bool closeTransport, const char *reas
     }
     amf->state = EAmfState::NOT_CONNECTED;
     amf->ngapReady = false;
+    // Retiring an attempt clears only this owner's policy and publishes a non-enforcing snapshot for any remaining
+    // readiness state; a later READY attempt starts clean.
+    if (clearAmfOverloadPolicy(amfId, reason))
+    {
+        ++m_overloadRevision;
+        publishOverloadPolicy(reason);
+    }
+    else
+        refreshOverloadPolicyPublication(reason);
     m_logger->debug("AMF[%d] attempt retired (%s); scheduling bounded retry", amfId, reason);
     scheduleReconnect(amfId);
 }
@@ -413,6 +440,11 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
     amf->ngapReady = true;
     amf->retryAttempt = 0;
     amf->retryScheduled = false;
+    // Fresh READY attempt never inherits a policy (defensive: retirement/connect already cleared it); only re-evaluate
+    // whether an existing policy on another AMF must stop being published as this association became READY.
+    if (clearAmfOverloadPolicy(amfId, "fresh-ng-setup"))
+        ++m_overloadRevision;
+    refreshOverloadPolicyPublication("fresh-ng-setup");
     m_logger->info("NG Setup procedure is successful (generation %d)", amf->generation);
 
     if (!m_isInitialized && std::all_of(m_amfCtx.begin(), m_amfCtx.end(),
@@ -545,60 +577,242 @@ void NgapTask::receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfiguratio
     }
 }
 
-void NgapTask::receiveOverloadStart(int amfId, ASN_NGAP_OverloadStart *msg)
+bool NgapTask::clearAmfOverloadPolicy(int amfId, const char *reason)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr || amf->overloadInfo.kind == EOverloadPolicyKind::NONE)
+        return false;
+    const auto old = amf->overloadInfo;
+    amf->overloadInfo = {};
+    m_logger->info("AMF overload policy cleared owner=%d generation=%d previous_revision=%llu action=%s reason=%s",
+                   old.ownerAmfId, old.generation, static_cast<unsigned long long>(old.revision),
+                   OverloadActionName(old.indication.action), reason);
+    return true;
+}
+
+OverloadAdmissionPolicy NgapTask::computeOverloadAdmissionPolicy() const
+{
+    OverloadAdmissionPolicy snapshot{};
+    snapshot.revision = m_overloadRevision;
+
+    int readyCount = 0;
+    NgapAmfContext *soleReady = nullptr;
+    bool anyPolicy = false;
+    for (const auto &entry : m_amfCtx)
+    {
+        auto *amf = entry.second;
+        if (amf == nullptr)
+            continue;
+        if (amf->overloadInfo.kind != EOverloadPolicyKind::NONE)
+            anyPolicy = true;
+        if (amf->state == EAmfState::CONNECTED && amf->ngapReady && amf->generation != 0)
+        {
+            ++readyCount;
+            soleReady = amf;
+        }
+    }
+
+    if (readyCount == 1 && soleReady != nullptr &&
+        soleReady->overloadInfo.kind == EOverloadPolicyKind::SUPPORTED_AMF_WIDE)
+    {
+        snapshot.enforce = true;
+        snapshot.ownerAmfId = soleReady->ctxId;
+        snapshot.generation = soleReady->generation;
+        snapshot.action = soleReady->overloadInfo.indication.action;
+        snapshot.reason = EOverloadPolicyReason::SINGLE_READY_SUPPORTED;
+    }
+    else if (readyCount == 1 && soleReady != nullptr &&
+             soleReady->overloadInfo.kind == EOverloadPolicyKind::UNSUPPORTED)
+    {
+        snapshot.ownerAmfId = soleReady->ctxId;
+        snapshot.generation = soleReady->generation;
+        snapshot.reason = EOverloadPolicyReason::SINGLE_READY_UNSUPPORTED;
+    }
+    else if (readyCount > 1 && anyPolicy)
+    {
+        snapshot.reason = EOverloadPolicyReason::MULTIPLE_READY_AMFS;
+    }
+    return snapshot;
+}
+
+void NgapTask::publishOverloadPolicy(const char *trigger)
+{
+    auto snapshot = computeOverloadAdmissionPolicy();
+    m_overloadPublished = snapshot;
+
+    m_logger->info("NR AMF overload policy revision=%llu owner=%d generation=%d enforce=%d action=%s reason=%s "
+                   "trigger=%s",
+                   static_cast<unsigned long long>(snapshot.revision), snapshot.ownerAmfId, snapshot.generation,
+                   snapshot.enforce ? 1 : 0, OverloadActionName(snapshot.action),
+                   OverloadPolicyReasonName(snapshot.reason), trigger);
+
+    if (m_base->rrcTask != nullptr)
+    {
+        auto w = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AMF_OVERLOAD_POLICY);
+        w->overloadPolicy = snapshot;
+        m_base->rrcTask->push(std::move(w));
+    }
+}
+
+void NgapTask::refreshOverloadPolicyPublication(const char *trigger)
+{
+    auto candidate = computeOverloadAdmissionPolicy();
+    const auto &old = m_overloadPublished;
+    const bool sameMeaning = candidate.enforce == old.enforce && candidate.ownerAmfId == old.ownerAmfId &&
+                             candidate.generation == old.generation && candidate.action == old.action &&
+                             candidate.reason == old.reason;
+    if (sameMeaning)
+        return;
+    ++m_overloadRevision;
+    publishOverloadPolicy(trigger);
+}
+
+bool NgapTask::overloadRejectsNewAccess(const NgapAmfContext &amf, int64_t cause) const
+{
+    if (!m_overloadPublished.enforce)
+        return false;
+    if (m_overloadPublished.ownerAmfId != amf.ctxId || m_overloadPublished.generation != amf.generation)
+        return false;
+    if (amf.state != EAmfState::CONNECTED || !amf.ngapReady || amf.generation == 0 ||
+        amf.overloadInfo.kind != EOverloadPolicyKind::SUPPORTED_AMF_WIDE ||
+        amf.overloadInfo.generation != amf.generation)
+        return false;
+    return EvaluateOverloadAdmission(m_overloadPublished, cause) == EOverloadAccessDecision::REJECT_RRC_ESTABLISHMENT;
+}
+
+void NgapTask::receiveOverloadStart(int amfId, int generation, uint16_t stream, ASN_NGAP_OverloadStart *msg)
 {
     m_logger->debug("AMF overload start received");
 
     auto *amf = findAmfContext(amfId);
     if (amf == nullptr)
         return;
+    if (stream != 0)
+    {
+        m_logger->warn("AMF overload start ignored owner=%d generation=%d stream=%u reason=non-ue-stream-not-zero", amfId,
+                       generation, static_cast<unsigned>(stream));
+        return;
+    }
+    if (generation == 0 || generation != amf->generation)
+    {
+        m_logger->debug("AMF overload start ignored owner=%d generation=%d current=%d reason=stale-generation", amfId,
+                        generation, amf->generation);
+        return;
+    }
+    if (amf->state != EAmfState::CONNECTED || !amf->ngapReady)
+    {
+        m_logger->warn("AMF overload start ignored owner=%d generation=%d stream=%u reason=not-ready", amfId,
+                       generation, static_cast<unsigned>(stream));
+        return;
+    }
 
-    amf->overloadInfo = {};
-    amf->overloadInfo.status = EOverloadStatus::OVERLOADED;
+    OverloadInfo info{};
+    info.status = EOverloadStatus::OVERLOADED;
+    bool actionKnown = false;
 
     auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMFOverloadResponse);
     if (ie && ie->OverloadResponse.present == ASN_NGAP_OverloadResponse_PR_overloadAction)
     {
+        info.actionPresent = true;
         switch (ie->OverloadResponse.choice.overloadAction)
         {
         case ASN_NGAP_OverloadAction_reject_non_emergency_mo_dt:
-            amf->overloadInfo.indication.action = EOverloadAction::REJECT_NON_EMERGENCY_MO_DATA;
+            info.indication.action = EOverloadAction::REJECT_NON_EMERGENCY_MO_DATA;
+            actionKnown = true;
             break;
         case ASN_NGAP_OverloadAction_reject_rrc_cr_signalling:
-            amf->overloadInfo.indication.action = EOverloadAction::REJECT_SIGNALLING;
+            info.indication.action = EOverloadAction::REJECT_SIGNALLING;
+            actionKnown = true;
             break;
         case ASN_NGAP_OverloadAction_permit_emergency_sessions_and_mobile_terminated_services_only:
-            amf->overloadInfo.indication.action = EOverloadAction::ONLY_EMERGENCY_AND_MT;
+            info.indication.action = EOverloadAction::ONLY_EMERGENCY_AND_MT;
+            actionKnown = true;
             break;
         case ASN_NGAP_OverloadAction_permit_high_priority_sessions_and_mobile_terminated_services_only:
-            amf->overloadInfo.indication.action = EOverloadAction::ONLY_HIGH_PRI_AND_MT;
+            info.indication.action = EOverloadAction::ONLY_HIGH_PRI_AND_MT;
+            actionKnown = true;
             break;
         default:
             m_logger->warn("AMF overload action [%d] could not understand",
-                           (int)ie->OverloadResponse.choice.overloadAction);
+                           static_cast<int>(ie->OverloadResponse.choice.overloadAction));
             break;
         }
     }
 
     ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMFTrafficLoadReductionIndication);
     if (ie)
-        amf->overloadInfo.indication.loadReductionPerc = static_cast<int>(ie->TrafficLoadReductionIndication);
+    {
+        info.hasLoadReduction = true;
+        info.indication.loadReductionPerc = static_cast<int>(ie->TrafficLoadReductionIndication);
+    }
 
     ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_OverloadStartNSSAIList);
     if (ie)
-    {
-        // TODO
-        /*asn::ForeachItem(ie->OverloadStartNSSAIList, [](auto &item) {
-            item.sliceOverloadList;
-        });*/
-    }
+        info.hasNssaiList = true;
+
+    // The four AMF-wide action-only shapes are implemented. Missing/unknown action, a percentage, or a slice list is
+    // a valid replacement that stores no enforceable action (never stale previous policy, never reject-all).
+    const bool supported = info.actionPresent && actionKnown && !info.hasLoadReduction && !info.hasNssaiList;
+    info.kind = supported ? EOverloadPolicyKind::SUPPORTED_AMF_WIDE : EOverloadPolicyKind::UNSUPPORTED;
+    info.supported = supported;
+    info.ownerAmfId = amf->ctxId;
+    info.generation = amf->generation;
+    info.revision = ++m_overloadRevision;
+    amf->overloadInfo = std::move(info);
+
+    publishOverloadPolicy("overload-start");
+    m_logger->info("AMF overload start accepted owner=%d generation=%d revision=%llu stream=%u action=%s "
+                   "action_present=%d supported=%d has_load_reduction=%d load_reduction_perc=%d has_nssai_list=%d "
+                   "kind=%s",
+                   amf->ctxId, amf->generation, static_cast<unsigned long long>(amf->overloadInfo.revision),
+                   static_cast<unsigned>(stream), OverloadActionName(amf->overloadInfo.indication.action),
+                   amf->overloadInfo.actionPresent ? 1 : 0, amf->overloadInfo.supported ? 1 : 0,
+                   amf->overloadInfo.hasLoadReduction ? 1 : 0, amf->overloadInfo.indication.loadReductionPerc,
+                   amf->overloadInfo.hasNssaiList ? 1 : 0, OverloadPolicyKindName(amf->overloadInfo.kind));
 }
 
-void NgapTask::receiveOverloadStop(int amfId, ASN_NGAP_OverloadStop *msg)
+void NgapTask::receiveOverloadStop(int amfId, int generation, uint16_t stream, ASN_NGAP_OverloadStop *msg)
 {
+    (void)msg;
     m_logger->debug("AMF overload stop received");
 
-    // TODO
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+    if (stream != 0)
+    {
+        m_logger->warn("AMF overload stop ignored owner=%d generation=%d stream=%u reason=non-ue-stream-not-zero", amfId,
+                       generation, static_cast<unsigned>(stream));
+        return;
+    }
+    if (generation == 0 || generation != amf->generation)
+    {
+        m_logger->debug("AMF overload stop ignored owner=%d generation=%d current=%d reason=stale-generation", amfId,
+                        generation, amf->generation);
+        return;
+    }
+    if (amf->state != EAmfState::CONNECTED || !amf->ngapReady)
+    {
+        m_logger->warn("AMF overload stop ignored owner=%d generation=%d stream=%u reason=not-ready", amfId,
+                       generation, static_cast<unsigned>(stream));
+        return;
+    }
+    if (amf->overloadInfo.kind == EOverloadPolicyKind::NONE)
+    {
+        m_logger->info("AMF overload stop idempotent owner=%d generation=%d revision=%llu reason=no-active-policy",
+                       amfId, generation, static_cast<unsigned long long>(m_overloadRevision));
+        return;
+    }
+
+    const auto old = amf->overloadInfo;
+    clearAmfOverloadPolicy(amfId, "overload-stop");
+    ++m_overloadRevision;
+    publishOverloadPolicy("overload-stop");
+    m_logger->info("AMF overload stop cleared owner=%d generation=%d previous_revision=%llu revision=%llu stream=%u "
+                   "previous_action=%s",
+                   amfId, generation, static_cast<unsigned long long>(old.revision),
+                   static_cast<unsigned long long>(m_overloadRevision), static_cast<unsigned>(stream),
+                   OverloadActionName(old.indication.action));
 }
 
 } // namespace nr::gnb

@@ -14,6 +14,11 @@ Pycrate is not vendored in the repository. Provide it on PYTHONPATH, e.g.:
     PYTHONPATH=/path/to/pycrate python3 tools/nr_partial_reset_aper_pycrate.py --verify-gnb-partial \
         --request-hex <gNB NGReset hex> --ack-hex <AMF NGResetAcknowledge hex>
     PYTHONPATH=/path/to/pycrate python3 tools/nr_partial_reset_aper_pycrate.py --verify-gnb-full --ack-hex <hex>
+    PYTHONPATH=/path/to/pycrate python3 tools/nr_partial_reset_aper_pycrate.py --encode-overload-start <action>
+    PYTHONPATH=/path/to/pycrate python3 tools/nr_partial_reset_aper_pycrate.py --encode-overload-stop
+    PYTHONPATH=/path/to/pycrate python3 tools/nr_partial_reset_aper_pycrate.py --decode-overload <hex>
+    PYTHONPATH=/path/to/pycrate python3 tools/nr_partial_reset_aper_pycrate.py --verify-gnb-overload \
+        --start-hex <actual Start hex> --stop-hex <actual Stop hex>
 
 Wire semantics follow ITU-T X.691 §11.9.3: the UE-associatedLogicalNG-connectionList (SEQUENCE OF, SIZE(1..65536), whose
 upper bound is not < 64K) uses the general length determinant for its length (not a fixed 16-bit constrained count).
@@ -254,6 +259,254 @@ def verify_gnb_full(ack_data):
     }
 
 
+
+# --- AMF Overload Start / Stop (TS 38.413 §8.7.7) ---------------------------------------------------------------
+# Pycrate's NGAP PDU description has procedure codes 22 (OverloadStart, criticality ignore) and 23 (OverloadStop,
+# criticality reject). Both are initiatingMessage-only procedures: there is NO OverloadStart/OverloadStop acknowledge
+# PDU. These helpers independently encode and decode the normal non-UE-associated messages so the harness can validate
+# the actual bytes produced by the synthetic AMF without using the repository's local encoder/decoder.
+_OVERLOAD_ACTION_ALIASES = {
+    "reject-non-emergency-mo-dt": "reject-non-emergency-mo-dt",
+    "reject_non_emergency_mo_data": "reject-non-emergency-mo-dt",
+    "reject_non_emergency_mo_dt": "reject-non-emergency-mo-dt",
+    "reject-non-emergency-mo-data": "reject-non-emergency-mo-dt",
+    "reject_non_emergency_mo_dt": "reject-non-emergency-mo-dt",
+    "reject-rrc-cr-signalling": "reject-rrc-cr-signalling",
+    "reject_rrc_cr_signalling": "reject-rrc-cr-signalling",
+    "permit-emergency-sessions-and-mobile-terminated-services-only":
+        "permit-emergency-sessions-and-mobile-terminated-services-only",
+    "permit_emergency_sessions_and_mobile_terminated_services_only":
+        "permit-emergency-sessions-and-mobile-terminated-services-only",
+    "permit-high-priority-sessions-and-mobile-terminated-services-only":
+        "permit-high-priority-sessions-and-mobile-terminated-services-only",
+    "permit_high_priority_sessions_and_mobile_terminated_services_only":
+        "permit-high-priority-sessions-and-mobile-terminated-services-only",
+}
+_OVERLOAD_KNOWN_ACTIONS = (
+    "reject-non-emergency-mo-dt",
+    "reject-rrc-cr-signalling",
+    "permit-emergency-sessions-and-mobile-terminated-services-only",
+    "permit-high-priority-sessions-and-mobile-terminated-services-only",
+)
+
+
+def _normalize_overload_action(action):
+    name = _OVERLOAD_ACTION_ALIASES.get(action)
+    if name is None:
+        raise ValueError(f"unknown AMF Overload Action: {action!r}")
+    return name
+
+
+def encode_overload_start(action, traffic_load_reduction=None, nssai_list=None):
+    """Independently encode an AMF-wide OverloadStart initiating message (procedure 22, criticality ignore).
+
+    The production supported shape carries only AMFOverloadResponse (IE id 2). Optional IE id 9
+    (AMFTrafficLoadReductionIndication) and id 49 (OverloadStartNSSAIList) are encoded only when explicitly requested
+    so negative/unsupported test inputs can also be produced."""
+    action_name = _normalize_overload_action(action)
+    ies = [{"id": 2, "criticality": "reject",
+            "value": ("OverloadResponse", ("overloadAction", action_name))}]
+    if traffic_load_reduction is not None:
+        ies.append({"id": 9, "criticality": "ignore",
+                    "value": ("TrafficLoadReductionIndication", int(traffic_load_reduction))})
+    if nssai_list is not None:
+        ies.append({"id": 49, "criticality": "ignore", "value": ("OverloadStartNSSAIList", nssai_list)})
+    pdu = _pdu()
+    pdu.set_val(("initiatingMessage", {
+        "procedureCode": 22, "criticality": "ignore",
+        "value": ("OverloadStart", {"protocolIEs": ies}),
+    }))
+    data = pdu.to_aper()
+    pdu.from_aper(data)
+    return data
+
+
+def encode_overload_stop():
+    """Independently encode an OverloadStop initiating message (procedure 23, criticality reject, no IEs)."""
+    pdu = _pdu()
+    pdu.set_val(("initiatingMessage", {
+        "procedureCode": 23, "criticality": "reject",
+        "value": ("OverloadStop", {"protocolIEs": []}),
+    }))
+    data = pdu.to_aper()
+    pdu.from_aper(data)
+    return data
+
+
+def decode_overload(data):
+    """Independently decode an actual OverloadStart or OverloadStop PDU with Pycrate and expose every relevant field.
+
+    This distinguishes initiating OverloadStart (procedure 22) / OverloadStop (procedure 23) from any
+    successfulOutcome (there is no Overload ACK procedure) and reports presence/value of IE id 2 (OverloadResponse),
+    id 9 (TrafficLoadReductionIndication), id 49 (OverloadStartNSSAIList), and any unknown/extra IE."""
+    pdu = _pdu()
+    pdu.from_aper(data)
+    v = pdu.get_val()
+    tag, body = v
+    procedure = body.get("procedureCode")
+    criticality = body.get("criticality")
+    value = body.get("value")
+    if tag != "initiatingMessage" or procedure not in (22, 23):
+        raise ValueError(f"not an OverloadStart/Stop initiatingMessage: {v}")
+    result = {
+        "pdu": value[0] if value else None,
+        "procedure": procedure,
+        "criticality": criticality,
+        "initiatingMessage": True,
+        "successfulOutcome": False,
+        "ack_expected": False,
+    }
+    if procedure == 22:
+        action_present = False
+        action = None
+        action_choice_valid = False
+        load_reduction_present = False
+        load_reduction = None
+        nssai_list_present = False
+        nssai_items = []
+        extra_ids = []
+        protocol_ies = value[1].get("protocolIEs", []) if value and value[0] == "OverloadStart" else []
+        for ie in protocol_ies:
+            ie_id = ie.get("id")
+            if ie_id == 2:
+                action_present = True
+                raw = ie.get("value")
+                if isinstance(raw, tuple) and len(raw) == 2 and raw[0] == "OverloadResponse":
+                    resp = raw[1]
+                    if isinstance(resp, tuple) and len(resp) == 2 and resp[0] == "overloadAction":
+                        action_choice_valid = True
+                        action = resp[1]
+            elif ie_id == 9:
+                load_reduction_present = True
+                raw = ie.get("value")
+                if isinstance(raw, tuple) and len(raw) == 2 and raw[0] == "TrafficLoadReductionIndication":
+                    load_reduction = raw[1]
+                else:
+                    load_reduction = raw
+            elif ie_id == 49:
+                nssai_list_present = True
+                raw = ie.get("value")
+                nssai_items = raw[1] if isinstance(raw, tuple) and len(raw) == 2 and raw[0] == "OverloadStartNSSAIList" else raw
+            else:
+                extra_ids.append(ie_id)
+        known = action in _OVERLOAD_KNOWN_ACTIONS
+        supported_shape = bool(action_present and action_choice_valid and known
+                               and not load_reduction_present and not nssai_list_present)
+        result.update({
+            "pdu": "OverloadStart",
+            "overload_response_present": action_present,
+            "overload_action_choice_valid": action_choice_valid,
+            "overload_action": action,
+            "overload_action_known": known,
+            "traffic_load_reduction_present": load_reduction_present,
+            "traffic_load_reduction": load_reduction,
+            "nssai_list_present": nssai_list_present,
+            "nssai_item_count": len(nssai_items) if isinstance(nssai_items, list) else None,
+            "extra_ie_ids": extra_ids,
+            "supported_amf_wide_shape": supported_shape,
+        })
+    else:
+        protocol_ies = value[1].get("protocolIEs", []) if value and value[0] == "OverloadStop" else []
+        extra_ids = [ie.get("id") for ie in protocol_ies]
+        result.update({
+            "pdu": "OverloadStop",
+            "protocol_ie_count": len(protocol_ies),
+            "extra_ie_ids": extra_ids,
+            "empty_shape": len(protocol_ies) == 0,
+        })
+    return result
+
+
+def verify_gnb_overload(start_data, stop_data, expected_action="reject-rrc-cr-signalling"):
+    """Independently verify the actual Start/Stop wire pair from the isolated overload scenario.
+
+    Both must be initiatingMessage PDUs (no successfulOutcome/ACK); Start must be the AMF-wide supported shape
+    with only the expected action and no load-reduction/NSSAI IE; Stop must be the empty OverloadStop shape.
+    Source/stream/owner/attempt are established from the synthetic AMF's actual transport evidence and are not
+    inferred from ASN.1 (an NGAP PDU does not encode its SCTP stream or association owner)."""
+    expected = _normalize_overload_action(expected_action)
+    start = decode_overload(start_data)
+    stop = decode_overload(stop_data)
+    passed = bool(start["pdu"] == "OverloadStart" and start["initiatingMessage"]
+                  and start["supported_amf_wide_shape"] and start["overload_action"] == expected
+                  and stop["pdu"] == "OverloadStop" and stop["initiatingMessage"]
+                  and stop["empty_shape"])
+    return {
+        "pdu": "AMF OverloadStart + OverloadStop",
+        "start": start,
+        "stop": stop,
+        "expected_action": expected,
+        "no_ngap_ack_procedure": True,
+        "source_stream_owner_from_transport_evidence": True,
+        "pass": passed,
+    }
+
+
+
+_RRC_ESTABLISHMENT_CAUSE_ORDINALS = {
+    "emergency": 0, "highPriorityAccess": 1, "mt-Access": 2, "mo-Signalling": 3, "mo-Data": 4,
+    "mo-VoiceCall": 5, "mo-VideoCall": 6, "mo-SMS": 7, "mps-PriorityAccess": 8, "mcs-PriorityAccess": 9,
+    "spare6": 10, "spare5": 11, "spare4": 12, "spare3": 13, "spare2": 14, "spare1": 15,
+}
+
+
+def decode_rrc_setup_request(data):
+    """Independently decode an actual UL-CCCH RRCSetupRequest with Pycrate RRCNR (UPER), returning its actual
+    establishmentCause (TS 38.331 RRCSetupRequest-IEs.establishmentCause) and identity kind. The gNB admission rule
+    consumes this actual cause; no fixture-inferred or hard-coded cause is used."""
+    from pycrate_asn1dir import RRCNR
+    m = RRCNR.NR_RRC_Definitions.UL_CCCH_Message
+    m.from_uper(data)
+    v = m.get_val()
+    if not v or "message" not in v:
+        raise ValueError(f"not an UL-CCCH-Message: {v}")
+    msg_type, payload = v["message"]
+    if msg_type != "c1" or payload[0] != "rrcSetupRequest":
+        raise ValueError(f"not an RRCSetupRequest: {v}")
+    ies = payload[1].get("rrcSetupRequest", {})
+    cause = ies.get("establishmentCause")
+    identity = ies.get("ue-Identity")
+    identity_kind = identity[0] if isinstance(identity, tuple) and identity else None
+    identity_value = identity[1] if isinstance(identity, tuple) and len(identity) == 2 else None
+    return {
+        "message": "UL-CCCH-Message",
+        "type": "rrcSetupRequest",
+        "establishmentCause": cause,
+        "establishmentCauseOrdinal": _RRC_ESTABLISHMENT_CAUSE_ORDINALS.get(cause),
+        "identity_kind": identity_kind,
+        "identity_present": identity is not None,
+        "identity_value": identity_value,
+    }
+
+def decode_rrc_reject(data):
+    """Independently decode an actual DL-CCCH-Message carrying RRCReject with Pycrate RRCNR (UPER).
+
+    Reports the actual message type and optional RejectWaitTime (1..16 seconds) presence/value. The candidate UE's
+    timer/backoff behavior is verified separately from real UE logs; this only validates the over-the-air RRC bytes."""
+    from pycrate_asn1dir import RRCNR
+    m = RRCNR.NR_RRC_Definitions.DL_CCCH_Message
+    m.from_uper(data)
+    v = m.get_val()
+    if not v or "message" not in v:
+        raise ValueError(f"not a DL-CCCH-Message: {v}")
+    msg_type, payload = v["message"]
+    if msg_type != "c1" or payload[0] != "rrcReject":
+        raise ValueError(f"not an RRCReject: {v}")
+    crit = payload[1].get("criticalExtensions")
+    wait_time = None
+    present = False
+    if isinstance(crit, tuple) and len(crit) == 2 and crit[0] == "rrcReject":
+        ies = crit[1] or {}
+        present = "waitTime" in ies and ies.get("waitTime") is not None
+        wait_time = ies.get("waitTime")
+    return {
+        "message": "DL-CCCH-Message",
+        "type": "rrcReject",
+        "waitTime_present": present,
+        "waitTime": wait_time,
+        "waitTime_valid": (not present) or (isinstance(wait_time, int) and 1 <= wait_time <= 16),
+    }
+
 def _items_hex(items):
     return "[" + ", ".join(
         "{" + ",".join(f"{k}={v}" for k, v in it.items()) + "}" for it in items) + "]"
@@ -270,6 +523,15 @@ def main(argv=None):
     ap.add_argument("--verify-gnb-full", action="store_true")
     ap.add_argument("--request-hex")
     ap.add_argument("--ack-hex")
+    ap.add_argument("--encode-overload-start", metavar="ACTION")
+    ap.add_argument("--encode-overload-stop", action="store_true")
+    ap.add_argument("--decode-overload", metavar="HEX")
+    ap.add_argument("--verify-gnb-overload", action="store_true")
+    ap.add_argument("--start-hex")
+    ap.add_argument("--stop-hex")
+    ap.add_argument("--expected-action", default="reject-rrc-cr-signalling")
+    ap.add_argument("--decode-rrc-reject", metavar="HEX")
+    ap.add_argument("--decode-rrc-setup-request", metavar="HEX")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
 
@@ -312,6 +574,34 @@ def main(argv=None):
         print(json.dumps(result, sort_keys=True))
         return 0 if result["pass"] else 1
 
+    if args.encode_overload_start is not None:
+        print(encode_overload_start(args.encode_overload_start).hex())
+        return 0
+
+    if args.encode_overload_stop:
+        print(encode_overload_stop().hex())
+        return 0
+
+    if args.decode_overload is not None:
+        print(json.dumps(decode_overload(bytes.fromhex(args.decode_overload)), sort_keys=True))
+        return 0
+
+    if args.decode_rrc_reject is not None:
+        print(json.dumps(decode_rrc_reject(bytes.fromhex(args.decode_rrc_reject)), sort_keys=True))
+        return 0
+
+    if args.decode_rrc_setup_request is not None:
+        print(json.dumps(decode_rrc_setup_request(bytes.fromhex(args.decode_rrc_setup_request)), sort_keys=True))
+        return 0
+
+    if args.verify_gnb_overload:
+        if not args.start_hex or not args.stop_hex:
+            ap.error("--verify-gnb-overload requires --start-hex and --stop-hex")
+        result = verify_gnb_overload(bytes.fromhex(args.start_hex), bytes.fromhex(args.stop_hex),
+                                     args.expected_action)
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result["pass"] else 1
+
     if args.selftest:
         items = [{"aMF-UE-NGAP-ID": 777}, {"aMF-UE-NGAP-ID": 301, "rAN-UE-NGAP-ID": 10},
                  {"rAN-UE-NGAP-ID": 10}, {"rAN-UE-NGAP-ID": 4242}]
@@ -343,9 +633,61 @@ def main(argv=None):
         full_ok = verify_gnb_full(encode_ngreset_ack(None))["pass"]
         full_absent_if_partial = not verify_gnb_full(good_ack)["pass"]
         full_presence = decode_ngreset_ack_presence(encode_ngreset_ack(None))
-        ok_all = ok and good and neg and full_ok and full_absent_if_partial and full_presence["list_ie_present"] is False
+        # AMF Overload Start/Stop: independently encode/decode each supported action, absence/presence of optional
+        # IEs, and the negative unsupported shapes; verify the Start+Stop pair and no-ACK shape.
+        overload_actions_ok = True
+        for action in _OVERLOAD_KNOWN_ACTIONS:
+            enc = encode_overload_start(action)
+            dec = decode_overload(enc)
+            if not (dec["pdu"] == "OverloadStart" and dec["overload_action"] == action
+                    and dec["overload_action_known"] and dec["supported_amf_wide_shape"]
+                    and not dec["traffic_load_reduction_present"] and not dec["nssai_list_present"]):
+                overload_actions_ok = False
+        overload_start = encode_overload_start("reject_rrc_cr_signalling")
+        overload_stop = encode_overload_stop()
+        overload_pair = verify_gnb_overload(overload_start, overload_stop)
+        start_dec = decode_overload(overload_start)
+        stop_dec = decode_overload(overload_stop)
+        with_reduction = decode_overload(encode_overload_start("reject-rrc-cr-signalling",
+                                                               traffic_load_reduction=50))
+        with_nssai = decode_overload(encode_overload_start("reject-rrc-cr-signalling", nssai_list=[{"sliceOverloadList": [{"s-NSSAI": {"sST": b"\x01"}}]}]))
+        overload_negatives = (not with_reduction["supported_amf_wide_shape"]
+                              and with_reduction["traffic_load_reduction_present"]
+                              and with_reduction["traffic_load_reduction"] == 50
+                              and not with_nssai["supported_amf_wide_shape"]
+                              and with_nssai["nssai_list_present"])
+        overload_no_ack = (start_dec["initiatingMessage"] and not start_dec["successfulOutcome"]
+                           and stop_dec["initiatingMessage"] and not stop_dec["successfulOutcome"]
+                           and overload_pair["pass"] and overload_pair["no_ngap_ack_procedure"])
+        # RRCNR independent RRCReject waitTime decode (UPER) positive and absent.
+        from pycrate_asn1dir import RRCNR
+        rrc = RRCNR.NR_RRC_Definitions.DL_CCCH_Message
+        rrc.set_val({"message": ("c1", ("rrcReject", {"criticalExtensions": ("rrcReject", {"waitTime": 5})}))})
+        reject_5 = decode_rrc_reject(rrc.to_uper())
+        rrc.set_val({"message": ("c1", ("rrcReject", {"criticalExtensions": ("rrcReject", {})}))})
+        reject_absent = decode_rrc_reject(rrc.to_uper())
+        rrc_ok = (reject_5["type"] == "rrcReject" and reject_5["waitTime_present"]
+                  and reject_5["waitTime"] == 5 and reject_5["waitTime_valid"]
+                  and reject_absent["waitTime_present"] is False and reject_absent["waitTime_valid"])
+        setup = RRCNR.NR_RRC_Definitions.UL_CCCH_Message
+        setup.set_val({"message": ("c1", ("rrcSetupRequest", {
+            "rrcSetupRequest": {"ue-Identity": ("ng-5G-S-TMSI-Part1", (0x123, 39)),
+                                "establishmentCause": "mo-Signalling", "spare": (0, 1)}}))})
+        setup_dec = decode_rrc_setup_request(setup.to_uper())
+        setup_ok = (setup_dec["type"] == "rrcSetupRequest"
+                    and setup_dec["establishmentCause"] == "mo-Signalling"
+                    and setup_dec["establishmentCauseOrdinal"] == 3
+                    and setup_dec["identity_kind"] == "ng-5G-S-TMSI-Part1"
+                    and setup_dec["identity_present"])
+        ok_all = (ok and good and neg and full_ok and full_absent_if_partial
+                  and full_presence["list_ie_present"] is False
+                  and overload_actions_ok and overload_pair["pass"] and overload_negatives
+                  and overload_no_ack and rrc_ok and setup_ok)
         print("SELFTEST", "PASS" if ok_all else "FAIL",
-              f"items={ok} partial={good} negatives={neg} full={full_ok} full_rejects_partial={full_absent_if_partial}",
+              f"items={ok} partial={good} negatives={neg} full={full_ok} full_rejects_partial={full_absent_if_partial}"
+              f" overload_actions={overload_actions_ok} overload_pair={overload_pair['pass']}"
+              f" overload_negatives={overload_negatives} overload_no_ack={overload_no_ack} rrc_reject={rrc_ok}"
+              f" rrc_setup_request={setup_ok}",
               "hex=" + data.hex())
         return 0 if ok_all else 1
 

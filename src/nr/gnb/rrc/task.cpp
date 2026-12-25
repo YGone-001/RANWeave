@@ -75,6 +75,9 @@ void GnbRrcTask::onLoop()
         case NmGnbNgapToRrc::PAGING:
             handlePaging(w.uePagingTmsi, w.taiListForPaging);
             break;
+        case NmGnbNgapToRrc::AMF_OVERLOAD_POLICY:
+            applyOverloadPolicy(w.overloadPolicy);
+            break;
         }
         break;
     }

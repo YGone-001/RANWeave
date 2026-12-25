@@ -533,6 +533,41 @@ void N2::releaseContext() const
 // Standard X.691 §11.9.3 length-determinant fix (gnb lib); applied before this process encodes/decodes a reset list.
 extern "C" void ngap_partial_reset_aper_length_fix(void);
 
+std::string N2::transportEndpoints() const
+{
+    sockaddr_storage local{}, peer{};
+    socklen_t localLen = sizeof(local), peerLen = sizeof(peer);
+    require(getsockname(fd, reinterpret_cast<sockaddr *>(&local), &localLen) == 0,
+            "SCTP association local endpoint unavailable");
+    require(getpeername(fd, reinterpret_cast<sockaddr *>(&peer), &peerLen) == 0,
+            "SCTP association peer endpoint unavailable");
+    auto format = [](const sockaddr_storage &addr) {
+        require(addr.ss_family == AF_INET, "unexpected SCTP endpoint address family");
+        const auto &in = reinterpret_cast<const sockaddr_in &>(addr);
+        char ip[INET_ADDRSTRLEN]{};
+        require(inet_ntop(AF_INET, &in.sin_addr, ip, sizeof(ip)) != nullptr, "SCTP endpoint format failed");
+        return std::string(ip) + ":" + std::to_string(ntohs(in.sin_port));
+    };
+    return "local=" + format(local) + " peer=" + format(peer);
+}
+
+std::string N2::sendOverloadStart(ASN_NGAP_OverloadAction_t action) const
+{
+    auto pdu = makePdu<ASN_NGAP_OverloadStart>();
+    addIe<ASN_NGAP_OverloadResponse_t>(*pdu, asn_DEF_ASN_NGAP_OverloadResponse,
+        ASN_NGAP_ProtocolIE_ID_id_AMFOverloadResponse, ASN_NGAP_Criticality_reject, [&](auto &response) {
+            response.present = ASN_NGAP_OverloadResponse_PR_overloadAction;
+            response.choice.overloadAction = action;
+        });
+    return sendCaptured(pdu, 0);
+}
+
+std::string N2::sendOverloadStop() const
+{
+    auto pdu = makePdu<ASN_NGAP_OverloadStop>();
+    return sendCaptured(pdu, 0);
+}
+
 void N2::sendNgResetFor(uint32_t ran, uint64_t amf) const
 {
     ngap_partial_reset_aper_length_fix();
@@ -1986,6 +2021,91 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
     const uint32_t dlTeidA = nasA.establish(1, ptiA, "alpha", OctetString::FromHex("0a460102"), full, {}, 1, ulTeidA);
     std::cout << "NR-DUAL-UE-A-READY ran=" << ranA << " amf=" << amfA << " stream=" << streamA
               << " ul-teid=" << ulTeidA << " dl-teid=" << dlTeidA << std::endl;
+    const char *modeEnv = std::getenv("RANWEAVE_NR_DUAL_MODE");
+    const std::string mode = modeEnv ? modeEnv : "baseline";
+    if (mode == "overload-start-stop")
+    {
+        // AMF Overload Start/Stop positive: A is already registered/serving; the synthetic AMF sends a real AMF-wide
+        // OverloadStart(reject_rrc_cr_signalling) on this same SCTP association/non-UE stream 0 after A pre-service.
+        // The harness waits for the production gNB RRC policy-active log, then starts real UE B for its first ordinary
+        // registration attempt. B is lawfully rejected at RRC before RRCSetupComplete/InitialUEMessage, so the peer
+        // holds only A's resource in its table while the harness observes B's real T302/T3511 wait. The harness sends
+        // 'p' to request A-during protected probes (while B is rejected) and 's' only after T302 expiry to request the
+        // real OverloadStop; after Stop, B's lawful T3511 retry reaches InitialUEMessage and is registered here as a
+        // fresh first accepted lifecycle. A's process/context/TEIDs/key stay unchanged throughout.
+        const int qfi = sessionQfi(1, full);
+        const std::string endpoints = n2.transportEndpoints();
+        Traffic ta(upf, dlTeidA, ulTeidA, 1, "10.70.1.2", "10.70.1.9", qfi);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        const std::string aResourceBefore = n2.activeResourceOf(amfA);
+        require(aResourceBefore != "absent" && n2.activeResourceCount() == 1 && !n2.hasActiveResource(302),
+                "pre-Start synthetic AMF table must contain only active UE A");
+        const std::string digestBefore = n2.resourceTableDigest();
+        std::cout << "NR-DUAL-OVERLOAD-PEER-RESOURCES phase=before " << digestBefore << " A=" << aResourceBefore
+                  << " B=absent hasB=0 " << endpoints << std::endl;
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        const std::string startHex = n2.sendOverloadStart(ASN_NGAP_OverloadAction_reject_rrc_cr_signalling);
+        std::cout << "NR-DUAL-OVERLOAD-START-SENT hex=" << startHex << " stream=0 amf=" << N2::fixtureAmfId()
+                  << " action=reject_rrc_cr_signalling " << endpoints << " pre=a-pre-ul,a-pre-dl" << std::endl;
+        // Causal handshake: harness requests A-during only after it observed B's real RRC reject + T302 arm.
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'p', "overload A-during probe not requested");
+        ta.uplink("a-during-ul");
+        ta.downlink("a-during-dl");
+        const std::string aResourceDuring = n2.activeResourceOf(amfA);
+        const std::string digestDuring = n2.resourceTableDigest();
+        const bool unexpectedInbound = n2.inboundPending(50);
+        require(!unexpectedInbound,
+                "unexpected inbound NGAP message (possible ACK/InitialUEMessage) during B's rejected attempt");
+        require(aResourceDuring == aResourceBefore && digestDuring == digestBefore && n2.activeResourceCount() == 1 &&
+                    !n2.hasActiveResource(302),
+                "synthetic AMF resource table changed during B's rejected attempt");
+        std::cout << "NR-DUAL-OVERLOAD-A-DURING-READY " << digestDuring << " A=" << aResourceDuring
+                  << " B=absent hasB=0 inboundPending=0 " << endpoints << std::endl;
+        // Causal handshake: harness sends 's' only after real UE B T302 expiry and confirmed no forced retry.
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 's', "overload Stop not requested");
+        const std::string stopHex = n2.sendOverloadStop();
+        std::cout << "NR-DUAL-OVERLOAD-STOP-SENT hex=" << stopHex << " stream=0 amf=" << N2::fixtureAmfId()
+                  << " " << endpoints << std::endl;
+        // Production gNB is now open again; B's real T3511 expiry issues the next ordinary RRCSetupRequest. Only this
+        // fresh accepted lifecycle reaches InitialUEMessage and is registered in the synthetic AMF resource table.
+        n2.setAmfUeId(302);
+        NasPeer nasB(n2);
+        require(nasB.registerUe(profile, "imsi-999700000070002", 0x11223345u, "as-reference-ue2.key"),
+                "overload recovery UE-B registration failed");
+        const uint32_t ranB = n2.ranIdValue();
+        const uint16_t streamB = n2.ueStreamValue();
+        const uint64_t amfB = n2.amfUeIdValue();
+        const uint32_t ulTeidB = 0x12340101u;
+        const int ptiB = nasB.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidB = nasB.establish(1, ptiB, "alpha", OctetString::FromHex("0a470102"), full, {}, 1,
+                                                ulTeidB);
+        require(ranB != ranA && amfB == 302 && amfB != amfA && dlTeidB != dlTeidA,
+                "overload recovery B did not get a fresh accepted lifecycle/resource");
+        require(n2.activeResourceCount() == 2 && n2.activeResourceOf(amfA) == aResourceBefore &&
+                    n2.hasActiveResource(amfB),
+                "overload recovery did not preserve A and add B in the synthetic AMF resource table");
+        std::cout << "NR-DUAL-UE-B-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+                  << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << std::endl;
+        std::cout << "NR-DUAL-OVERLOAD-B-RECOVERY-READY ran=" << ranB << " amf=" << amfB << " stream=" << streamB
+                  << " ul-teid=" << ulTeidB << " dl-teid=" << dlTeidB << " fresh-lifecycle=1" << std::endl;
+        Traffic tb(upf, dlTeidB, ulTeidB, 1, "10.71.1.2", "10.71.1.9", qfi);
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
+        ta.uplink("a-post-ul");
+        ta.downlink("a-post-dl");
+        tb.uplink("b-post-ul");
+        tb.downlink("b-post-dl");
+        const std::string digestAfter = n2.resourceTableDigest();
+        require(n2.activeResourceOf(amfA) == aResourceBefore && n2.activeResourceCount() == 2,
+                "post-recovery synthetic AMF table lost A's original resource or lacks B");
+        std::cout << "NR-DUAL-OVERLOAD-COMPLETE ranA=" << ranA << " amfA=" << amfA << " streamA=" << streamA
+                  << " ulTeidA=" << ulTeidA << " dlTeidA=" << dlTeidA << " ranB=" << ranB << " amfB=" << amfB
+                  << " streamB=" << streamB << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB
+                  << " A=" << aResourceBefore << " " << digestAfter << " " << endpoints
+                  << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
     // --- UE-B: same simulated AMF, but a DISTINCT AMF-UE-NGAP-ID so release attribution never relies on RAN id/stream. ---
     n2.setAmfUeId(302);
     NasPeer nasB(n2);
@@ -2005,8 +2125,6 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
     // --- User plane: TIME-SLICED per UE on the shared UPF socket (a single reader at any instant). ---
     Traffic ta(upf, dlTeidA, ulTeidA, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
     Traffic tb(upf, dlTeidB, ulTeidB, 1, "10.71.1.2", "10.71.1.9", sessionQfi(1, full));
-    const char *modeEnv = std::getenv("RANWEAVE_NR_DUAL_MODE");
-    const std::string mode = modeEnv ? modeEnv : "baseline";
     if (mode == "baseline")
     {
         ta.uplink("dual-a-ul");
@@ -2150,6 +2268,38 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
                   << " streamB=" << streamB << " ulTeidA=" << ulTeidA << " dlTeidA=" << dlTeidA
                   << " ulTeidA2=" << ulTeidA2 << " dlTeidA2=" << dlTeidA2 << " ulTeidB=" << ulTeidB
                   << " dlTeidB=" << dlTeidB << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
+    if (mode == "overload-no-start-control")
+    {
+        // No-Start/Stop control on the same single-AMF full-bearer fixture: B gains normal access (same mo-Signalling
+        // RRCSetupRequest) with no overload policy/reject; both UEs stay on original processes/contexts/bearers.
+        const int qfi = sessionQfi(1, full);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
+        const std::string beforeDigest = n2.resourceTableDigest();
+        require(beforeDigest.rfind("count=2|", 0) == 0, "overload no-Start control table does not hold exactly A and B");
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        tb.uplink("b-pre-ul");
+        tb.downlink("b-pre-dl");
+        std::cout << "NR-DUAL-OVERLOAD-CONTROL-PRE-READY ranA=" << ranA << " amfA=" << amfA << " ranB=" << ranB
+                  << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
+                  << " dlTeidA=" << dlTeidA << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB << " "
+                  << n2.transportEndpoints() << std::endl;
+        ta.uplink("a-post-ul");
+        ta.downlink("a-post-dl");
+        tb.uplink("b-post-ul");
+        tb.downlink("b-post-dl");
+        const std::string afterDigest = n2.resourceTableDigest();
+        require(beforeDigest == afterDigest, "overload no-Start control changed the unchanged resource table");
+        std::cout << "NR-DUAL-OVERLOAD-CONTROL-RESOURCES-UNCHANGED before=" << beforeDigest
+                  << " after=" << afterDigest << " active=" << n2.activeResourceCount() << std::endl;
+        std::cout << "NR-DUAL-UE-OVERLOAD-CONTROL-COMPLETE ranA=" << ranA << " ranB=" << ranB << " amfA=" << amfA
+                  << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
+                  << " dlTeidA=" << dlTeidA << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB
+                  << " concurrency=timesliced" << std::endl;
         require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
         return 0;
     }

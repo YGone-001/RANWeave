@@ -1,7 +1,9 @@
 #include "task.hpp"
 #include <asn/rrc/ASN_RRC_RRCReject.h>
 #include <asn/rrc/ASN_RRC_RRCReject-IEs.h>
+#include <asn/rrc/ASN_RRC_RejectWaitTime.h>
 #include <nr/common/bearer/rrc_config.hpp>
+#include <nr/gnb/overload.hpp>
 
 #include <nr/gnb/ngap/task.hpp>
 #include <lib/rrc/encode.hpp>
@@ -34,6 +36,51 @@
 namespace nr::gnb
 {
 
+void GnbRrcTask::applyOverloadPolicy(const OverloadAdmissionPolicy &policy)
+{
+    if (policy.revision < m_overloadPolicy.revision)
+    {
+        m_logger->debug("NR RRC ignoring stale AMF overload policy revision=%llu current=%llu",
+                        static_cast<unsigned long long>(policy.revision),
+                        static_cast<unsigned long long>(m_overloadPolicy.revision));
+        return;
+    }
+    m_overloadPolicy = policy;
+    m_logger->info("NR RRC AMF overload policy revision=%llu owner=%d generation=%d enforce=%d action=%s reason=%s "
+                   "wait_time_s=%d",
+                   static_cast<unsigned long long>(policy.revision), policy.ownerAmfId, policy.generation,
+                   policy.enforce ? 1 : 0, OverloadActionName(policy.action), OverloadPolicyReasonName(policy.reason),
+                   kOverloadRejectWaitTimeSeconds);
+}
+
+void GnbRrcTask::sendRrcReject(int ueId, bool includeOverloadWaitTime)
+{
+    if (m_config->rlsBearerAware)
+    {
+        auto it = m_radio.find(ueId);
+        if (it != m_radio.end() && it->second.srb0)
+            it->second.lastEpoch = it->second.srb0->epoch();
+    }
+
+    auto *pdu = asn::New<ASN_RRC_DL_CCCH_Message>();
+    pdu->message.present = ASN_RRC_DL_CCCH_MessageType_PR_c1;
+    auto &c1 = pdu->message.choice.c1;
+    c1 = asn::NewFor(c1);
+    c1->present = ASN_RRC_DL_CCCH_MessageType__c1_PR_rrcReject;
+    auto &reject = c1->choice.rrcReject;
+    reject = asn::NewFor(reject);
+    reject->criticalExtensions.present = ASN_RRC_RRCReject__criticalExtensions_PR_rrcReject;
+    auto &ies = reject->criticalExtensions.choice.rrcReject;
+    ies = asn::NewFor(ies);
+    if (includeOverloadWaitTime)
+    {
+        ies->waitTime = asn::New<ASN_RRC_RejectWaitTime_t>();
+        *ies->waitTime = kOverloadRejectWaitTimeSeconds;
+    }
+    sendRrcMessage(ueId, pdu);
+    asn::Free(asn_DEF_ASN_RRC_DL_CCCH_Message, pdu);
+}
+
 void GnbRrcTask::receiveRrcSetupRequest(int ueId, const ASN_RRC_RRCSetupRequest &msg)
 {
     auto *ue = tryFindUe(ueId);
@@ -50,22 +97,24 @@ void GnbRrcTask::receiveRrcSetupRequest(int ueId, const ASN_RRC_RRCSetupRequest 
         return;
     }
 
+    // Existing cell-level barring keeps its exact no-waitTime RRCReject semantics.
     if (m_config->rlsBearerAware && m_isBarred)
     {
-        auto &radio = m_radio.at(ueId);
-        radio.lastEpoch = radio.srb0->epoch();
-        auto *pdu = asn::New<ASN_RRC_DL_CCCH_Message>();
-        pdu->message.present = ASN_RRC_DL_CCCH_MessageType_PR_c1;
-        auto &c1 = pdu->message.choice.c1;
-        c1 = asn::NewFor(c1);
-        c1->present = ASN_RRC_DL_CCCH_MessageType__c1_PR_rrcReject;
-        auto &reject = c1->choice.rrcReject;
-        reject = asn::NewFor(reject);
-        reject->criticalExtensions.present = ASN_RRC_RRCReject__criticalExtensions_PR_rrcReject;
-        auto &ies = reject->criticalExtensions.choice.rrcReject;
-        ies = asn::NewFor(ies);
-        sendRrcMessage(ueId, pdu);
-        asn::Free(asn_DEF_ASN_RRC_DL_CCCH_Message, pdu);
+        sendRrcReject(ueId, false);
+        return;
+    }
+
+    // AMF overload admission is evaluated synchronously in this task FIFO before createUe(): a rejected request
+    // leaves no RRC UE context, SRB1, NGAP delivery, or queued retroactive rejection behind.
+    const auto cause = static_cast<int64_t>(msg.rrcSetupRequest.establishmentCause);
+    if (EvaluateOverloadAdmission(m_overloadPolicy, cause) == EOverloadAccessDecision::REJECT_RRC_ESTABLISHMENT)
+    {
+        m_logger->info("NR RRC overload reject UE[%d] cause=%lld action=%s revision=%llu owner=%d generation=%d "
+                       "wait_time_s=%d",
+                       ueId, static_cast<long long>(cause), OverloadActionName(m_overloadPolicy.action),
+                       static_cast<unsigned long long>(m_overloadPolicy.revision), m_overloadPolicy.ownerAmfId,
+                       m_overloadPolicy.generation, kOverloadRejectWaitTimeSeconds);
+        sendRrcReject(ueId, true);
         return;
     }
 

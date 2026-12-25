@@ -256,6 +256,11 @@ class NgapTask : public NtsTask
     std::unordered_map<int, AmfTimerArm> m_amfTimers;
     int m_nextAmfTimerId{1};
 
+    // Current AMF-overload policy revision and the last immutable snapshot published to the RRC task. Owned solely by
+    // the NGAP task FIFO; RRC never reads these mutable containers.
+    uint64_t m_overloadRevision{};
+    OverloadAdmissionPolicy m_overloadPublished{};
+
     friend class GnbCmdHandler;
     friend struct NgapContextProbe;
 
@@ -272,7 +277,9 @@ class NgapTask : public NtsTask
     /* Utility functions */
     void createAmfContext(const GnbAmfConfig &config);
     NgapAmfContext *findAmfContext(int ctxId);
-    void createUeContext(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
+    // Creates the NGAP UE context only for an already-selected, admitted target AMF; returns nullptr otherwise so no
+    // half-created/orphan UE index is left behind.
+    NgapUeContext *createUeContext(int ueId, int amfId);
     NgapUeContext *findUeContext(int ctxId);
     NgapUeContext *findUeByRanId(int64_t ranUeNgapId);
     NgapUeContext *findUeByAmfId(int amfCtxId, int64_t amfUeNgapId);
@@ -303,8 +310,15 @@ class NgapTask : public NtsTask
     void receiveNgSetupFailure(int amfId, ASN_NGAP_NGSetupFailure *msg);
     void receiveErrorIndication(int amfId, ASN_NGAP_ErrorIndication *msg);
     void receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfigurationUpdate *msg);
-    void receiveOverloadStart(int amfId, ASN_NGAP_OverloadStart *msg);
-    void receiveOverloadStop(int amfId, ASN_NGAP_OverloadStop *msg);
+    void receiveOverloadStart(int amfId, int generation, uint16_t stream, ASN_NGAP_OverloadStart *msg);
+    void receiveOverloadStop(int amfId, int generation, uint16_t stream, ASN_NGAP_OverloadStop *msg);
+    // Publish the current immutable policy snapshot to RRC when (and only when) its enforced meaning changes; a real
+    // policy transition always takes a fresh revision.
+    OverloadAdmissionPolicy computeOverloadAdmissionPolicy() const;
+    void publishOverloadPolicy(const char *trigger);
+    void refreshOverloadPolicyPublication(const char *trigger);
+    bool clearAmfOverloadPolicy(int amfId, const char *reason);
+    bool overloadRejectsNewAccess(const NgapAmfContext &amf, int64_t cause) const;
 
     /* Message transport */
     void sendNgapNonUe(int amfId, ASN_NGAP_NGAP_PDU *pdu);

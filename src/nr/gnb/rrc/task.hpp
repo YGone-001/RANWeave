@@ -81,6 +81,9 @@ class GnbRrcTask : public NtsTask
     UacAiBarringSet m_aiBarringSet = {};
     bool m_intraFreqReselectAllowed = true;
 
+    // Last immutable AMF-overload admission snapshot received from NGAP (owned by the RRC task FIFO after delivery).
+    OverloadAdmissionPolicy m_overloadPolicy{};
+
     friend class GnbCmdHandler;
 
   public:
@@ -152,6 +155,8 @@ class GnbRrcTask : public NtsTask
     void finishSecurity(int ueId, uint64_t epoch, uint64_t transaction, bool accepted);
 
     /* Connection Control */
+    void applyOverloadPolicy(const OverloadAdmissionPolicy &policy);
+    void sendRrcReject(int ueId, bool includeOverloadWaitTime);
     void receiveRrcSetupRequest(int ueId, const ASN_RRC_RRCSetupRequest &msg);
     void receiveRrcSetupComplete(int ueId, const ASN_RRC_RRCSetupComplete &msg);
 };

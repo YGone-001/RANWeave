@@ -292,7 +292,7 @@ bool UeSharedContext::hasActiveCell()
     return getCurrentTai().hasValue();
 }
 
-RrcTimers::RrcTimers() : t300(300, false, 1)
+RrcTimers::RrcTimers() : t300(300, false, 1), t302(302, false, 0)
 {
 }
 

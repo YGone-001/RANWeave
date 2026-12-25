@@ -4,6 +4,7 @@
 #include <asn/rrc/ASN_RRC_ULInformationTransfer-IEs.h>
 #include <asn/rrc/ASN_RRC_ULInformationTransfer.h>
 #include <lib/rrc/encode.hpp>
+#include <lib/asn/utils.hpp>
 #include <nr/ue/app/task.hpp>
 #include <nr/ue/nas/task.hpp>
 #include <nr/ue/rls/task.hpp>
@@ -24,6 +25,11 @@ UeRrcTask::UeRrcTask(TaskBase *base) : m_base{base}, m_timers{}
     m_establishmentCause = ASN_RRC_EstablishmentCause_mt_Access;
 }
 
+UeRrcTask::~UeRrcTask()
+{
+    ASN_STRUCT_RESET(asn_DEF_ASN_RRC_InitialUE_Identity, &m_initialId);
+}
+
 void UeRrcTask::onStart()
 {
     triggerCycle();
@@ -33,6 +39,7 @@ void UeRrcTask::onStart()
 
 void UeRrcTask::onQuit()
 {
+    stopT302("teardown");
     resetBearers();
 }
 
@@ -68,6 +75,10 @@ void UeRrcTask::onLoop()
         {
             setTimer(TIMER_ID_MACHINE_CYCLE, TIMER_PERIOD_MACHINE_CYCLE);
             performCycle();
+        }
+        else if (w.timerId == TIMER_ID_T302)
+        {
+            onT302TimerExpired();
         }
         else if (m_radioWake.consume(w.timerId))
             driveBearers();

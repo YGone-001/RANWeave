@@ -216,6 +216,7 @@ struct TaskBase
 struct RrcTimers
 {
     UeTimer t300;
+    UeTimer t302;
 
     RrcTimers();
 };

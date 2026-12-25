@@ -1,6 +1,7 @@
 #pragma once
 
 #include "types.hpp"
+#include "overload.hpp"
 
 #include <utility>
 
@@ -170,6 +171,7 @@ struct NmGnbNgapToRrc : NtsMessage
         PAGING,
         ACTIVATE_SECURITY,
         CONFIGURE_DRBS,
+        AMF_OVERLOAD_POLICY,
     } present;
 
     // NAS_DELIVERY
@@ -189,6 +191,9 @@ struct NmGnbNgapToRrc : NtsMessage
     // PAGING
     asn::Unique<ASN_NGAP_FiveG_S_TMSI> uePagingTmsi{};
     asn::Unique<ASN_NGAP_TAIListForPaging> taiListForPaging{};
+
+    // AMF_OVERLOAD_POLICY (immutable snapshot owned by the NGAP task; stamped with its policy revision)
+    OverloadAdmissionPolicy overloadPolicy{};
 
     explicit NmGnbNgapToRrc(PR present) : NtsMessage(NtsMessageType::GNB_NGAP_TO_RRC), present(present)
     {

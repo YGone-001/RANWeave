@@ -56,6 +56,15 @@ void UeTimer::start(bool clearExpiryCount)
     m_isRunning = true;
 }
 
+void UeTimer::startWithInterval(int seconds, bool clearExpiryCount)
+{
+    if (clearExpiryCount)
+        resetExpiryCount();
+    m_interval = seconds;
+    m_startMillis = utils::CurrentTimeMillis();
+    m_isRunning = true;
+}
+
 void UeTimer::start(const nas::IEGprsTimer2 &v, bool clearExpiryCount)
 {
     if (clearExpiryCount)

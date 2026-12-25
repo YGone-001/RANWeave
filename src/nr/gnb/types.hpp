@@ -72,6 +72,13 @@ enum class EOverloadStatus
     OVERLOADED
 };
 
+enum class EOverloadPolicyKind
+{
+    NONE = 0,
+    SUPPORTED_AMF_WIDE,
+    UNSUPPORTED,
+};
+
 struct OverloadInfo
 {
     struct Indication
@@ -85,6 +92,16 @@ struct OverloadInfo
 
     EOverloadStatus status{};
     Indication indication{};
+
+    // Current-owner policy identity/scope (attempt-owned; never inherited by a fresh NG Setup).
+    EOverloadPolicyKind kind{EOverloadPolicyKind::NONE};
+    uint64_t revision{};
+    int ownerAmfId{};
+    int generation{};
+    bool actionPresent{};
+    bool supported{};
+    bool hasLoadReduction{};
+    bool hasNssaiList{};
 };
 
 struct NgapAmfContext

@@ -320,10 +320,10 @@ void NgapTask::handleSctpMessage(int amfId, uint16_t stream, const UniqueBuffer 
             receiveAmfConfigurationUpdate(amf->ctxId, &value.choice.AMFConfigurationUpdate);
             break;
         case ASN_NGAP_InitiatingMessage__value_PR_OverloadStart:
-            receiveOverloadStart(amf->ctxId, &value.choice.OverloadStart);
+            receiveOverloadStart(amf->ctxId, amf->generation, stream, &value.choice.OverloadStart);
             break;
         case ASN_NGAP_InitiatingMessage__value_PR_OverloadStop:
-            receiveOverloadStop(amf->ctxId, &value.choice.OverloadStop);
+            receiveOverloadStop(amf->ctxId, amf->generation, stream, &value.choice.OverloadStop);
             break;
         case ASN_NGAP_InitiatingMessage__value_PR_PDUSessionResourceModifyRequest:
             receiveSessionResourceModifyRequest(amf->ctxId, &value.choice.PDUSessionResourceModifyRequest);

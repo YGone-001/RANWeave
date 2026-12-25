@@ -3,6 +3,7 @@
 #include "utils.hpp"
 
 #include <nr/gnb/rrc/task.hpp>
+#include <nr/gnb/overload.hpp>
 
 #include <asn/ngap/ASN_NGAP_DownlinkNASTransport.h>
 #include <asn/ngap/ASN_NGAP_InitialUEMessage.h>
@@ -65,30 +66,50 @@ void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t 
         return;
     }
 
-    createUeContext(ueId, requestedSliceType, sTmsi);
+    // Select first and admit before allocating any NGAP UE index/context. An overload rejection or absent target
+    // must leave no half-created context (nor consume a RAN UE NGAP ID) that blocks the later retry.
+    auto *amfCtx = selectAmf(ueId, requestedSliceType, sTmsi);
+    if (amfCtx == nullptr)
+    {
+        m_logger->err("AMF selection for UE[%d] failed. Could not find a suitable AMF.", ueId);
+        return;
+    }
+    if (amfCtx->state != EAmfState::CONNECTED || !amfCtx->ngapReady)
+    {
+        m_logger->err("Initial NAS transport failure. AMF is not in connected/ready state.");
+        return;
+    }
 
-    auto *ueCtx = findUeContext(ueId);
+    // Pre-InitialUEMessage boundary revalidation against the exact current READY owner/generation snapshot. This runs
+    // in the NGAP task FIFO, so an Overload Start queued before this message has already updated the snapshot, while a
+    // Start queued after this message is honestly in the in-flight boundary (the InitialUEMessage was sent first).
+    if (overloadRejectsNewAccess(*amfCtx, rrcEstablishmentCause))
+    {
+        m_logger->info("NGAP pre-InitialUEMessage overload reject UE[%d] owner=%d generation=%d revision=%llu "
+                       "action=%s cause=%lld",
+                       ueId, amfCtx->ctxId, amfCtx->generation,
+                       static_cast<unsigned long long>(m_overloadPublished.revision),
+                       OverloadActionName(m_overloadPublished.action),
+                       static_cast<long long>(rrcEstablishmentCause));
+        // RRC has already completed setup (SetupComplete was needed to reach here), so the phase-correct cleanup is
+        // a bounded DL-DCCH RRCRelease (never a retroactive DL-CCCH RRCReject), owned by the same UE/radio epoch.
+        auto *release = m_base->rrcTask ? m_base->rrcTask : nullptr;
+        if (release != nullptr)
+        {
+            auto w = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+            w->ueId = ueId;
+            w->radioEpoch = epoch;
+            w->transaction = 0;
+            release->push(std::move(w));
+        }
+        return;
+    }
+
+    auto *ueCtx = createUeContext(ueId, amfCtx->ctxId);
     if (ueCtx == nullptr)
         return;
 
     ueCtx->radioEpoch = epoch;
-
-    // No InitialUEMessage is sent from here on, so the AMF will never ask for this context
-    // to be released. Drop it right away, otherwise it lives until the gNB exits and its
-    // id keeps every later Initial NAS message for the same UE from being handled.
-    auto *amfCtx = findAmfContext(ueCtx->associatedAmfId);
-    if (amfCtx == nullptr)
-    {
-        deleteUeContext(ueId);
-        return;
-    }
-
-    if (amfCtx->state != EAmfState::CONNECTED)
-    {
-        m_logger->err("Initial NAS transport failure. AMF is not in connected state.");
-        deleteUeContext(ueId);
-        return;
-    }
 
     amfCtx->nextStream = (amfCtx->nextStream + 1) % amfCtx->association.outStreams;
     if ((amfCtx->nextStream == 0) && (amfCtx->association.outStreams > 1))

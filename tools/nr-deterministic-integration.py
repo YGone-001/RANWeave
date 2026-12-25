@@ -64,7 +64,10 @@ GNB_RESET = ("gnb-full-reset",)
 # gNB-INITIATED Partial NG Reset + its no-Reset control: real CLI management entry selects one UE (A); synthetic AMF
 # retires only A's actual resource-table entry, answers a standard ordered-list Partial ACK, and B stays untouched.
 GNB_PARTIAL = ("gnb-partial-reset", "gnb-partial-reset-control")
-D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL + GNB_RESET + GNB_PARTIAL
+# AMF Overload Start/Stop positive and no-Start/Stop control on the same single-AMF dual-UE full-bearer fixture.
+OVERLOAD = ("overload-start-stop", "overload-no-start-control")
+D10_ALL = (D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL + GNB_RESET + GNB_PARTIAL
+           + OVERLOAD)
 # R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
 AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
@@ -548,6 +551,36 @@ def _validate_single_bearer_unchanged(oracle, capture_generation, label):
             "drb1_binding": [binding[0], binding[1], binding[2]]}
 
 
+def _pycrate_overload_tool(args, timeout=20):
+    """Invoke the independent Pycrate NGAP/RRC verifier script (PYTHONPATH must provide Pycrate 0.8.1)."""
+    script = Path(__file__).resolve().with_name("nr_partial_reset_aper_pycrate.py")
+    proc = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, timeout=timeout,
+                          env=os.environ.copy())
+    if proc.returncode != 0:
+        raise RuntimeError(f"Pycrate verifier {' '.join(args[:2])} failed rc={proc.returncode}: "
+                           f"out={proc.stdout!r} err={proc.stderr!r}")
+    text = proc.stdout.strip()
+    if args and (args[0].startswith("--decode-") or args[0].startswith("--verify-")):
+        return json.loads(text)
+    return text
+
+
+def _overload_marker(text, prefix):
+    lines = [ln for ln in text.splitlines() if ln.startswith(prefix)]
+    require(len(lines) == 1, f"expected exactly one {prefix!r} marker, saw {len(lines)}")
+    return lines[0]
+
+
+def _overload_kv(line):
+    """Parse one overload marker line's whitespace key=value fields (no spaces in values expected)."""
+    fields = {}
+    for token in line.split()[1:]:
+        if "=" in token:
+            key, value = token.split("=", 1)
+            fields[key] = value
+    return fields
+
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
@@ -579,7 +612,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     establish_via_cli = full and (scenario in ("success", "amf-restart-r07") or ipv6_case)
     # The gNB-initiated Full Reset is launched through the real management entry (nr-cli), so that scenario needs the
     # private CLI process table even though its UEs are driven by the peer (establish_via_cli stays false for it).
-    enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS or scenario in GNB_RESET or scenario in GNB_PARTIAL
+    enable_cli = (establish_via_cli or scenario in REGISTRATION_SCENARIOS or scenario in GNB_RESET
+                  or scenario in GNB_PARTIAL or scenario in OVERLOAD)
     if enable_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
         table = Path("/tmp/RANWEAVE.proc-table")
@@ -626,7 +660,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset",
                 "gnb-full-reset": "gnb-full-reset",
                 "gnb-partial-reset": "gnb-partial-reset",
-                "gnb-partial-reset-control": "gnb-partial-reset-control"}.get(scenario, "control")
+                "gnb-partial-reset-control": "gnb-partial-reset-control",
+                "overload-start-stop": "overload-start-stop",
+                "overload-no-start-control": "overload-no-start-control"}.get(scenario, "control")
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -677,7 +713,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # The gNB-initiated Full Reset drives the real gNB management entry, so its CLI must be enabled for that scenario
         # (do NOT pass -l/--disable-cmd). Every other scenario keeps the CLI disabled as before.
         gnb = start("nr-gnb", gnb_log.name,
-                    *(("-c", "gnb.yaml") if scenario in (*GNB_RESET, *GNB_PARTIAL) else ("-l", "-c", "gnb.yaml")))
+                    *(("-c", "gnb.yaml") if scenario in (*GNB_RESET, *GNB_PARTIAL, *OVERLOAD) else ("-l", "-c", "gnb.yaml")))
         if scenario == "barred":
             wait_for(peer, peer_log, "NG-SETUP-HELD", 8)
             result = verify_barred()
@@ -709,7 +745,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset",
                     "gnb-full-reset": "gnb-full-reset",
                     "gnb-partial-reset": "gnb-partial-reset",
-                    "gnb-partial-reset-control": "gnb-partial-reset-control"}.get(scenario, "control")
+                    "gnb-partial-reset-control": "gnb-partial-reset-control",
+                    "overload-start-stop": "overload-start-stop",
+                    "overload-no-start-control": "overload-no-start-control"}.get(scenario, "control")
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
             ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
                 "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -727,7 +765,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                                         relearn_ue=(scenario in ("d10-full-reset", "gnb-full-reset"))))
             ue_a_proc = start("nr-ue", "ue.log", "-l", "-r", "-c", "ue.yaml")
             wait_for(peer, peer_log, "NR-DUAL-UE-A-READY", 90)
-            ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+            ue_b_log = output / "ue2.log"
+            ue_b_proc = None
             _cli_state = {}
 
             def _gnb_cli(*args):
@@ -747,6 +786,215 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     raise RuntimeError(f"nr-cli {node} {' '.join(args)} failed rc={proc.returncode} "
                                        f"out={proc.stdout!r} err={proc.stderr!r}")
                 return proc
+
+            if scenario != "overload-start-stop":
+                ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+
+            if scenario == "overload-start-stop":
+                # Positive AMF Overload Start/Stop. Order is enforced causally by real protocol/log receipts and stdin
+                # handshakes, never by fixed sleeps:
+                #   A pre-service -> real Start (stream 0) -> gNB NGAP/RRC enforce=1 log -> launch B first attempt ->
+                #   real B RRCReject(waitTime=5) + UE T302 started -> A during probes -> T302 expired (no forced retry)
+                #   -> real Stop (stream 0) -> gNB policy cleared -> B's lawful T3511 retry reaches InitialUEMessage.
+                # B is not started when OverloadStart is sent; no artificial rejection or restart is injected.
+                initial_peer_text = read_log(peer_log)
+                a_ready_line = _overload_marker(initial_peer_text, "NR-DUAL-UE-A-READY ")
+                am = re.search(r"ran=(\d+) amf=(\d+) stream=(\d+) ul-teid=(\d+) dl-teid=(\d+)", a_ready_line)
+                require(am is not None, f"cannot parse UE A ready marker: {a_ready_line!r}")
+                ran_a, amf_a, stream_a, ul_teid_a, dl_teid_a = (int(x) for x in am.groups())
+                (runtime / "a-overload-initial.key").write_bytes((runtime / "as-reference.key").read_bytes())
+
+                wait_for(peer, peer_log, "NR-DUAL-OVERLOAD-START-SENT ", 40)
+                text = read_log(peer_log)
+                start_line = _overload_marker(text, "NR-DUAL-OVERLOAD-START-SENT ")
+                sm = re.search(
+                    r"hex=([0-9a-fA-F]+) stream=0 amf=301 action=reject_rrc_cr_signalling "
+                    r"local=([0-9.]+):(\d+) peer=([0-9.]+):(\d+) pre=a-pre-ul,a-pre-dl", start_line)
+                require(sm is not None, f"malformed Start marker: {start_line!r}")
+                start_hex = sm.group(1).lower()
+                require(sm.group(2) == "127.0.0.3" and int(sm.group(3)) == 38412 and sm.group(4) == "127.0.0.2",
+                        f"Start transport endpoints do not match the accepted synthetic AMF/gNB association: {start_line!r}")
+                require("NR-N3-UPLINK psi=1 payload=a-pre-ul" in text and
+                        "NR-N3-DOWNLINK psi=1 payload=a-pre-dl" in text,
+                        "Overload Start was sent before A's real pre-service protected traffic")
+                before_line = _overload_marker(text, "NR-DUAL-OVERLOAD-PEER-RESOURCES ")
+                bm = re.search(r"phase=before (count=1\|[^ ]+) A=([^ ]+) B=absent hasB=0", before_line)
+                require(bm is not None, f"malformed before-Start peer resource record: {before_line!r}")
+                a_resource = bm.group(2)
+                before_digest = bm.group(1)
+                (output / "overload-start.hex").write_text(start_hex + "\n")
+
+                # Actual production gNB policy readiness is a hard prerequisite for starting B's attempt.
+                wait_for(gnb, gnb_log, "AMF overload start accepted owner=", 15)
+                wait_for(gnb, gnb_log, "NR RRC AMF overload policy revision=", 15)
+                g0 = read_log(gnb_log)
+                acc_lines = [ln for ln in g0.splitlines() if "AMF overload start accepted owner=" in ln]
+                require(len(acc_lines) == 1, "expected exactly one accepted AMF OverloadStart in the gNB log")
+                am_acc = re.search(
+                    r"AMF overload start accepted owner=(\d+) generation=(\d+) revision=(\d+) stream=0 "
+                    r"action=reject_rrc_cr_signalling action_present=1 supported=1 has_load_reduction=0 "
+                    r"load_reduction_perc=0 has_nssai_list=0 kind=supported_amf_wide", acc_lines[0])
+                require(am_acc is not None, f"unexpected accepted Start shape: {acc_lines[0]!r}")
+                owner, generation, start_rev = (int(x) for x in am_acc.groups())
+                require(owner > 0 and generation > 0 and start_rev >= 1, "invalid owner/generation/revision on Start")
+                ngap_policy_lines = [ln for ln in g0.splitlines()
+                                     if "[ngap]" in ln and "NR AMF overload policy revision=" in ln]
+                require(len(ngap_policy_lines) == 1, "expected exactly one NGAP overload policy publication at Start")
+                require(f"NR AMF overload policy revision={start_rev} owner={owner} generation={generation} "
+                        "enforce=1 action=reject_rrc_cr_signalling reason=single_ready_supported "
+                        "trigger=overload-start" in ngap_policy_lines[0],
+                        f"unexpected NGAP active policy line: {ngap_policy_lines[0]!r}")
+                rrc_policy_lines = [ln for ln in g0.splitlines() if "NR RRC AMF overload policy revision=" in ln]
+                require(len(rrc_policy_lines) == 1 and
+                        f"NR RRC AMF overload policy revision={start_rev} owner={owner} generation={generation} "
+                        "enforce=1 action=reject_rrc_cr_signalling reason=single_ready_supported wait_time_s=5"
+                        in rrc_policy_lines[0],
+                        f"gNB RRC did not establish the actual active policy before B starts: {rrc_policy_lines!r}")
+                require(g0.count("NG Setup procedure is successful") == 1,
+                        "overload positive did not keep exactly one NG Setup")
+                require("NR RRC overload reject" not in g0 and "NGAP pre-InitialUEMessage overload reject" not in g0,
+                        "unexpected overload rejection before B started")
+                print(f"RANWEAVE-NR-OVERLOAD-POLICY-READY owner={owner} generation={generation} revision={start_rev} "
+                      "action=reject_rrc_cr_signalling enforce=1", flush=True)
+
+                # Now (and only now) launch B's first ordinary registration attempt in its own real process.
+                ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+                wait_for(gnb, gnb_log, "NR RRC overload reject UE[", 20)
+                wait_for(ue_b_proc, ue_b_log, "RRC Reject received waitTime=5 seconds", 15)
+                wait_for(ue_b_proc, ue_b_log, "RRC Establishment failure", 15)
+                wait_for(ue_b_proc, ue_b_log, "RRC T302 started waitTime=5", 15)
+                g1 = read_log(gnb_log)
+                u1 = read_log(ue_b_log)
+                rej_lines = [ln for ln in g1.splitlines() if "NR RRC overload reject UE[" in ln]
+                require(len(rej_lines) == 1, "expected exactly one real early RRC overload rejection for B")
+                rm = re.search(
+                    r"NR RRC overload reject UE\[(\d+)\] cause=3 action=reject_rrc_cr_signalling "
+                    r"revision=(\d+) owner=(\d+) generation=(\d+) wait_time_s=5", rej_lines[0])
+                require(rm is not None, f"malformed RRC overload reject decision: {rej_lines[0]!r}")
+                rejected_ue_id = int(rm.group(1))
+                require(int(rm.group(2)) == start_rev and int(rm.group(3)) == owner and
+                        int(rm.group(4)) == generation,
+                        "RRC rejection did not consume the actual Start owner/generation/revision snapshot")
+                require(u1.count("RRC Reject received waitTime=5 seconds") == 1 and
+                        u1.count("RRC T302 started waitTime=5") == 1,
+                        "B did not receive the real RRCReject/waitTime or did not arm real T302")
+                require("RRC connection established" not in u1 and "Initial Registration is successful" not in u1,
+                        "rejected B attempt fabricated a successful RRC/NAS establishment")
+                require(f"RRC Setup for UE[{rejected_ue_id}]" not in g1 and
+                        "NGAP pre-InitialUEMessage overload reject" not in g1,
+                        "rejected B attempt created an RRC UE context or reached the NGAP pre-InitialUEMessage guard")
+                require(g1.count("RRC Setup for UE[") == 1,
+                        "gNB RRC created a UE context beyond A during the rejected B attempt")
+
+                tm_rejected = [ev for ev in relay2.events if len(ev) == 4 and ev[0] == "TM"]
+                ul_rejected = [ev for ev in tm_rejected if ev[1] == 0]
+                dl_rejected = [ev for ev in tm_rejected if ev[1] == 1]
+                require(len(ul_rejected) == 1 and len(dl_rejected) == 1,
+                        f"expected one actual B RRCSetupRequest/RRCReject TM pair, saw ul={len(ul_rejected)} "
+                        f"dl={len(dl_rejected)}")
+                reject_request_hex = ul_rejected[0][3]
+                reject_hex = dl_rejected[0][3]
+                reject_request_dec = _pycrate_overload_tool(["--decode-rrc-setup-request", reject_request_hex])
+                reject_dec = _pycrate_overload_tool(["--decode-rrc-reject", reject_hex])
+                require(reject_request_dec["type"] == "rrcSetupRequest" and
+                        reject_request_dec["establishmentCause"] == "mo-Signalling" and
+                        reject_request_dec["establishmentCauseOrdinal"] == 3,
+                        f"actual B RRCSetupRequest cause was not mo-Signalling: {reject_request_dec}")
+                require(reject_dec["type"] == "rrcReject" and reject_dec["waitTime_present"] and
+                        reject_dec["waitTime"] == 5 and reject_dec["waitTime_valid"],
+                        f"actual B DL-CCCH RRCReject bytes did not decode with waitTime=5: {reject_dec}")
+                (output / "overload-b-setup-request.hex").write_text(reject_request_hex + "\n")
+                (output / "overload-b-reject.hex").write_text(reject_hex + "\n")
+                (output / "overload-b-rrc-rejected.json").write_text(json.dumps({
+                    "request": reject_request_dec, "reject": reject_dec,
+                }, indent=2) + "\n")
+
+                rejected_list = _gnb_cli("-e", "ue-list").stdout
+                (output / "overload-ue-list-rejected.txt").write_text(rejected_list)
+                require(rejected_list.count("ue-id:") == 1 and
+                        re.search(rf"ran-ngap-id:\s*{ran_a}\b", rejected_list) is not None,
+                        f"gNB UE index during B rejection is not exactly A (possible orphan B): {rejected_list!r}")
+                require("NGAP pre-InitialUEMessage overload reject" not in read_log(gnb_log),
+                        "early RRC overload rejection unexpectedly reached the NGAP pre-InitialUEMessage guard")
+
+                # A-during protected probes while B's attempt is rejected and T302 is running.
+                peer.stdin.write(b"p")
+                peer.stdin.flush()
+                wait_for(peer, peer_log, "NR-DUAL-OVERLOAD-A-DURING-READY ", 20)
+                peer_text = read_log(peer_log)
+                require("NR-N3-UPLINK psi=1 payload=a-during-ul" in peer_text and
+                        "NR-N3-DOWNLINK psi=1 payload=a-during-dl" in peer_text,
+                        "A did not complete real protected UL/DL during B's rejected attempt")
+                during_line = _overload_marker(peer_text, "NR-DUAL-OVERLOAD-A-DURING-READY ")
+                dm = re.search(r"NR-DUAL-OVERLOAD-A-DURING-READY (count=1\|[^ ]+) A=([^ ]+) B=absent hasB=0 "
+                               r"inboundPending=0 (local=[^ ]+ peer=[^ ]+)", during_line)
+                require(dm is not None and dm.group(1) == before_digest and dm.group(2) == a_resource,
+                        f"A during peer resource receipt changed or lacks no-inbound/none-B evidence: {during_line!r}")
+
+                # Real T302 expiry (waitTime=5) must occur before the Stop request; T3511 (10 s) is the longer NAS retry
+                # timer, so no immediate forced RRC request may appear at T302 expiry.
+                wait_for(ue_b_proc, ue_b_log, "RRC T302 expired access eligible expiry_count=1", 15)
+                tm_after_t302 = [ev for ev in relay2.events if len(ev) == 4 and ev[0] == "TM"]
+                require(len([ev for ev in tm_after_t302 if ev[1] == 0]) == 1 and
+                        len([ev for ev in tm_after_t302 if ev[1] == 1]) == 1,
+                        "T302 expiry forced an immediate RRC retry instead of waiting for longer NAS T3511")
+                require(read_log(gnb_log).count("NR RRC overload reject UE[") == 1 and
+                        read_log(ue_b_log).count("Initial Registration is successful") == 0,
+                        "another rejection or registration occurred before the Stop handshake")
+
+                # Send real Stop only after the observed T302 expiry; peer then waits causally for B's real retry.
+                peer.stdin.write(b"s")
+                peer.stdin.flush()
+                wait_for(peer, peer_log, "NR-DUAL-OVERLOAD-STOP-SENT ", 20)
+                peer_text = read_log(peer_log)
+                stop_line = _overload_marker(peer_text, "NR-DUAL-OVERLOAD-STOP-SENT ")
+                stm = re.search(r"hex=([0-9a-fA-F]+) stream=0 amf=301 local=127\.0\.0\.3:38412 "
+                                r"peer=127\.0\.0\.2:\d+", stop_line)
+                require(stm is not None, f"malformed Stop marker/transport endpoints: {stop_line!r}")
+                stop_hex = stm.group(1).lower()
+                (output / "overload-stop.hex").write_text(stop_hex + "\n")
+
+                wire_verify = _pycrate_overload_tool([
+                    "--verify-gnb-overload", "--start-hex", start_hex, "--stop-hex", stop_hex,
+                    "--expected-action", "reject-rrc-cr-signalling"])
+                require(wire_verify["pass"] and wire_verify["start"]["supported_amf_wide_shape"] and
+                        wire_verify["stop"]["empty_shape"] and wire_verify["no_ngap_ack_procedure"],
+                        f"independent Pycrate wire verification failed: {wire_verify}")
+                (output / "overload-wire-verify.json").write_text(json.dumps(wire_verify, indent=2) + "\n")
+
+                wait_for(gnb, gnb_log, "AMF overload stop cleared owner=", 15)
+                wait_for(gnb, gnb_log, "reason=none trigger=overload-stop", 15)
+                wait_for_count(gnb, gnb_log, "NR RRC AMF overload policy revision=", 2, 15)
+                g2 = read_log(gnb_log)
+                stop_cleared_lines = [ln for ln in g2.splitlines() if "AMF overload stop cleared owner=" in ln]
+                require(len(stop_cleared_lines) == 1, "expected exactly one Stop-cleared log")
+                stop_rev = start_rev + 1
+                require(f"AMF overload stop cleared owner={owner} generation={generation} previous_revision={start_rev} "
+                        f"revision={stop_rev} stream=0 previous_action=reject_rrc_cr_signalling" in stop_cleared_lines[0],
+                        f"Stop-cleared evidence mismatched the Start owner/revision: {stop_cleared_lines[0]!r}")
+                require("AMF overload stop idempotent" not in g2,
+                        "single Stop was unexpectedly treated as idempotent/no-active-policy")
+                ngap_policy_final = [ln for ln in g2.splitlines()
+                                     if "[ngap]" in ln and "NR AMF overload policy revision=" in ln]
+                require(len(ngap_policy_final) == 2 and
+                        f"NR AMF overload policy revision={stop_rev} owner=0 generation=0 enforce=0 "
+                        "action=unspecified reason=none trigger=overload-stop" in ngap_policy_final[-1],
+                        f"NGAP Stop policy publication incorrect: {ngap_policy_final!r}")
+                rrc_policy_final = [ln for ln in g2.splitlines() if "NR RRC AMF overload policy revision=" in ln]
+                require(len(rrc_policy_final) == 2 and
+                        f"NR RRC AMF overload policy revision={stop_rev} owner=0 generation=0 enforce=0 "
+                        "action=unspecified reason=none wait_time_s=5" in rrc_policy_final[-1],
+                        f"RRC Stop policy publication incorrect: {rrc_policy_final!r}")
+
+                # B's lawful T3511 retry (after Stop) now reaches InitialUEMessage and registers as a fresh lifecycle.
+                wait_for(peer, peer_log, "NR-DUAL-OVERLOAD-B-RECOVERY-READY ", 45)
+                wait_for(ue_b_proc, ue_b_log, "Initial Registration is successful", 20)
+                wait_for(peer, peer_log, "NR-DUAL-OVERLOAD-COMPLETE ", 90)
+                print("RANWEAVE-NR-OVERLOAD-REAL-RECOVERY-OBSERVED", flush=True)
+
+            if scenario == "overload-no-start-control":
+                # Same single-AMF fixture with no OverloadStart/Stop; B registers normally as the second ordinary UE.
+                wait_for(peer, peer_log, "NR-DUAL-OVERLOAD-CONTROL-PRE-READY ", 90)
 
             if scenario == "gnb-partial-reset":
                 # gNB-initialized Partial Reset: both UEs are registered with real pre traffic. The REAL local
@@ -849,7 +1097,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                            "full-reset": "NR-DUAL-UE-FULL-RESET-COMPLETE",
                            "gnb-full-reset": "NR-DUAL-UE-GNB-FULL-RESET-COMPLETE",
                            "gnb-partial-reset": "NR-DUAL-UE-GNB-PARTIAL-RESET-COMPLETE",
-                           "gnb-partial-reset-control": "NR-DUAL-UE-GNB-PARTIAL-CONTROL-COMPLETE"}[mode]
+                           "gnb-partial-reset-control": "NR-DUAL-UE-GNB-PARTIAL-CONTROL-COMPLETE",
+                           "overload-start-stop": "NR-DUAL-OVERLOAD-COMPLETE",
+                           "overload-no-start-control": "NR-DUAL-UE-OVERLOAD-CONTROL-COMPLETE"}[mode]
             wait_for(peer, peer_log, done_marker, 150)
             text = read_log(peer_log)
             require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
@@ -1266,6 +1516,277 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 }, indent=2) + "\n")
                 print(f"RANWEAVE-NR-GNB-PARTIAL-CONTROL-PROTECTION-BOUND payloads={','.join(bound_all)}",
                       flush=True)
+            elif mode == "overload-start-stop":
+                gnb_text = read_log(gnb_log)
+                ue_a_text = read_log(output / "ue.log")
+                ue_b_text = read_log(ue_b_log)
+                require(gnb_text.count("NG Setup procedure is successful") == 1,
+                        "overload positive did not keep exactly one NG Setup on the same association")
+                require("Association terminated" not in gnb_text,
+                        "overload positive terminated/recreated the N2 association")
+                require("gNB-initiated Partial NG Reset" not in gnb_text and
+                        "gNB-initiated Full NG Reset" not in gnb_text,
+                        "overload positive unexpectedly performed an NG Reset")
+                require(gnb_text.count("AMF overload start accepted") == 1 and
+                        gnb_text.count("AMF overload stop cleared") == 1,
+                        "overload positive did not have exactly one accepted Start and one cleared Stop")
+                require(gnb_text.count("NR RRC overload reject UE[") == 1,
+                        "overload positive did not reject exactly one real B attempt")
+                require("NGAP pre-InitialUEMessage overload reject" not in gnb_text,
+                        "real B attempt was rejected late at NGAP instead of early at RRC")
+                require(gnb_text.count("RRC Setup for UE[") == 2,
+                        "expected exactly two accepted RRC setups (A + recovered B)")
+                require(ue_a_text.count("Initial Registration is successful") == 1 and
+                        ue_a_text.count("NR UE DRB active") == 1,
+                        "A was re-registered/rebuilt across the overload interval")
+                require((runtime / "a-overload-initial.key").read_bytes() ==
+                        (runtime / "as-reference.key").read_bytes(),
+                        "A AS key changed across the overload interval")
+                require(ue_b_text.count("Initial Registration is successful") == 1 and
+                        ue_b_text.count("NR UE DRB active") == 1,
+                        "recovered B did not register/activate DRB exactly once")
+                require(ue_b_text.count("RRC Reject received waitTime=5 seconds") == 1 and
+                        ue_b_text.count("RRC T302 started waitTime=5") == 1 and
+                        ue_b_text.count("RRC T302 expired access eligible expiry_count=1") == 1,
+                        "B UE timer/reject evidence missing or duplicated")
+                blines = ue_b_text.splitlines()
+
+                def _b_index(needle):
+                    hits = [i for i, ln in enumerate(blines) if needle in ln]
+                    require(len(hits) == 1, f"expected unique B UE log line {needle!r}, saw {len(hits)}")
+                    return hits[0]
+
+                i_rej = _b_index("RRC Reject received waitTime=5 seconds")
+                i_t302 = _b_index("RRC T302 started waitTime=5")
+                i_exp = _b_index("RRC T302 expired access eligible expiry_count=1")
+                i_est = _b_index("RRC connection established")
+                i_ok = _b_index("Initial Registration is successful")
+                require(i_rej < i_t302 < i_exp < i_est < i_ok,
+                        "B same-process UE log order is not reject -> T302 armed -> expiry -> later establishment")
+                require(relay.capture_generation == 0 and relay2.capture_generation == 0,
+                        "overload interval changed a UE capture generation (unexpected lifecycle reset/reaccess)")
+
+                complete_line = _overload_marker(text, "NR-DUAL-OVERLOAD-COMPLETE ")
+                cm = re.search(
+                    r"NR-DUAL-OVERLOAD-COMPLETE ranA=(\d+) amfA=(\d+) streamA=(\d+) ulTeidA=(\d+) "
+                    r"dlTeidA=(\d+) ranB=(\d+) amfB=(\d+) streamB=(\d+) ulTeidB=(\d+) dlTeidB=(\d+) "
+                    r"A=(\S+) (count=2\|\S+) (local=\S+ peer=\S+) concurrency=timesliced", complete_line)
+                require(cm is not None, f"malformed overload complete marker: {complete_line!r}")
+                (c_ran_a, c_amf_a, c_stream_a, c_ul_a, c_dl_a, c_ran_b, c_amf_b, c_stream_b,
+                 c_ul_b, c_dl_b) = (int(x) for x in cm.groups()[:10])
+                c_a_resource, c_digest, c_endpoints = cm.group(11), cm.group(12), cm.group(13)
+                require((c_ran_a, c_amf_a, c_stream_a, c_ul_a, c_dl_a) ==
+                        (ran_a, amf_a, stream_a, ul_teid_a, dl_teid_a),
+                        "peer complete A identifiers/resources changed from A-ready")
+                require(c_amf_b == 302 and c_ran_b != c_ran_a and c_stream_b != 0 and
+                        (c_ul_b, c_dl_b) != (c_ul_a, c_dl_a),
+                        "recovered B lacks a distinct fresh accepted NGAP/resource identity")
+                require(c_a_resource == a_resource and c_digest.startswith("count=2|") and
+                        "amf=301;" in c_digest and "amf=302;" in c_digest,
+                        "peer resource table after recovery did not preserve A and add fresh B")
+                rec_line = _overload_marker(text, "NR-DUAL-OVERLOAD-B-RECOVERY-READY ")
+                rrm = re.search(r"ran=(\d+) amf=(\d+) stream=(\d+) ul-teid=(\d+) dl-teid=(\d+) "
+                                r"fresh-lifecycle=1", rec_line)
+                require(rrm is not None and tuple(int(x) for x in rrm.groups()) ==
+                        (c_ran_b, c_amf_b, c_stream_b, c_ul_b, c_dl_b),
+                        "peer B recovery marker does not match its accepted resource lifecycle")
+                require(len(_peer_records(text, ("NG-SETUP",))) == 1,
+                        "overload positive did not keep exactly one peer NG Setup")
+
+                sessions = _sessions_by_teid(text)
+                sess_a = sessions.get((c_ul_a, c_dl_a))
+                sess_b = sessions.get((c_ul_b, c_dl_b))
+                require(sess_a is not None and sess_b is not None and
+                        sess_a["psi"] == 1 and sess_b["psi"] == 1,
+                        "overload positive missing real PSI1 session mappings for A or recovered B")
+                n3 = _n3_records_by_payload(text)
+                a_expected = ("a-pre-ul", "a-pre-dl", "a-during-ul", "a-during-dl",
+                              "a-post-ul", "a-post-dl")
+                b_expected = ("b-post-ul", "b-post-dl")
+                require(set(n3) == set(a_expected + b_expected),
+                        f"overload positive N3 payload set is not exactly A three phases + B post: {sorted(n3)}")
+                a_e, a_eps, a_drbs = _bind_ue_lifecycle(
+                    relay.data, runtime / "as-reference.key", 0, "overload A", a_expected, n3,
+                    sess_a, "10.70.1.2", "10.70.1.9")
+                b_e, b_eps, b_drbs = _bind_ue_lifecycle(
+                    relay2.data, runtime / "as-reference-ue2.key", 0, "overload B", b_expected, n3,
+                    sess_b, "10.71.1.2", "10.71.1.9")
+                a_summary = _validate_single_bearer_unchanged(relay.data, 0, "overload A")
+                b_summary = _validate_single_bearer_unchanged(relay2.data, 0, "overload B")
+                require(sorted(relay.data.bindings) == [1] and sorted(relay2.data.bindings) == [1],
+                        "unexpected extra DRBs on the overload single-bearer fixture")
+
+                tm_final = [ev for ev in relay2.events if len(ev) == 4 and ev[0] == "TM"]
+                ul_final = [ev[3] for ev in tm_final if ev[1] == 0]
+                dl_final = [ev[3] for ev in tm_final if ev[1] == 1]
+                require(len(ul_final) == 2, f"expected exactly two actual B RRCSetupRequests (reject+lawful retry), "
+                                            f"saw {len(ul_final)}")
+                require(len(dl_final) >= 2 and dl_final[0] == reject_hex,
+                        "first actual B downlink TM frame is not the decoded RRCReject")
+                retry_request_hex = ul_final[1]
+                require(retry_request_hex != ul_final[0],
+                        "lawful retry reused the rejected request bytes without a new request")
+                retry_dec = _pycrate_overload_tool(["--decode-rrc-setup-request", retry_request_hex])
+                require(retry_dec["type"] == "rrcSetupRequest" and
+                        retry_dec["establishmentCause"] == "mo-Signalling" and
+                        retry_dec["establishmentCauseOrdinal"] == 3,
+                        f"post-recovery actual B RRCSetupRequest did not decode as mo-Signalling: {retry_dec}")
+                (output / "overload-b-retry-setup-request.hex").write_text(retry_request_hex + "\n")
+                (output / "overload-b-retry-setup-request.json").write_text(
+                    json.dumps(retry_dec, indent=2) + "\n")
+                (output / "overload-b-wire-tm.json").write_text(json.dumps([
+                    {"direction": ev[1], "epoch": ev[2], "hex": ev[3]}
+                    for ev in tm_final
+                ], indent=2) + "\n")
+
+                recovered_list = _gnb_cli("-e", "ue-list").stdout
+                (output / "overload-ue-list-recovered.txt").write_text(recovered_list)
+                require(recovered_list.count("ue-id:") == 2 and
+                        re.search(rf"ran-ngap-id:\s*{ran_a}\b", recovered_list) is not None and
+                        re.search(rf"ran-ngap-id:\s*{c_ran_b}\b", recovered_list) is not None,
+                        f"gNB UE index after B recovery is not exactly A + B: {recovered_list!r}")
+
+                bound_all = [e["payload"] for e in a_e + b_e]
+                (output / "overload-protection-bind.json").write_text(json.dumps({
+                    "mode": "overload-start-stop", "scenario": scenario, "run_id": run_id,
+                    "owner": owner, "generation": generation,
+                    "start_revision": start_rev, "stop_revision": stop_rev,
+                    "rejected_attempt": {
+                        "ueId": rejected_ue_id, "request": reject_request_dec, "reject": reject_dec,
+                        "rrc_reject_count": 1, "ngap_context_created": False,
+                        "peer_b_resource_present": False, "gnb_ue_index_count": 1,
+                    },
+                    "retry_attempt": {
+                        "request": retry_dec, "after_stop": True,
+                        "accepted_lifecycle": "fresh-first-accepted",
+                    },
+                    "A": {"capture_generation": 0, "radio_epochs": a_eps, "drb_ids": a_drbs,
+                          "session": sess_a, "ran": c_ran_a, "amf": c_amf_a, "stream": c_stream_a,
+                          "preservation": a_summary, "bindings": a_e},
+                    "B": {"capture_generation": 0, "radio_epochs": b_eps, "drb_ids": b_drbs,
+                          "session": sess_b, "ran": c_ran_b, "amf": c_amf_b, "stream": c_stream_b,
+                          "preservation": b_summary, "bindings": b_e},
+                    "resources": {"before_digest": before_digest, "during_digest": dm.group(1),
+                                  "after_digest": c_digest, "A_mapping_preserved": c_a_resource,
+                                  "A_matches_before": c_a_resource == a_resource,
+                                  "B_added_after_stop": True},
+                    "wire": {"start_hex": start_hex, "stop_hex": stop_hex,
+                             "start_transport": cm.group(13), "stream": 0,
+                             "ng_ack_observed": False, "no_ngap_ack_procedure": True},
+                    "same_process_ue_log_order": {
+                        "reject_line": blines[i_rej].strip(), "t302_start_line": blines[i_t302].strip(),
+                        "t302_expiry_line": blines[i_exp].strip(), "connection_line": blines[i_est].strip(),
+                        "registration_line": blines[i_ok].strip(),
+                        "strict_order": "reject < T302_start < T302_expiry < connection_established < registration",
+                    },
+                    "same_association": {"ng_setup_success_count": 1, "association_terminated": False,
+                                         "reset": False, "peer_resource_count_before_recovery": 1,
+                                         "peer_resource_count_after_recovery": 2},
+                    "bound_payloads": bound_all,
+                }, indent=2) + "\n")
+                print(f"RANWEAVE-NR-OVERLOAD-PROTECTION-BOUND payloads={','.join(bound_all)} "
+                      f"A_gen=0 B_gen=0 owner={owner} gen={generation} rev={start_rev}->{stop_rev}", flush=True)
+            elif mode == "overload-no-start-control":
+                gnb_text = read_log(gnb_log)
+                ue_a_text = read_log(output / "ue.log")
+                ue_b_text = read_log(ue_b_log)
+                require("overload" not in gnb_text.lower(),
+                        "overload no-Start control contains an overload log/policy transition")
+                require("NR RRC overload reject" not in gnb_text and
+                        "NGAP pre-InitialUEMessage overload reject" not in gnb_text,
+                        "overload no-Start control unexpectedly rejected a UE")
+                require(gnb_text.count("NG Setup procedure is successful") == 1 and
+                        "Association terminated" not in gnb_text,
+                        "overload no-Start control did not keep exactly one association/NG Setup")
+                require("gNB-initiated Partial NG Reset" not in gnb_text and
+                        "gNB-initiated Full NG Reset" not in gnb_text and
+                        gnb_text.count("RRC Setup for UE[") == 2,
+                        "overload no-Start control performed a Reset or did not admit exactly A+B")
+                require(ue_a_text.count("Initial Registration is successful") == 1 and
+                        ue_a_text.count("NR UE DRB active") == 1 and
+                        ue_b_text.count("Initial Registration is successful") == 1 and
+                        ue_b_text.count("NR UE DRB active") == 1,
+                        "overload no-Start control A/B did not register/activate DRB exactly once")
+                require("RRC Reject" not in ue_b_text and "RRC T302" not in ue_b_text,
+                        "overload no-Start control B experienced overload/cell-barring reject or T302")
+                for forbidden in ("NR-DUAL-OVERLOAD-START-SENT", "NR-DUAL-OVERLOAD-STOP-SENT",
+                                  "NR-DUAL-OVERLOAD-A-DURING-READY", "NR-DUAL-OVERLOAD-B-RECOVERY-READY",
+                                  "NR-DUAL-OVERLOAD-PEER-RESOURCES"):
+                    require(forbidden not in text,
+                            f"overload no-Start control unexpectedly contains {forbidden!r}")
+                pre_line = _overload_marker(text, "NR-DUAL-OVERLOAD-CONTROL-PRE-READY ")
+                pre = _overload_kv(pre_line)
+                ran_a, amf_a = int(pre["ranA"]), int(pre["amfA"])
+                ran_b, amf_b = int(pre["ranB"]), int(pre["amfB"])
+                stream_a, stream_b = int(pre["streamA"]), int(pre["streamB"])
+                ul_a, dl_a = int(pre["ulTeidA"]), int(pre["dlTeidA"])
+                ul_b, dl_b = int(pre["ulTeidB"]), int(pre["dlTeidB"])
+                require(ran_a != ran_b and amf_a != amf_b and ul_a != ul_b and dl_a != dl_b,
+                        "overload no-Start control A/B do not have distinct identities/resources")
+                unchanged = _overload_marker(text, "NR-DUAL-OVERLOAD-CONTROL-RESOURCES-UNCHANGED ")
+                uv = _overload_kv(unchanged)
+                require(uv["before"] == uv["after"] and uv["active"] == "2" and
+                        uv["before"].startswith("count=2|"),
+                        "overload no-Start control synthetic AMF resource table changed")
+                require(len(_peer_records(text, ("NG-SETUP",))) == 1,
+                        "overload no-Start control did not keep exactly one peer NG Setup")
+                sessions = _sessions_by_teid(text)
+                sess_a = sessions.get((ul_a, dl_a))
+                sess_b = sessions.get((ul_b, dl_b))
+                require(sess_a is not None and sess_b is not None and
+                        sess_a["psi"] == 1 and sess_b["psi"] == 1,
+                        "overload no-Start control missing real PSI1 session mappings for A/B")
+                n3 = _n3_records_by_payload(text)
+                a_expected = ("a-pre-ul", "a-pre-dl", "a-post-ul", "a-post-dl")
+                b_expected = ("b-pre-ul", "b-pre-dl", "b-post-ul", "b-post-dl")
+                require(set(n3) == set(a_expected + b_expected),
+                        f"overload no-Start control N3 payload set is unexpected: {sorted(n3)}")
+                a_e, a_eps, a_drbs = _bind_ue_lifecycle(
+                    relay.data, runtime / "as-reference.key", 0, "overload control A", a_expected, n3,
+                    sess_a, "10.70.1.2", "10.70.1.9")
+                b_e, b_eps, b_drbs = _bind_ue_lifecycle(
+                    relay2.data, runtime / "as-reference-ue2.key", 0, "overload control B", b_expected, n3,
+                    sess_b, "10.71.1.2", "10.71.1.9")
+                a_summary = _validate_single_bearer_unchanged(relay.data, 0, "overload control A")
+                b_summary = _validate_single_bearer_unchanged(relay2.data, 0, "overload control B")
+                require(relay.capture_generation == 0 and relay2.capture_generation == 0,
+                        "overload no-Start control capture generation advanced unexpectedly")
+                tm_control = [ev for ev in relay2.events if len(ev) == 4 and ev[0] == "TM"]
+                ul_control = [ev[3] for ev in tm_control if ev[1] == 0]
+                require(len(ul_control) >= 1, "overload no-Start control has no actual B RRCSetupRequest wire")
+                b_setup_req = ul_control[0]
+                b_setup_dec = _pycrate_overload_tool(["--decode-rrc-setup-request", b_setup_req])
+                require(b_setup_dec["type"] == "rrcSetupRequest" and
+                        b_setup_dec["establishmentCause"] == "mo-Signalling" and
+                        b_setup_dec["establishmentCauseOrdinal"] == 3,
+                        f"overload no-Start control B actual RRCSetupRequest cause is not mo-Signalling: {b_setup_dec}")
+                (output / "overload-control-b-setup-request.hex").write_text(b_setup_req + "\n")
+                (output / "overload-control-b-setup-request.json").write_text(
+                    json.dumps(b_setup_dec, indent=2) + "\n")
+                control_list = _gnb_cli("-e", "ue-list").stdout
+                (output / "overload-ue-list-control.txt").write_text(control_list)
+                require(control_list.count("ue-id:") == 2 and
+                        re.search(rf"ran-ngap-id:\s*{ran_a}\b", control_list) is not None and
+                        re.search(rf"ran-ngap-id:\s*{ran_b}\b", control_list) is not None,
+                        f"overload no-Start control gNB UE index is not exactly A + B: {control_list!r}")
+                bound_all = [e["payload"] for e in a_e + b_e]
+                (output / "overload-protection-bind.json").write_text(json.dumps({
+                    "mode": "overload-no-start-control", "scenario": scenario, "run_id": run_id,
+                    "overload_start_stop_sent": False, "reject_observed": False,
+                    "A": {"capture_generation": 0, "radio_epochs": a_eps, "drb_ids": a_drbs,
+                          "session": sess_a, "ran": ran_a, "amf": amf_a, "stream": stream_a,
+                          "preservation": a_summary, "bindings": a_e},
+                    "B": {"capture_generation": 0, "radio_epochs": b_eps, "drb_ids": b_drbs,
+                          "session": sess_b, "ran": ran_b, "amf": amf_b, "stream": stream_b,
+                          "preservation": b_summary, "bindings": b_e,
+                          "setup_request": b_setup_dec},
+                    "resource_table_digest_before": uv["before"],
+                    "resource_table_digest_after": uv["after"],
+                    "resource_table_active": 2,
+                    "same_association": {"ng_setup_success_count": 1, "association_terminated": False},
+                    "bound_payloads": bound_all,
+                }, indent=2) + "\n")
+                print(f"RANWEAVE-NR-OVERLOAD-CONTROL-PROTECTION-BOUND payloads={','.join(bound_all)}", flush=True)
             else:
                 for marker in ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl"):
                     require(marker in text, f"dual {mode} missing B boundary payload {marker}")
@@ -2255,7 +2776,8 @@ def main():
         return
 
     binaries = ((*BINARIES, "nr-cli") if args.full_bearer and
-                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS, *GNB_RESET, *GNB_PARTIAL)
+                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS, *GNB_RESET,
+                                  *GNB_PARTIAL, *OVERLOAD)
                 else BINARIES)
     for name in binaries:
         binary = build / name

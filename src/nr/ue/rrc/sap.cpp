@@ -63,6 +63,7 @@ void UeRrcTask::handleNasSapMessage(NmUeNasToRrc &msg)
         // TODO: handle treat barred
         (void)msg.treatBarred;
 
+        stopT302("local-release");
         resetBearers();
         switchState(ERrcState::RRC_IDLE);
         m_base->rlsTask->push(std::make_unique<NmUeRrcToRls>(NmUeRrcToRls::RESET_STI));

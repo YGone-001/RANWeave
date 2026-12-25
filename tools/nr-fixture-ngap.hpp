@@ -16,6 +16,9 @@
 #include <vector>
 
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
+#include <asn/ngap/ASN_NGAP_OverloadStart.h>
+#include <asn/ngap/ASN_NGAP_OverloadStop.h>
+#include <asn/ngap/ASN_NGAP_OverloadResponse.h>
 #include <asn/ngap/ASN_NGAP_InitiatingMessage.h>
 #include <asn/ngap/ASN_NGAP_SuccessfulOutcome.h>
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceReleaseCommandTransfer.h>
@@ -149,6 +152,15 @@ class N2
         require(data.length() >= 4, "unable to encode fixture NGAP message");
         require(sctp_sendmsg(fd, data.data(), data.length(), nullptr, 0, htonl(60), 0, stream, 0, 0)
                     == data.length(), "N2 send failed");
+    }
+
+    std::string sendCaptured(const Pdu &pdu, uint16_t stream) const
+    {
+        auto data = codec::EncodeS(asn_DEF_ASN_NGAP_NGAP_PDU, pdu.get());
+        require(data.length() >= 4, "unable to encode fixture NGAP message");
+        require(sctp_sendmsg(fd, data.data(), data.length(), nullptr, 0, htonl(60), 0, stream, 0, 0)
+                    == data.length(), "N2 send failed");
+        return OctetString::FromArray(data.data(), data.length()).toHexString();
     }
 
     Pdu receive(uint8_t category, uint8_t procedure, uint16_t &stream) const
@@ -364,6 +376,9 @@ class N2
 
     bool waitForUplink(int timeout) const { return readable(fd, timeout); }
     bool waitForInitial(int timeout) const { return readable(fd, timeout); }
+    // Non-consuming check for unexpected inbound NGAP traffic (e.g. an Overload ACK that must not exist, or an
+    // Early B InitialUEMessage during a rejected attempt) on the current association.
+    bool inboundPending(int timeout) const { return readable(fd, timeout); }
 
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
@@ -408,6 +423,12 @@ class N2
     // returning the ACK raw hex.
     void receiveNgResetFull(std::string &rawHex) const;
     std::string sendNgResetAckFull() const;
+    // AMF Overload Start/Stop (TS 38.413 §8.7.7): normal non-UE-associated initiating messages on SCTP stream 0, no
+    // protocol ACK. Returns the exact APER bytes successfully sent so the harness can decode them independently.
+    std::string sendOverloadStart(ASN_NGAP_OverloadAction_t action) const;
+    std::string sendOverloadStop() const;
+    // Actual local/remote transport endpoints of the accepted SCTP association (for source/owner evidence).
+    std::string transportEndpoints() const;
     // Synthetic-AMF resource table (real registration/session signalling populates it; releases/resets actually remove
     // entries from it before the corresponding ACK/Complete is emitted).
     void recordUeConnection(uint64_t amfUe, uint32_t ran, uint16_t stream) const;

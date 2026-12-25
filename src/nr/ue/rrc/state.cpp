@@ -46,6 +46,8 @@ void UeRrcTask::switchState(ERrcState state)
 
 void UeRrcTask::onSwitchState(ERrcState oldState, ERrcState newState)
 {
+    if (newState == ERrcState::RRC_CONNECTED)
+        stopT302("connected");
 }
 
 } // namespace nr::ue

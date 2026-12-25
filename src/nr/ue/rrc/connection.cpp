@@ -5,7 +5,11 @@
 #include <nr/ue/nas/task.hpp>
 #include <nr/ue/nts.hpp>
 #include <utils/random.hpp>
+#include <utils/common.hpp>
 
+#include <asn/rrc/ASN_RRC_RRCReject.h>
+#include <asn/rrc/ASN_RRC_RRCReject-IEs.h>
+#include <asn/rrc/ASN_RRC_RejectWaitTime.h>
 #include <asn/rrc/ASN_RRC_RRCSetup-IEs.h>
 #include <asn/rrc/ASN_RRC_RRCSetup.h>
 #include <asn/rrc/ASN_RRC_RRCSetupComplete-IEs.h>
@@ -39,6 +43,14 @@ void UeRrcTask::startConnectionEstablishment(OctetString &&nasPdu)
     {
         m_logger->err("RRC establishment could not start, UE not in RRC-IDLE state");
         handleEstablishmentFailure();
+        return;
+    }
+
+    // T302 is a real monotonic access gate: no immediate/forced retry while running, independent of the NAS
+    // procedure's own T3511/backoff. The upper layer failure notification was already delivered on RRCReject.
+    if (m_timers.t302.isRunning())
+    {
+        m_logger->info("RRC establishment blocked by T302 remaining_s=%d", m_timers.t302.getRemaining());
         return;
     }
 
@@ -162,9 +174,32 @@ void UeRrcTask::receiveRrcReject(int cellId, const ASN_RRC_RRCReject &msg)
     if (!isActiveCell(cellId))
         return;
 
-    m_logger->err("RRC Reject received");
+    bool hasWaitTime = false;
+    int waitSeconds = 0;
+    const auto &ce = msg.criticalExtensions;
+    if (ce.present == ASN_RRC_RRCReject__criticalExtensions_PR_rrcReject && ce.choice.rrcReject &&
+        ce.choice.rrcReject->waitTime)
+    {
+        const auto value = static_cast<int>(*ce.choice.rrcReject->waitTime);
+        if (value >= 1 && value <= 16)
+        {
+            hasWaitTime = true;
+            waitSeconds = value;
+            m_logger->err("RRC Reject received waitTime=%d seconds", waitSeconds);
+        }
+        else
+        {
+            m_logger->warn("RRC Reject received waitTime=%d out of range ignored", value);
+        }
+    }
+    else
+    {
+        m_logger->err("RRC Reject received waitTime=absent");
+    }
 
     handleEstablishmentFailure();
+    if (hasWaitTime)
+        armT302(waitSeconds);
 }
 
 void UeRrcTask::receiveRrcRelease(const ASN_RRC_RRCRelease &msg)
@@ -181,6 +216,52 @@ void UeRrcTask::handleEstablishmentFailure()
     m_initialNasPdu = {};
     m_lastSetupReq = {};
     m_base->nasTask->push(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_ESTABLISHMENT_FAILURE));
+}
+
+bool UeRrcTask::isAccessBarredByT302() const
+{
+    return m_timers.t302.isRunning();
+}
+
+int UeRrcTask::t302RemainingSeconds() const
+{
+    return m_timers.t302.getRemaining();
+}
+
+void UeRrcTask::armT302(int waitSeconds)
+{
+    if (waitSeconds < 1 || waitSeconds > 16)
+        return;
+    m_timers.t302.startWithInterval(waitSeconds);
+    setTimer(TIMER_ID_T302, waitSeconds * 1000LL);
+    m_logger->info("RRC T302 started waitTime=%d seconds remaining_s=%d", waitSeconds,
+                   m_timers.t302.getRemaining());
+}
+
+void UeRrcTask::onT302TimerExpired()
+{
+    if (!m_timers.t302.isRunning())
+    {
+        m_logger->debug("RRC T302 stale timer event ignored reason=not-running");
+        return;
+    }
+    if (m_timers.t302.performTick())
+    {
+        m_logger->info("RRC T302 expired access eligible expiry_count=%d", m_timers.t302.getExpiryCount());
+    }
+    else
+    {
+        // An early/obsolete timer event from a prior lifecycle must not shorten the current monotonic T302.
+        m_logger->debug("RRC T302 stale timer event ignored remaining_s=%d", m_timers.t302.getRemaining());
+    }
+}
+
+void UeRrcTask::stopT302(const char *reason)
+{
+    if (!m_timers.t302.isRunning())
+        return;
+    m_timers.t302.stop();
+    m_logger->info("RRC T302 stopped reason=%s", reason);
 }
 
 } // namespace nr::ue
