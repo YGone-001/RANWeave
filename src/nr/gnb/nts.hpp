@@ -333,11 +333,16 @@ struct NmGnbNgapMgmt : NtsMessage
 {
     enum PR
     {
-        FULL_RESET_REQUEST, // start a gNB-initiated Full NG Reset on the named READY AMF
-        RESET_STATUS,       // read-only query of the current/last gNB-initiated operation phase
+        FULL_RESET_REQUEST,    // start a gNB-initiated Full NG Reset on the named READY AMF
+        PARTIAL_RESET_REQUEST, // start a gNB-initiated Partial NG Reset for one selected UE on the named READY AMF
+        RESET_STATUS,          // read-only query of the current/last gNB-initiated operation phase
     } present;
 
     int amfId{};
+    // PARTIAL_RESET_REQUEST: the exact dual UE NGAP ID selection (frozen into the ordered request list by the NGAP
+    // task). Both must be present and legal; no wildcard/partial selection is accepted.
+    int64_t ranUeNgapId{-1};
+    int64_t amfUeNgapId{-1};
     InetAddress address{};
 
     explicit NmGnbNgapMgmt(PR present) : NtsMessage(NtsMessageType::GNB_NGAP_MGMT), present(present)

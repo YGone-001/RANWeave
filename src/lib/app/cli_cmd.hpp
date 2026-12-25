@@ -22,6 +22,7 @@ struct GnbCliCommand
         UE_COUNT,
         UE_RELEASE_REQ,
         GNB_FULL_RESET,
+        GNB_PARTIAL_RESET,
         GNB_RESET_STATUS,
     } present;
 
@@ -30,6 +31,10 @@ struct GnbCliCommand
 
     // UE_RELEASE_REQ
     int ueId{};
+
+    // GNB_PARTIAL_RESET: exact dual UE NGAP ID selection (AMF-UE-NGAP-ID + RAN-UE-NGAP-ID).
+    int64_t ranUeNgapId{};
+    int64_t amfUeNgapId{};
 
     explicit GnbCliCommand(PR present) : present(present)
     {

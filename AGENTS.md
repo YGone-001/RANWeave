@@ -121,18 +121,37 @@ exact UL/DL payloads, old-TEID drops and cleanup; coverage 3 runs.
   `sendNgapNonUeAttempt(generation)`, and freezes/retires old contexts via
   `beginResetCleanup(..., outboundToken)` (no gNB-side ACK). One operation per transport
   attempt (terminal guard until the attempt retires; the local token is never a wire id).
-  `receiveNgResetAcknowledge` (successfulOutcome procedure 20) accepts a Full ACK — list IE
-  absent OR present-empty; a present non-empty list (Partial) is rejected — only on the
-  current WAITING attempt; completion needs the wire ACK **and** every old target's
-  NGAP/GTP **and** RRC retirement. A 5 s generation-bound deadline → terminal `UNCONFIRMED`
+  `receiveNgResetAcknowledge` (successfulOutcome procedure 20) accepts a Full ACK only when
+  the connection-list IE is strictly absent (present-empty and present non-empty rejected)
+  on the current WAITING attempt; completion needs the wire ACK **and** every old target's
+  NGAP/GTP **and** RRC retirement. Full and Partial share one per-attempt quota via
+  `GnbResetOp`/`m_gnbReset`. A 5 s generation-bound deadline → terminal `UNCONFIRMED`
   (no auto-resend, admission frozen); admission is frozen while WAITING/UNCONFIRMED and
   reopened on COMPLETED (failure needs a new attempt); a crossed inbound reset terminates
-  it without false success; `clearGnbFullResetForAmf` retires it on shutdown. Independent
-  Pycrate `--decode-request`/`--decode-ack-presence` verify the real gNB request + Full ACK.
-  Verified in isolation (positive 3/3 full-bearer: the gNB management entry sends, the
-  synthetic AMF receives/retires its UE NGAP IDs/ACKs, both UEs re-access with per-lifecycle
-  protection decrypt; no-Reset control 1/1; AMF-initiated Full representative 1/1). Cases
-  `nr/gnb/ngap:*GNB-RESET*`; see `docs/protocols/nr-ngap-gnb-initiated-full-reset.md`.
+  it without false success; `clearGnbResetForAmf` retires it on shutdown. Independent
+  Pycrate `--decode-request`/`--decode-ack-presence`/`--verify-gnb-full` verify the real gNB
+  request + Full ACK. Historical isolation positive 3/3 + current shared-path representative
+  1/1 (the gNB management entry sends, the synthetic AMF resource table retires its UE NGAP
+  IDs before ACK, both UEs re-access with per-lifecycle protection decrypt; no-Reset control
+  1/1; AMF-initiated Full representative 1/1). Cases `nr/gnb/ngap:*GNB-RESET*`; see
+  `docs/protocols/nr-ngap-gnb-initiated-full-reset.md`.
+- gNB-initiated Partial NG Reset (`partOfNG-Interface`): explicit local management only
+  (`nr-cli gnb-partial-reset <amf-id> <ran-ue-ngap-id> <amf-ue-ngap-id>`;
+  `gnb-reset-status <amf-id>`), routed to the NGAP task FIFO; existing local IPC has no
+  independent auth and no new network surface. Exact current-attempt dual-ID selection on a
+  READY AMF (no fallback to Full; rejects ambiguous/zero-epoch/already-owned/invalid IDs,
+  non-READY/inbound-in-progress and any second Full/Partial on the same attempt). Sends
+  legal `Cause + partOfNG-Interface` ordered list on non-UE stream 0, freezes only the
+  selected owner/ctx/epoch, and settles outbound cleanup by `ueId+amf+generation+token+epoch`
+  without touching inbound `m_resetWaiters`; strict ordered ACK (presence+value per index),
+  wire ACK **and** local NGAP/GTP/RRC retirement before recovery-ready, 5 s terminal
+  `UNCONFIRMED`, no admission freeze for Partial. Synthetic-AMF actual resource table
+  retires only the selected UE before ACK and preserves the other UE's map; real isolated
+  positive 1/1 + no-Reset control 1/1 + gNB Full representative 1/1 on one NG Setup with
+  per-lifecycle protected UL/DL binding and `B_DURING_WINDOW`; independent Pycrate
+  `--verify-gnb-partial`/`--verify-gnb-full`. Cases `nr/gnb/ngap:*GNB-PARTIAL*` plus reused
+  FULL/GNB-RESET/release regressions; see
+  `docs/protocols/nr-ngap-gnb-initiated-partial-reset.md`.
 - `nr-rlc` is NR-only; production keeps raw IPv4 profiles 0/1 and AM12 for DRB
 profile 2; CMake keeps it out of `nr-cli`/LTE-only closure. TS 38.322
 V18.2.0: TM no SN, UM 6/12, AM 12/18; reserved bits zero on TX, ignored on

@@ -98,6 +98,21 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
         }
     }
 
+    // §8.7.4.4.3 crossing: a valid inbound NG Reset on this attempt while a gNB-initiated operation is still WAITING
+    // terminates that outbound operation conservatively (no fake success, no auto-resend). The inbound request below
+    // keeps its own ownership/waiters and completes normally; an already-terminal outbound record is left untouched.
+    auto outbound = m_gnbReset.find(amfId);
+    if (outbound != m_gnbReset.end() && outbound->second.generation == amf->generation &&
+        outbound->second.phase == GnbResetOp::Phase::WaitingAck)
+    {
+        outbound->second.phase = GnbResetOp::Phase::Unconfirmed;
+        cancelAmfTimer(outbound->second.timerId);
+        m_logger->warn("gNB-initiated %s NG Reset[%llu] crossed by inbound NG Reset on AMF[%d]: terminal UNCONFIRMED "
+                       "(no false success)",
+                       outbound->second.kind == GnbResetOp::Kind::Full ? "Full" : "Partial",
+                       static_cast<unsigned long long>(outbound->second.token), amfId);
+    }
+
     PendingReset pending;
     pending.token = ++m_nextResetToken;
     pending.amfId = amfId;
@@ -162,11 +177,6 @@ void NgapTask::receiveNgReset(int amfId, ASN_NGAP_NGReset *msg)
 
 void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full)
 {
-    beginResetCleanup(ue, token, full, 0);
-}
-
-void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full, uint64_t outboundToken)
-{
     m_resetWaiters[ue->ctxId].push_back(token);
     auto releaseIt = m_pendingRelease.find(ue->ctxId);
     auto resetIt = m_resetCleanup.find(ue->ctxId);
@@ -174,8 +184,6 @@ void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full, u
     {
         // A normal UE Context Release is already tearing this UE down: adopt it (suppress its Release Complete).
         releaseIt->second.resetSuppressed = true;
-        if (outboundToken != 0)
-            releaseIt->second.outboundResetToken = outboundToken; // gNB-initiated: completion settles the operation
         m_logger->debug("%s Reset[%llu] adopts in-progress release of UE[%d]", full ? "Full" : "Partial",
                         static_cast<unsigned long long>(token), ue->ctxId);
     }
@@ -186,27 +194,67 @@ void NgapTask::beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full, u
     }
     else
     {
-        // Freeze the old context so an in-flight PDU-session data transaction, Initial Context Setup and UE-AMBR rate
-        // update can no longer commit old state; then retire RRC + GTP under a reset-owned transaction.
-        m_pendingData.erase(ue->ctxId);
-        m_pendingContext.erase(ue->ctxId);
-        m_pendingUeRate.erase(ue->ctxId);
-        ResetCleanup cleanup;
-        cleanup.txn = ++m_nextResetTransaction;
-        cleanup.epoch = ue->radioEpoch;
-        cleanup.outboundToken = outboundToken;
-        m_resetCleanup[ue->ctxId] = cleanup;
-        auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
-        release->ueId = ue->ctxId;
-        release->radioEpoch = cleanup.epoch;
-        release->transaction = cleanup.txn;
-        m_base->rrcTask->push(std::move(release));
-        auto cleanupMsg = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
-        cleanupMsg->ueId = ue->ctxId;
-        cleanupMsg->epoch = cleanup.epoch;
-        cleanupMsg->transaction = cleanup.txn;
-        m_base->gtpTask->push(std::move(cleanupMsg));
+        startResetCleanupTransaction(ue, /*outboundToken=*/0, /*amfId=*/0, /*generation=*/0);
     }
+}
+
+void NgapTask::beginOutboundResetCleanup(NgapUeContext *ue, const GnbResetOp &op, int amfId)
+{
+    auto releaseIt = m_pendingRelease.find(ue->ctxId);
+    auto resetIt = m_resetCleanup.find(ue->ctxId);
+    if (releaseIt != m_pendingRelease.end())
+    {
+        // A normal UE Context Release is already tearing this UE down: adopt it (suppress its Release Complete) and
+        // record the outbound owner so its completion settles this operation instead of the normal release path.
+        releaseIt->second.resetSuppressed = true;
+        releaseIt->second.outboundResetToken = op.token;
+        releaseIt->second.outboundGeneration = op.generation;
+        m_logger->debug("gNB %s Reset[%llu] adopts in-progress release of UE[%d]",
+                        op.kind == GnbResetOp::Kind::Full ? "Full" : "Partial",
+                        static_cast<unsigned long long>(op.token), ue->ctxId);
+        return;
+    }
+    if (resetIt != m_resetCleanup.end())
+    {
+        // An existing reset-owned cleanup transaction already requested RRC/GTP teardown for this exact context/epoch:
+        // attach the outbound owner (never a second cleanup). Its settlement will now notify this operation as well.
+        if (resetIt->second.epoch != ue->radioEpoch || resetIt->second.outboundToken != 0)
+            return; // a different owner/epoch transaction must never be hijacked
+        resetIt->second.outboundToken = op.token;
+        resetIt->second.amfId = amfId;
+        resetIt->second.generation = op.generation;
+        m_logger->debug("gNB %s Reset[%llu] attaches to in-progress reset cleanup of UE[%d]",
+                        op.kind == GnbResetOp::Kind::Full ? "Full" : "Partial",
+                        static_cast<unsigned long long>(op.token), ue->ctxId);
+        return;
+    }
+    startResetCleanupTransaction(ue, op.token, amfId, op.generation);
+}
+
+void NgapTask::startResetCleanupTransaction(NgapUeContext *ue, uint64_t outboundToken, int amfId, int generation)
+{
+    // Freeze the old context so an in-flight PDU-session data transaction, Initial Context Setup and UE-AMBR rate
+    // update can no longer commit old state; then retire RRC + GTP under a reset-owned transaction.
+    m_pendingData.erase(ue->ctxId);
+    m_pendingContext.erase(ue->ctxId);
+    m_pendingUeRate.erase(ue->ctxId);
+    ResetCleanup cleanup;
+    cleanup.txn = ++m_nextResetTransaction;
+    cleanup.epoch = ue->radioEpoch;
+    cleanup.outboundToken = outboundToken;
+    cleanup.amfId = amfId;
+    cleanup.generation = generation;
+    m_resetCleanup[ue->ctxId] = cleanup;
+    auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+    release->ueId = ue->ctxId;
+    release->radioEpoch = cleanup.epoch;
+    release->transaction = cleanup.txn;
+    m_base->rrcTask->push(std::move(release));
+    auto cleanupMsg = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+    cleanupMsg->ueId = ue->ctxId;
+    cleanupMsg->epoch = cleanup.epoch;
+    cleanupMsg->transaction = cleanup.txn;
+    m_base->gtpTask->push(std::move(cleanupMsg));
 }
 
 void NgapTask::resetTargetNgDone(int ueId)

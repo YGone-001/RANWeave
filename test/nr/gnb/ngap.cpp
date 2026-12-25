@@ -1,6 +1,7 @@
 #include <ext/doctest/doctest.h>
 
 #include <memory>
+#include <tuple>
 #include <unordered_map>
 #include <unistd.h>
 
@@ -23,8 +24,11 @@
 #include <string>
 #include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionItem.h>
 #include <asn/ngap/ASN_NGAP_UE-associatedLogicalNG-connectionList.h>
+#include <lib/app/cli_base.hpp>
+#include <lib/app/cli_cmd.hpp>
 #include <lib/asn/ngap.hpp>
 #include <lib/asn/utils.hpp>
+#include <nr/gnb/app/cmd_handler.hpp>
 #include <nr/gnb/app/task.hpp>
 #include <nr/gnb/gtp/task.hpp>
 #include <nr/gnb/ngap/encode.hpp>
@@ -148,36 +152,139 @@ struct NgapContextProbe
         return ue && (ue->pduSessions.count(psi) || ue->qosSessions.count(psi));
     }
 
-    // --- gNB-initiated Full Reset observability (read-only) ---
-    static bool hasGnbFullReset(NgapTask &task, int amfId) { return task.m_gnbFullReset.count(amfId) != 0; }
-    static int gnbFullResetPhase(NgapTask &task, int amfId)
+    // --- gNB-initiated Full/Partial Reset observability (read-only) ---
+    static bool hasGnbReset(NgapTask &task, int amfId) { return task.m_gnbReset.count(amfId) != 0; }
+    static int gnbResetKind(NgapTask &task, int amfId)
     {
-        auto it = task.m_gnbFullReset.find(amfId);
-        return it == task.m_gnbFullReset.end() ? -1 : static_cast<int>(it->second.phase);
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? -1 : static_cast<int>(it->second.kind);
     }
-    static bool gnbFullResetWireAcked(NgapTask &task, int amfId)
+    static int gnbResetPhase(NgapTask &task, int amfId)
     {
-        auto it = task.m_gnbFullReset.find(amfId);
-        return it != task.m_gnbFullReset.end() && it->second.wireAcked;
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? -1 : static_cast<int>(it->second.phase);
     }
-    static size_t gnbFullResetTargets(NgapTask &task, int amfId)
+    static bool gnbResetWireAcked(NgapTask &task, int amfId)
     {
-        auto it = task.m_gnbFullReset.find(amfId);
-        return it == task.m_gnbFullReset.end() ? 0 : it->second.targets.size();
+        auto it = task.m_gnbReset.find(amfId);
+        return it != task.m_gnbReset.end() && it->second.wireAcked;
     }
-    static size_t gnbFullResetSettled(NgapTask &task, int amfId)
+    static uint64_t gnbResetToken(NgapTask &task, int amfId)
     {
-        auto it = task.m_gnbFullReset.find(amfId);
-        return it == task.m_gnbFullReset.end() ? 0 : it->second.localSettled.size();
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? 0 : it->second.token;
+    }
+    static int gnbResetGeneration(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? -1 : it->second.generation;
+    }
+    static size_t gnbResetTargets(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? 0 : it->second.targetEpochs.size();
+    }
+    static bool gnbResetTargetsOnly(NgapTask &task, int amfId, int ueId)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        return it != task.m_gnbReset.end() && it->second.targetEpochs.size() == 1 &&
+               it->second.targetEpochs.count(ueId) == 1;
+    }
+    static bool gnbResetTargetEpoch(NgapTask &task, int amfId, int ueId, uint64_t &epoch)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        if (it == task.m_gnbReset.end())
+            return false;
+        auto target = it->second.targetEpochs.find(ueId);
+        if (target == it->second.targetEpochs.end())
+            return false;
+        epoch = target->second;
+        return true;
+    }
+    static size_t gnbResetSettled(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? 0 : it->second.localSettled.size();
+    }
+    static size_t gnbResetRequestSize(NgapTask &task, int amfId)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? 0 : it->second.request.size();
+    }
+    static bool gnbResetRequestItem(NgapTask &task, int amfId, size_t index, bool &hasAmf, int64_t &amf, bool &hasRan,
+                                    int64_t &ran)
+    {
+        auto it = task.m_gnbReset.find(amfId);
+        if (it == task.m_gnbReset.end() || index >= it->second.request.size())
+            return false;
+        const auto &item = it->second.request[index];
+        hasAmf = item.hasAmf;
+        amf = item.amf;
+        hasRan = item.hasRan;
+        ran = item.ran;
+        return true;
     }
     static bool admissionFrozen(NgapTask &task, int amfId) { return task.isAmfAdmissionFrozen(amfId); }
-    static int gnbFullResetTimerId(NgapTask &task, int amfId)
+    static int gnbResetTimerId(NgapTask &task, int amfId)
     {
-        auto it = task.m_gnbFullReset.find(amfId);
-        return it == task.m_gnbFullReset.end() ? 0 : it->second.timerId;
+        auto it = task.m_gnbReset.find(amfId);
+        return it == task.m_gnbReset.end() ? 0 : it->second.timerId;
     }
-    static void clearGnbReset(NgapTask &task, int amfId) { task.clearGnbFullResetForAmf(amfId); }
-    static void fireGnbResetTimeout(NgapTask &task, int amfId) { task.onGnbFullResetTimeout(amfId); }
+    static void clearGnbReset(NgapTask &task, int amfId) { task.clearGnbResetForAmf(amfId); }
+    static void fireGnbResetTimeout(NgapTask &task, int amfId) { task.onGnbResetTimeout(amfId); }
+    static void onOutboundSettledForTest(NgapTask &task, int ueId, int amfId, int generation, uint64_t token,
+                                         uint64_t epoch)
+    {
+        task.onGnbResetCleanupSettled(ueId, amfId, generation, token, epoch);
+    }
+    static uint64_t resetCleanupOutboundToken(NgapTask &task, int ueId)
+    {
+        auto it = task.m_resetCleanup.find(ueId);
+        return it == task.m_resetCleanup.end() ? 0 : it->second.outboundToken;
+    }
+    static bool hasResetCleanup(NgapTask &task, int ueId) { return task.m_resetCleanup.count(ueId) != 0; }
+    static bool hasResetCleanupTxn(NgapTask &task, int ueId, uint64_t txn)
+    {
+        auto it = task.m_resetCleanup.find(ueId);
+        return it != task.m_resetCleanup.end() && it->second.txn == txn;
+    }
+    static size_t resetWaiterCount(NgapTask &task, int ueId)
+    {
+        auto it = task.m_resetWaiters.find(ueId);
+        return it == task.m_resetWaiters.end() ? 0 : it->second.size();
+    }
+    static size_t pendingResetCount(NgapTask &task) { return task.m_pendingResets.size(); }
+    static bool hasPendingRelease(NgapTask &task, int ueId) { return task.m_pendingRelease.count(ueId) != 0; }
+    static bool pendingReleaseOutbound(NgapTask &task, int ueId, uint64_t &token, int &generation, bool &suppressed)
+    {
+        auto it = task.m_pendingRelease.find(ueId);
+        if (it == task.m_pendingRelease.end())
+            return false;
+        token = it->second.outboundResetToken;
+        generation = it->second.outboundGeneration;
+        suppressed = it->second.resetSuppressed;
+        return true;
+    }
+    static size_t amfTimerCount(NgapTask &task) { return task.m_amfTimers.size(); }
+
+    // Internal test-only entry to install an ordered multi-item Partial contract (production CLI only ever freezes a
+    // single selected target). The record is a real m_gnbReset Partial operation for the current generation; with no
+    // targets it settles on a valid wire ACK, so ACK-validation tests stay purely about the ordered contract.
+    static void injectPartialOpForTest(NgapTask &task, int amfId,
+                                       const std::vector<std::tuple<bool, int64_t, bool, int64_t>> &items)
+    {
+        auto *amf = task.findAmfContext(amfId);
+        if (amf == nullptr)
+            return;
+        NgapTask::GnbResetOp op;
+        op.token = ++task.m_nextResetToken;
+        op.kind = NgapTask::GnbResetOp::Kind::Partial;
+        op.generation = amf->generation;
+        op.phase = NgapTask::GnbResetOp::Phase::WaitingAck;
+        for (const auto &[hasAmf, amfUe, hasRan, ranUe] : items)
+            op.request.push_back(NgapTask::ResetEcho{hasAmf, amfUe, hasRan, ranUe});
+        task.m_gnbReset[amfId] = std::move(op);
+    }
     static NgapAmfContext *selectAmfForTest(NgapTask &task, int ueId, int32_t slice)
     {
         return task.selectAmf(ueId, slice, std::nullopt);
@@ -1157,6 +1264,63 @@ bool decodeSentNgReset(const NmGnbSctp &msg, bool &hasCause, bool &fullResetAll)
     return ok;
 }
 
+// Decode a gNB-emitted NG RESET and expose its ResetType shape (Full reset-all vs Partial ordered item list), keeping
+// each item's UE NGAP ID presence and value independent.
+struct SentReset
+{
+    bool hasCause{};
+    bool fullResetAll{};
+    bool partial{};
+    std::vector<AckId> items;
+};
+
+bool decodeSentNgResetShape(const NmGnbSctp &msg, SentReset &out)
+{
+    ngap_partial_reset_aper_length_fix();
+    out = SentReset{};
+    auto *pdu = ngap_encode::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, msg.buffer.data(), msg.buffer.size());
+    if (pdu == nullptr)
+        return false;
+    bool isReset = false;
+    if (pdu->present == ASN_NGAP_NGAP_PDU_PR_initiatingMessage &&
+        pdu->choice.initiatingMessage->procedureCode == ASN_NGAP_ProcedureCode_id_NGReset &&
+        pdu->choice.initiatingMessage->value.present == ASN_NGAP_InitiatingMessage__value_PR_NGReset)
+    {
+        auto &reset = pdu->choice.initiatingMessage->value.choice.NGReset;
+        out.hasCause = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_Cause) != nullptr;
+        auto *rt = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_ResetType);
+        if (rt != nullptr)
+        {
+            if (rt->ResetType.present == ASN_NGAP_ResetType_PR_nG_Interface &&
+                rt->ResetType.choice.nG_Interface == ASN_NGAP_ResetAll_reset_all)
+                out.fullResetAll = true;
+            else if (rt->ResetType.present == ASN_NGAP_ResetType_PR_partOfNG_Interface &&
+                     rt->ResetType.choice.partOfNG_Interface != nullptr)
+            {
+                out.partial = true;
+                asn::ForeachItem(*rt->ResetType.choice.partOfNG_Interface,
+                                 [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
+                                     AckId a{};
+                                     if (item.aMF_UE_NGAP_ID != nullptr)
+                                     {
+                                         a.hasAmf = true;
+                                         a.amf = asn::GetSigned64(*item.aMF_UE_NGAP_ID);
+                                     }
+                                     if (item.rAN_UE_NGAP_ID != nullptr)
+                                     {
+                                         a.hasRan = true;
+                                         a.ran = static_cast<int64_t>(*item.rAN_UE_NGAP_ID);
+                                     }
+                                     out.items.push_back(a);
+                                 });
+            }
+        }
+        isReset = out.hasCause && (out.fullResetAll || out.partial);
+    }
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    return isReset;
+}
+
 // Distinguishes the three possible Full NG Reset Acknowledge list shapes so a test can prove the gNB treats
 // "list IE absent" / "list IE present but empty" as a valid Full ACK and a present non-empty list as invalid.
 enum class AckList
@@ -1204,9 +1368,68 @@ std::unique_ptr<NmGnbSctp> makeResetAckMessage(int clientId, int generation, Ack
     return msg;
 }
 
+// Build an NG Reset Acknowledge with an arbitrary ordered list (presence/value per item kept independent). With
+// includeList=false the optional list IE is omitted entirely; includeList=true with an empty vector yields a
+// present-empty IE; an item with neither ID set yields a legal empty item (both optional fields absent).
+std::unique_ptr<NmGnbSctp> makeResetAckItemsMessage(int clientId, int generation, const std::vector<ResetId> &items,
+                                                   bool includeList = true, int stream = 0)
+{
+    ngap_partial_reset_aper_length_fix();
+    std::vector<ASN_NGAP_NGResetAcknowledgeIEs *> ies;
+    if (includeList)
+    {
+        auto *ie = asn::New<ASN_NGAP_NGResetAcknowledgeIEs>();
+        ie->id = ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList;
+        ie->criticality = ASN_NGAP_Criticality_ignore;
+        ie->value.present = ASN_NGAP_NGResetAcknowledgeIEs__value_PR_UE_associatedLogicalNG_connectionList;
+        for (const auto &id : items)
+        {
+            auto *item = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionItem_t>();
+            if (id.hasAmf)
+            {
+                item->aMF_UE_NGAP_ID = asn::New<ASN_NGAP_AMF_UE_NGAP_ID_t>();
+                asn::SetSigned64(id.amf, *item->aMF_UE_NGAP_ID);
+            }
+            if (id.hasRan)
+            {
+                item->rAN_UE_NGAP_ID = asn::New<ASN_NGAP_RAN_UE_NGAP_ID_t>();
+                *item->rAN_UE_NGAP_ID = static_cast<unsigned long>(id.ran);
+            }
+            asn::SequenceAdd(ie->value.choice.UE_associatedLogicalNG_connectionList, item);
+        }
+        ies.push_back(ie);
+    }
+    auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_NGResetAcknowledge>(ies);
+    auto res = asn_encode_to_new_buffer(nullptr, ATS_ALIGNED_BASIC_PER, &asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    asn::Free(asn_DEF_ASN_NGAP_NGAP_PDU, pdu);
+    REQUIRE(res.buffer != nullptr);
+    REQUIRE(res.result.encoded > 0);
+    const size_t len = static_cast<size_t>(res.result.encoded);
+    auto *buf = new uint8_t[len];
+    std::memcpy(buf, res.buffer, len);
+    free(res.buffer);
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::RECEIVE_MESSAGE);
+    msg->clientId = clientId;
+    msg->generation = generation;
+    msg->stream = static_cast<uint16_t>(stream);
+    msg->buffer = UniqueBuffer{buf, len};
+    return msg;
+}
+
+// Stand-in CLI response sink: collects NwCliSendResponse messages pushed by replyCli, so tests can read the exact
+// text/error flag without a CLI server.
+class CliSinkTask : public NtsTask
+{
+  protected:
+    void onStart() override {}
+    void onLoop() override {}
+    void onQuit() override {}
+};
+
 // Real NgapTask with SCTP/RRC/GTP task sinks; the AMF context is READY on association 100 (generation 1).
 class NgapResetFixture
 {
+    FakeClock fakeClock;
     LogBase log{""};
     GnbConfig config{};
     TaskBase base{&config, &log};
@@ -1215,6 +1438,7 @@ class NgapResetFixture
     static qos::Tick clock() { return 1000; }
     GtpTask gtp{&base, clock};
     NgapTask ngap{&base};
+    CliSinkTask cliSink;
 
   public:
     static constexpr int kAmf = 100;
@@ -1233,6 +1457,7 @@ class NgapResetFixture
         base.rrcTask = &rrc;
         base.gtpTask = &gtp;
         base.ngapTask = &ngap;
+        base.cliCallbackTask = &cliSink;
         amf = NgapContextProbe::addAmfId(ngap, kAmf);
         amf->state = EAmfState::CONNECTED;
         amf->ngapReady = true;
@@ -1244,6 +1469,15 @@ class NgapResetFixture
         NtsTaskDriver::quit(gtp);
         NtsTaskDriver::quit(rrc);
         NtsTaskDriver::quit(sctp);
+        NtsTaskDriver::quit(cliSink);
+    }
+    std::unique_ptr<app::NwCliSendResponse> takeCli()
+    {
+        auto m = NtsTaskDriver::take(cliSink);
+        if (!m)
+            return nullptr;
+        auto *r = dynamic_cast<app::NwCliSendResponse *>(m.release());
+        return std::unique_ptr<app::NwCliSendResponse>(r);
     }
 
     void addUe(int ctxId, int64_t ran, int64_t amfId, uint64_t epoch, int assoc = kAmf)
@@ -1331,11 +1565,20 @@ class NgapResetFixture
     }
     bool hasPendingData(int ueId) { return NgapContextProbe::hasPendingData(ngap, ueId); }
 
-    // --- gNB-initiated Full Reset driving helpers (through the real NGAP dispatch) ---
+    // --- gNB-initiated Full/Partial Reset driving helpers (through the real NGAP dispatch) ---
     void triggerGnbReset(int amfId = kAmf)
     {
         auto m = std::make_unique<NmGnbNgapMgmt>(NmGnbNgapMgmt::FULL_RESET_REQUEST);
         m->amfId = amfId;
+        REQUIRE(ngap.push(std::move(m)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    void triggerGnbPartialReset(int64_t ran, int64_t amfUeId, int amfId = kAmf)
+    {
+        auto m = std::make_unique<NmGnbNgapMgmt>(NmGnbNgapMgmt::PARTIAL_RESET_REQUEST);
+        m->amfId = amfId;
+        m->ranUeNgapId = ran;
+        m->amfUeNgapId = amfUeId;
         REQUIRE(ngap.push(std::move(m)));
         REQUIRE(NtsTaskDriver::runOnce(ngap));
     }
@@ -1344,19 +1587,73 @@ class NgapResetFixture
         REQUIRE(ngap.push(makeResetAckMessage(kAmf, generation < 0 ? amf->generation : generation, list)));
         REQUIRE(NtsTaskDriver::runOnce(ngap));
     }
-    bool hasGnbReset(int amfId = kAmf) { return NgapContextProbe::hasGnbFullReset(ngap, amfId); }
-    int gnbResetPhase(int amfId = kAmf) { return NgapContextProbe::gnbFullResetPhase(ngap, amfId); }
-    bool gnbResetWireAcked(int amfId = kAmf) { return NgapContextProbe::gnbFullResetWireAcked(ngap, amfId); }
-    size_t gnbResetTargets(int amfId = kAmf) { return NgapContextProbe::gnbFullResetTargets(ngap, amfId); }
-    size_t gnbResetSettled(int amfId = kAmf) { return NgapContextProbe::gnbFullResetSettled(ngap, amfId); }
+    // Build any NG Reset Acknowledge shape: includeList=false omits the list IE entirely (Full strict), otherwise the
+    // ordered items (which may be empty for present-empty, or contain empty items with neither ID) are encoded as-is.
+    void deliverAckItems(const std::vector<ResetId> &items, bool includeList = true, int generation = -1,
+                         int stream = 0)
+    {
+        REQUIRE(ngap.push(makeResetAckItemsMessage(kAmf, generation < 0 ? amf->generation : generation, items,
+                                                   includeList, stream)));
+        REQUIRE(NtsTaskDriver::runOnce(ngap));
+    }
+    bool hasGnbReset(int amfId = kAmf) { return NgapContextProbe::hasGnbReset(ngap, amfId); }
+    int gnbResetKind(int amfId = kAmf) { return NgapContextProbe::gnbResetKind(ngap, amfId); }
+    int gnbResetPhase(int amfId = kAmf) { return NgapContextProbe::gnbResetPhase(ngap, amfId); }
+    bool gnbResetWireAcked(int amfId = kAmf) { return NgapContextProbe::gnbResetWireAcked(ngap, amfId); }
+    uint64_t gnbResetToken(int amfId = kAmf) { return NgapContextProbe::gnbResetToken(ngap, amfId); }
+    int gnbResetGeneration(int amfId = kAmf) { return NgapContextProbe::gnbResetGeneration(ngap, amfId); }
+    size_t gnbResetTargets(int amfId = kAmf) { return NgapContextProbe::gnbResetTargets(ngap, amfId); }
+    bool gnbResetTargetsOnly(int ueId, int amfId = kAmf)
+    {
+        return NgapContextProbe::gnbResetTargetsOnly(ngap, amfId, ueId);
+    }
+    bool gnbResetTargetEpoch(int ueId, uint64_t &epoch, int amfId = kAmf)
+    {
+        return NgapContextProbe::gnbResetTargetEpoch(ngap, amfId, ueId, epoch);
+    }
+    size_t gnbResetSettled(int amfId = kAmf) { return NgapContextProbe::gnbResetSettled(ngap, amfId); }
+    size_t gnbResetRequestSize(int amfId = kAmf) { return NgapContextProbe::gnbResetRequestSize(ngap, amfId); }
+    bool gnbResetRequestItem(size_t index, bool &hasAmf, int64_t &amf, bool &hasRan, int64_t &ran, int amfId = kAmf)
+    {
+        return NgapContextProbe::gnbResetRequestItem(ngap, amfId, index, hasAmf, amf, hasRan, ran);
+    }
     bool admissionFrozen(int amfId = kAmf) { return NgapContextProbe::admissionFrozen(ngap, amfId); }
     void fireGnbResetTimeout(int amfId = kAmf) { NgapContextProbe::fireGnbResetTimeout(ngap, amfId); }
-    int gnbResetTimerId(int amfId = kAmf) { return NgapContextProbe::gnbFullResetTimerId(ngap, amfId); }
+    int gnbResetTimerId(int amfId = kAmf) { return NgapContextProbe::gnbResetTimerId(ngap, amfId); }
     void clearGnbReset(int amfId = kAmf) { NgapContextProbe::clearGnbReset(ngap, amfId); }
+    bool hasResetCleanup(int ue) { return NgapContextProbe::hasResetCleanup(ngap, ue); }
+    uint64_t resetCleanupOutboundToken(int ue) { return NgapContextProbe::resetCleanupOutboundToken(ngap, ue); }
+    bool hasResetCleanupTxn(int ue, uint64_t txn) { return NgapContextProbe::hasResetCleanupTxn(ngap, ue, txn); }
+    size_t resetWaiterCount(int ue) { return NgapContextProbe::resetWaiterCount(ngap, ue); }
+    size_t pendingResetCount() { return NgapContextProbe::pendingResetCount(ngap); }
+    bool hasPendingRelease(int ue) { return NgapContextProbe::hasPendingRelease(ngap, ue); }
+    bool pendingReleaseOutbound(int ue, uint64_t &token, int &generation, bool &suppressed)
+    {
+        return NgapContextProbe::pendingReleaseOutbound(ngap, ue, token, generation, suppressed);
+    }
+    size_t amfTimerCount() { return NgapContextProbe::amfTimerCount(ngap); }
+    void injectPartialOp(const std::vector<std::tuple<bool, int64_t, bool, int64_t>> &items, int amfId = kAmf)
+    {
+        NgapContextProbe::injectPartialOpForTest(ngap, amfId, items);
+    }
+    void callGnbSettled(int ueId, int amfId, int generation, uint64_t token, uint64_t epoch)
+    {
+        NgapContextProbe::onOutboundSettledForTest(ngap, ueId, amfId, generation, token, epoch);
+    }
+    void routeCliThroughHandler(std::unique_ptr<app::GnbCliCommand> cmd, const InetAddress &address)
+    {
+        GnbCmdHandler handler(&base);
+        NmGnbCliCommand msg(std::move(cmd), address);
+        handler.handleCmd(msg);
+    }
+    void advance(int64_t ms) { fakeClock.advance(ms); }
+    bool step() { return NtsTaskDriver::runOnce(ngap); }
+    int64_t nextTimerIn() { return NtsTaskDriver::nextTimerIn(ngap); }
     NgapAmfContext *selectAmf(int ueId, int32_t slice = -1)
     {
         return NgapContextProbe::selectAmfForTest(ngap, ueId, slice);
     }
+    NgapTask &accessNgapTask() { return ngap; }
 };
 
 } // namespace
@@ -1877,7 +2174,7 @@ TEST_CASE("nr/gnb/ngap: FULL-06 full reset without mandatory Cause is ignored, n
 // ===== gNB-initiated Full NG Reset (GNB-RESET-01..06) =====================================================
 // All of these drive the REAL production NGAP dispatch: the management event is pushed onto the NgapTask FIFO and
 // handled by onLoop(); the emitted NG RESET and the peer's NGResetAcknowledge are encoded/decoded with the real APER
-// codec. Phase values: 0 = WaitingAck, 1 = Completed, 2 = Unconfirmed (see NgapTask::GnbFullResetOp::Phase).
+// codec. Phase values: 0 = WaitingAck, 1 = Completed, 2 = Unconfirmed (see NgapTask::GnbResetOp::Phase).
 
 TEST_CASE("nr/gnb/ngap: GNB-RESET-01 management entry emits a legal Full NG Reset and rejects unauthorized triggers")
 {
@@ -2051,7 +2348,10 @@ TEST_CASE("nr/gnb/ngap: GNB-RESET-03 single request per attempt and late/duplica
         f.deliverFullResetAck(AckList::PresentItem); // present non-empty list = Partial ACK, invalid for Full
         CHECK_FALSE(f.gnbResetWireAcked());
         CHECK(f.gnbResetPhase() == 0);
-        f.deliverFullResetAck(AckList::PresentEmpty); // present-empty list carries no targets -> valid Full ACK
+        f.deliverFullResetAck(AckList::PresentEmpty); // present-empty list IE is ALSO invalid: Full requires absent
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0);
+        f.deliverFullResetAck(AckList::Absent); // truly absent list IE settles the Full operation
         CHECK(f.gnbResetWireAcked());
     }
 
@@ -2185,11 +2485,11 @@ TEST_CASE("nr/gnb/ngap: GNB-RESET-05 two old UEs with in-flight transactions are
     CHECK(f.selectAmf(999) == f.amf); // recovery reopens admission on the same association
 }
 
-TEST_CASE("nr/gnb/ngap: GNB-RESET-06 Full ACK list absent vs present-empty accepted, present-item rejected; inbound intact")
+TEST_CASE("nr/gnb/ngap: GNB-RESET-06 Full ACK requires the list IE strictly absent; present shapes rejected; inbound intact")
 {
-    SUBCASE("absent and present-empty Full ACK both settle; present non-empty is rejected")
+    SUBCASE("present-empty and present-item Full ACK are both rejected; absent settles")
     {
-        for (const AckList shape : {AckList::Absent, AckList::PresentEmpty})
+        for (const AckList shape : {AckList::PresentEmpty, AckList::PresentItem})
         {
             CAPTURE(static_cast<int>(shape));
             NgapResetFixture f;
@@ -2202,22 +2502,11 @@ TEST_CASE("nr/gnb/ngap: GNB-RESET-06 Full ACK list absent vs present-empty accep
             f.deliverGtpAck(g->ueId, g->epoch, g->txn);
             f.deliverRrcAck(g->ueId, g->epoch, g->txn);
             f.deliverFullResetAck(shape);
+            CHECK_FALSE(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 0); // still WAITING: a bad ACK never settles or completes
+            f.deliverFullResetAck(AckList::Absent);
             CHECK(f.gnbResetWireAcked());
             CHECK(f.gnbResetPhase() == 1);
-        }
-        {
-            NgapResetFixture f;
-            f.addUe(1, 10, 301, 7);
-            f.triggerGnbReset();
-            REQUIRE(f.takeSctp());
-            REQUIRE(f.takeRrc());
-            auto g = f.takeGtpRelease();
-            REQUIRE(g);
-            f.deliverGtpAck(g->ueId, g->epoch, g->txn);
-            f.deliverRrcAck(g->ueId, g->epoch, g->txn);
-            f.deliverFullResetAck(AckList::PresentItem);
-            CHECK_FALSE(f.gnbResetWireAcked());
-            CHECK(f.gnbResetPhase() == 0);
         }
     }
 
@@ -2238,5 +2527,990 @@ TEST_CASE("nr/gnb/ngap: GNB-RESET-06 Full ACK list absent vs present-empty accep
         REQUIRE(echoed.size() == 1);
         CHECK(echoed[0].amf == 301);
         CHECK(echoed[0].ran == 10);
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-PARTIAL-01 legal request selects exactly one frozen target; rejections consume no quota")
+{
+    SUBCASE("accepted Partial freezes A only, sends the legal ordered request on stream 0, leaves B and admission free")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7); // A
+        f.addUe(2, 30, 302, 8); // B
+        f.seedContext(1);
+        f.seedRate(1);
+        f.seedPendingDataForUe(1, 77, 7);
+        f.seedPendingDataForUe(2, 78, 8); // only A may be frozen
+
+        f.triggerGnbPartialReset(10, 301);
+
+        CHECK(f.hasGnbReset());
+        CHECK(f.gnbResetKind() == 1); // Partial
+        CHECK(f.gnbResetPhase() == 0); // WaitingAck
+        CHECK(f.gnbResetGeneration() == 1);
+        CHECK(f.gnbResetTargets() == 1);
+        CHECK(f.gnbResetTargetsOnly(1));
+        uint64_t epoch = 0;
+        CHECK(f.gnbResetTargetEpoch(1, epoch));
+        CHECK(epoch == 7);
+        CHECK(f.gnbResetRequestSize() == 1);
+        bool hasAmf = false;
+        bool hasRan = false;
+        int64_t reqAmf = 0;
+        int64_t reqRan = 0;
+        REQUIRE(f.gnbResetRequestItem(0, hasAmf, reqAmf, hasRan, reqRan));
+        CHECK(hasAmf);
+        CHECK(reqAmf == 301);
+        CHECK(hasRan);
+        CHECK(reqRan == 10);
+
+        // Exactly one wire message: legal NG RESET (Cause + partOfNG-Interface) on non-UE stream 0, frozen item order.
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        CHECK(sent->clientId == NgapResetFixture::kAmf);
+        CHECK(sent->generation == 1);
+        CHECK(sent->stream == 0);
+        SentReset decoded;
+        REQUIRE(decodeSentNgResetShape(*sent, decoded));
+        CHECK(decoded.hasCause);
+        CHECK(decoded.partial);
+        CHECK_FALSE(decoded.fullResetAll);
+        REQUIRE(decoded.items.size() == 1);
+        CHECK(decoded.items[0].hasAmf);
+        CHECK(decoded.items[0].amf == 301);
+        CHECK(decoded.items[0].hasRan);
+        CHECK(decoded.items[0].ran == 10);
+
+        // Exactly A gets a reset-owned RRC + GTP cleanup; ownership is outbound (never the inbound waiter list).
+        auto rrcA = f.takeRrc();
+        REQUIRE(rrcA);
+        CHECK(rrcA->present == NmGnbNgapToRrc::AN_RELEASE);
+        CHECK(rrcA->ueId == 1);
+        CHECK(rrcA->radioEpoch == 7);
+        auto gtpA = f.takeGtpRelease();
+        REQUIRE(gtpA);
+        CHECK(gtpA->ueId == 1);
+        CHECK(gtpA->epoch == 7);
+        CHECK(gtpA->txn == rrcA->transaction);
+        CHECK(f.takeRrc() == nullptr);
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        CHECK(f.hasResetCleanup(1));
+        CHECK(f.resetCleanupOutboundToken(1) == f.gnbResetToken());
+        CHECK(f.resetWaiterCount(1) == 0);
+        CHECK(f.resetWaiterCount(2) == 0);
+        CHECK(f.pendingResetCount() == 0);
+
+        CHECK(f.hasUe(1));
+        CHECK(f.hasUe(2)); // B untouched
+        CHECK_FALSE(f.hasPendingContext(1));
+        CHECK_FALSE(f.hasPendingUeRate(1));
+        CHECK_FALSE(f.hasPendingData(1));
+        CHECK(f.hasPendingData(2)); // B's in-flight data transaction is not frozen
+
+        // Partial never freezes whole-association admission.
+        CHECK_FALSE(f.admissionFrozen());
+        CHECK(f.selectAmf(999) == f.amf);
+
+        // One bounded deadline arm is installed, no second wire message.
+        CHECK(f.gnbResetTimerId() != 0);
+        CHECK(f.amfTimerCount() == 1);
+        CHECK(f.takeSctp() == nullptr);
+
+        auto cli = f.takeCli();
+        REQUIRE(cli);
+        CHECK_FALSE(cli->isError);
+        CHECK(cli->output.find("gNB Partial Reset accepted") != std::string::npos);
+        CHECK(cli->output.find("partOfNG-Interface") != std::string::npos);
+    }
+
+    SUBCASE("pre-send rejections send nothing, clean nothing, consume no quota and never fall back to Full")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7); // A
+        f.addUe(7, 70, 307, 17);
+        CHECK(f.hasUe(7));
+
+        auto expectNothingSentOrCleaned = [&]() {
+            CHECK_FALSE(f.hasGnbReset());
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.takeGtpRelease() == std::nullopt);
+            CHECK_FALSE(f.hasResetCleanup(1));
+            CHECK(f.hasUe(1));
+            CHECK(f.takeCli() == nullptr);
+        };
+        auto expectLastCliError = [&]() {
+            std::unique_ptr<app::NwCliSendResponse> last;
+            while (auto r = f.takeCli())
+                last = std::move(r);
+            REQUIRE(last);
+            CHECK(last->isError);
+            CHECK(last->output.find("gNB Partial Reset rejected") != std::string::npos);
+        };
+
+        // Unknown AMF.
+        f.triggerGnbPartialReset(10, 301, 999);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+
+        // AMF exists but is not READY (ngapReady false, and separately CONNECTED false).
+        f.amf->ngapReady = false;
+        f.triggerGnbPartialReset(10, 301);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+        f.amf->ngapReady = true;
+        f.amf->state = EAmfState::NOT_CONNECTED;
+        f.triggerGnbPartialReset(10, 301);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+        f.amf->state = EAmfState::CONNECTED;
+
+        // Illegal UE NGAP ID values (outside the TS 38.413 §9.3.3.1 ranges / negative / non-numeric CLI).
+        const std::pair<int64_t, int64_t> badIds[] = {
+            {4294967296LL, 301},
+            {10, 1099511627776LL},
+            {-1, 301},
+            {10, -1},
+        };
+        for (const auto &[ran, amfId] : badIds)
+        {
+            f.triggerGnbPartialReset(ran, amfId);
+            expectLastCliError();
+            expectNothingSentOrCleaned();
+        }
+
+        // Missing / half / mismatched ID pair: no match, no fallback to Full.
+        f.triggerGnbPartialReset(11, 301);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+        f.triggerGnbPartialReset(10, 999);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+
+        // The pair exists only under another AMF association: scoped lookup never crosses owners.
+        auto *otherAmf = NgapContextProbe::addAmfId(f.accessNgapTask(), 200);
+        otherAmf->state = EAmfState::CONNECTED;
+        otherAmf->ngapReady = true;
+        otherAmf->generation = 1;
+        f.addUe(3, 50, 501, 9, 200);
+        f.triggerGnbPartialReset(50, 501);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+        CHECK(f.hasUe(3));
+
+        // Target exists but has no current radio epoch.
+        f.addUe(4, 60, 601, 0);
+        f.triggerGnbPartialReset(60, 601);
+        expectLastCliError();
+        expectNothingSentOrCleaned();
+        CHECK(f.hasUe(4));
+
+        // None of the pre-send rejections consumed the quota: the first legal request is still accepted.
+        f.triggerGnbPartialReset(10, 301);
+        CHECK(f.hasGnbReset());
+        CHECK(f.gnbResetKind() == 1);
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        SentReset decoded;
+        REQUIRE(decodeSentNgResetShape(*sent, decoded));
+        CHECK(decoded.partial);
+        REQUIRE(decoded.items.size() == 1);
+        CHECK(decoded.items[0].amf == 301);
+        CHECK(decoded.items[0].ran == 10);
+    }
+
+    SUBCASE("a second gNB-initiated request (Full or Partial) is rejected; one quota per transport attempt")
+    {
+        {
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbPartialReset(10, 301);
+            auto ok = f.takeCli();
+            REQUIRE(ok);
+            CHECK_FALSE(ok->isError);
+            REQUIRE(f.takeSctp());
+            REQUIRE(f.takeRrc());
+            REQUIRE(f.takeGtpRelease().has_value());
+
+            f.triggerGnbPartialReset(10, 301); // second Partial rejected
+            auto err = f.takeCli();
+            REQUIRE(err);
+            CHECK(err->isError);
+            CHECK(err->output.find("already recorded") != std::string::npos);
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.takeGtpRelease() == std::nullopt);
+            CHECK(f.gnbResetKind() == 1);
+            CHECK(f.gnbResetTargets() == 1);
+
+            f.triggerGnbReset(); // Full shares the same quota -> also rejected
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.gnbResetKind() == 1);
+            CHECK(f.gnbResetTargets() == 1);
+        }
+        {
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbReset(); // Full first
+            REQUIRE(f.takeSctp());
+            REQUIRE(f.takeRrc());
+            REQUIRE(f.takeGtpRelease().has_value());
+
+            f.triggerGnbPartialReset(10, 301); // Partial rejected while Full is recorded
+            CHECK(f.takeSctp() == nullptr);
+            CHECK(f.takeRrc() == nullptr);
+            CHECK(f.takeGtpRelease() == std::nullopt);
+            CHECK(f.gnbResetKind() == 0); // remains the Full operation
+            CHECK(f.gnbResetTargets() == 1);
+        }
+    }
+
+    SUBCASE("inbound Reset in progress rejects Partial with no side effects; after its ACK the operation is accepted")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.dispatchReset({ResetId{true, 302, true, 30}}); // inbound Partial for B
+        REQUIRE(f.takeRrc());
+        auto gb = f.takeGtpRelease();
+        REQUIRE(gb);
+        CHECK(f.pendingResetCount() == 1);
+
+        f.triggerGnbPartialReset(10, 301);
+        CHECK_FALSE(f.hasGnbReset());
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(f.takeRrc() == nullptr);
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        auto err = f.takeCli();
+        REQUIRE(err);
+        CHECK(err->isError);
+
+        f.deliverGtpAck(gb->ueId, gb->epoch, gb->txn); // inbound Acknowledge is emitted
+        auto ack = f.takeSctp();
+        REQUIRE(ack);
+        std::vector<AckId> echoed;
+        REQUIRE(decodeResetAck(*ack, echoed));
+        REQUIRE(echoed.size() == 1);
+        CHECK(echoed[0].amf == 302);
+        CHECK(f.pendingResetCount() == 0);
+
+        f.triggerGnbPartialReset(10, 301);
+        CHECK(f.hasGnbReset());
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        SentReset decoded;
+        REQUIRE(decodeSentNgResetShape(*sent, decoded));
+        CHECK(decoded.partial);
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-PARTIAL-02 strict ordered Partial ACK contract (presence/value/order/count/source)")
+{
+    SUBCASE("single target: missing/present-empty/extra/wrong-value/presence-drift/empty-item ACKs all rejected")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+
+        const std::vector<std::pair<const char *, std::pair<std::vector<ResetId>, bool>>> bad = {
+            {"missing list IE", {{}, false}},
+            {"present-empty list", {{}, true}},
+            {"extra duplicate item", {{ResetId{true, 301, true, 10}, ResetId{true, 301, true, 10}}, true}},
+            {"wrong RAN value", {{ResetId{true, 301, true, 11}}, true}},
+            {"wrong AMF value", {{ResetId{true, 302, true, 10}}, true}},
+            {"RAN-only presence", {{ResetId{false, 0, true, 10}}, true}},
+            {"AMF-only presence", {{ResetId{true, 301, false, 0}}, true}},
+            {"empty item", {{ResetId{false, 0, false, 0}}, true}},
+            {"other UE item", {{ResetId{true, 302, true, 30}}, true}},
+        };
+        for (const auto &[name, shape] : bad)
+        {
+            CAPTURE(name);
+            f.deliverAckItems(shape.first, shape.second);
+            CHECK_FALSE(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 0);
+            CHECK(f.hasGnbReset());
+        }
+
+        // Local retirement alone never completes either; a valid ACK afterwards does.
+        f.deliverGtpAck(1, 7, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction);
+        CHECK(f.gnbResetSettled() == 1);
+        CHECK(f.gnbResetPhase() == 0);
+        CHECK_FALSE(f.hasUe(1));
+
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+        CHECK(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 1);
+        CHECK(f.takeSctp() == nullptr); // processing an ACK emits nothing on the wire
+    }
+
+    SUBCASE("multi-item ordered contract (internal test entry): exact echo accepted; reorder/count/presence drift rejected")
+    {
+        using Item = std::tuple<bool, int64_t, bool, int64_t>;
+        const std::vector<Item> contract = {
+            Item{true, 777, false, 0},  // A: AMF-only item 0 (real context: ran 4242, amf 777)
+            Item{true, 301, true, 10},  // C: dual item 1 (real context: ran 10, amf 301)
+            Item{false, 0, true, 4242}, // same A named again: RAN-only item 2
+        };
+        const std::vector<ResetId> exact = {
+            ResetId{true, 777, false, 0},
+            ResetId{true, 301, true, 10},
+            ResetId{false, 0, true, 4242},
+        };
+        auto seedRealUes = [](NgapResetFixture &f) {
+            f.addUe(1, 4242, 777, 7); // A (in the contract)
+            f.addUe(2, 30, 302, 8);   // B (not in the contract)
+            f.addUe(3, 10, 301, 9);   // C (in the contract)
+        };
+
+        {
+            NgapResetFixture f;
+            seedRealUes(f);
+            f.injectPartialOp(contract);
+            f.deliverAckItems(exact, true);
+            CHECK(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 1);
+        }
+
+        const std::vector<std::pair<const char *, std::vector<ResetId>>> bad = {
+            {"swapped order",
+             {ResetId{true, 301, true, 10}, ResetId{true, 777, false, 0}, ResetId{false, 0, true, 4242}}},
+            {"short list", {ResetId{true, 777, false, 0}, ResetId{true, 301, true, 10}}},
+            {"extra item",
+             {ResetId{true, 777, false, 0}, ResetId{true, 301, true, 10}, ResetId{false, 0, true, 4242},
+              ResetId{true, 1, true, 1}}},
+            {"item 0 presence drift (adds RAN)",
+             {ResetId{true, 777, true, 5}, ResetId{true, 301, true, 10}, ResetId{false, 0, true, 4242}}},
+            {"item 2 presence drift (AMF instead of RAN)",
+             {ResetId{true, 777, false, 0}, ResetId{true, 301, true, 10}, ResetId{true, 4242, false, 0}}},
+            {"item 1 value drift",
+             {ResetId{true, 777, false, 0}, ResetId{true, 301, true, 11}, ResetId{false, 0, true, 4242}}},
+        };
+        for (const auto &[name, items] : bad)
+        {
+            CAPTURE(name);
+            NgapResetFixture f;
+            seedRealUes(f);
+            f.injectPartialOp(contract);
+            f.deliverAckItems(items, true);
+            CHECK_FALSE(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 0);
+            f.deliverAckItems(exact, true);
+            CHECK(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 1);
+        }
+    }
+
+    SUBCASE("unbound generation-0 ACK, stale generation ACK and off-stream ACK never settle the operation")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true, /*generation=*/0);
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0);
+        CHECK(f.takeSctp() == nullptr); // dropped before dispatch: no wire response either
+
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true, /*generation=*/2);
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0);
+        CHECK(f.takeSctp() == nullptr);
+
+        // A non-UE message on stream != 0 is a protocol violation: rejected with Error Indication, never an ACK.
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true, /*generation=*/1, /*stream=*/1);
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 0);
+        auto errInd = f.takeSctp();
+        REQUIRE(errInd);
+        CHECK(errInd->stream == 0);
+
+        f.deliverGtpAck(1, 7, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction);
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true); // real current stream-0 ACK
+        CHECK(f.gnbResetWireAcked());
+        CHECK(f.gnbResetPhase() == 1);
+
+        // Duplicate ACK after completion changes nothing and emits nothing.
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+        CHECK(f.gnbResetPhase() == 1);
+        CHECK(f.takeSctp() == nullptr);
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-PARTIAL-03 ownership/epoch settlement, release adoption and real timer deadline")
+{
+    SUBCASE("stale/forged settlement is rejected; an old cleanup never deletes a newer same-id context")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+        const uint64_t token = f.gnbResetToken();
+
+        // Wrong epoch / wrong txn on the genuine transactions.
+        f.deliverRrcAck(1, 6, r->transaction);
+        f.deliverGtpAck(1, 6, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction + 99);
+        f.deliverGtpAck(1, 7, g->txn + 99);
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.hasUe(1));
+        CHECK(f.gnbResetPhase() == 0);
+
+        // Forged settlement callbacks: wrong token, wrong generation, wrong epoch, wrong UE, wrong AMF.
+        f.callGnbSettled(1, 100, 1, token + 1, 7);
+        f.callGnbSettled(1, 100, 2, token, 7);
+        f.callGnbSettled(1, 100, 1, token, 6);
+        f.callGnbSettled(2, 100, 1, token, 7);
+        f.callGnbSettled(1, 200, 1, token, 7);
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.gnbResetPhase() == 0);
+
+        // A newer context reuses UE id 1 with a new epoch while the old cleanup is still in flight.
+        NgapContextProbe::delUe(f.accessNgapTask(), 1);
+        f.addUe(1, 11, 302, 9);
+        CHECK(f.hasUe(1));
+
+        f.deliverGtpAck(1, 7, g->txn); // old-epoch GTP ack: must not delete the epoch-9 context
+        CHECK(f.hasUe(1));
+        CHECK(NgapContextProbe::byId(f.accessNgapTask(), 1)->radioEpoch == 9);
+        CHECK(f.gnbResetSettled() == 0);
+        f.deliverRrcAck(1, 7, r->transaction); // old-epoch RRC ack completes the old frozen cleanup only
+        CHECK(f.gnbResetSettled() == 1);
+        CHECK(f.hasUe(1)); // newer context still alive
+        CHECK(f.gnbResetPhase() == 0); // awaiting the wire ACK
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+        CHECK(f.gnbResetPhase() == 1);
+    }
+
+    SUBCASE("an in-progress normal Context Release is adopted: one cleanup, no Release Complete, settled outbound")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        const uint64_t releaseToken = f.beginNormalRelease(1);
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+        CHECK(releaseToken == r->transaction);
+
+        f.triggerGnbPartialReset(10, 301);
+        CHECK(f.takeSctp() != nullptr); // the Partial NG RESET itself
+        CHECK(f.takeRrc() == nullptr);  // no second RRC cleanup
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        uint64_t outToken = 0;
+        int outGen = -1;
+        bool suppressed = false;
+        REQUIRE(f.pendingReleaseOutbound(1, outToken, outGen, suppressed));
+        CHECK(suppressed);
+        CHECK(outToken == f.gnbResetToken());
+        CHECK(outGen == 1);
+
+        f.deliverRrcAck(1, 7, releaseToken);
+        CHECK(f.hasUe(1));
+        f.deliverGtpAck(1, 7, releaseToken);
+        CHECK_FALSE(f.hasUe(1));
+        CHECK(f.takeSctp() == nullptr); // reset-suppressed release emits no UE Context Release Complete
+        CHECK(f.gnbResetSettled() == 1);
+        CHECK_FALSE(f.hasResetCleanup(1));
+        CHECK(f.gnbResetPhase() == 0); // still needs the wire Partial ACK
+
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+        CHECK(f.gnbResetPhase() == 1);
+        CHECK(f.takeSctp() == nullptr);
+    }
+
+    SUBCASE("valid wire ACK first never completes before BOTH local RRC and GTP retirement (either order)")
+    {
+        for (int order = 0; order < 2; ++order)
+        {
+            CAPTURE(order);
+            NgapResetFixture f;
+            f.addUe(1, 10, 301, 7);
+            f.triggerGnbPartialReset(10, 301);
+            REQUIRE(f.takeSctp());
+            auto r = f.takeRrc();
+            REQUIRE(r);
+            auto g = f.takeGtpRelease();
+            REQUIRE(g);
+
+            f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+            CHECK(f.gnbResetWireAcked());
+            CHECK(f.gnbResetPhase() == 0); // WAITING: local retirement not done yet
+            CHECK(f.gnbResetSettled() == 0);
+
+            if (order == 0)
+            {
+                f.deliverRrcAck(1, 7, r->transaction);
+                CHECK(f.gnbResetPhase() == 0);
+                CHECK(f.gnbResetSettled() == 0);
+                CHECK(f.hasUe(1));
+                f.deliverGtpAck(1, 7, g->txn);
+            }
+            else
+            {
+                f.deliverGtpAck(1, 7, g->txn);
+                CHECK_FALSE(f.hasUe(1)); // NG context truly removed at GTP retirement
+                CHECK(f.gnbResetSettled() == 0);
+                CHECK(f.gnbResetPhase() == 0);
+                f.deliverRrcAck(1, 7, r->transaction);
+            }
+            CHECK(f.gnbResetSettled() == 1);
+            CHECK(f.hasUe(1) == false);
+            CHECK(f.gnbResetPhase() == 1);
+            CHECK(f.amfTimerCount() == 0); // deadline arm cancelled on completion
+            CHECK(f.takeSctp() == nullptr);
+        }
+    }
+
+    SUBCASE("the deadline is armed/dispatched through the real task timer path with a controllable clock")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+        CHECK(f.gnbResetTimerId() != 0);
+        CHECK(f.amfTimerCount() == 1);
+        CHECK(f.nextTimerIn() == 5000);
+
+        f.advance(4999);
+        CHECK_FALSE(f.step()); // not due: nothing dispatched, operation still WAITING
+        CHECK(f.gnbResetPhase() == 0);
+        CHECK_FALSE(f.gnbResetWireAcked());
+
+        f.advance(1);
+        CHECK_FALSE(f.step()); // deadline boundary is still armed (strictly elapsed needed)
+        CHECK(f.gnbResetPhase() == 0);
+
+        f.advance(1);
+        REQUIRE(f.step()); // real TIMER_EXPIRED dispatch -> onGnbResetTimeout
+        CHECK(f.gnbResetPhase() == 2); // terminal UNCONFIRMED
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetTimerId() == 0);
+        CHECK(f.amfTimerCount() == 0);
+        CHECK(f.takeSctp() == nullptr); // no automatic resend
+        CHECK_FALSE(f.admissionFrozen()); // Partial never freezes whole-association admission
+        CHECK(f.selectAmf(999) == f.amf);
+
+        // Late ACK cannot resurrect the terminal operation.
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK_FALSE(f.gnbResetWireAcked());
+
+        // Late cleanup acknowledgements still retire the old context, but never become a recovery claim.
+        f.deliverGtpAck(1, 7, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction);
+        CHECK_FALSE(f.hasUe(1));
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK(f.takeSctp() == nullptr);
+        CHECK_FALSE(f.admissionFrozen());
+    }
+
+    SUBCASE("a terminal Unconfirmed record keeps the quota for this attempt; a new attempt gets a fresh quota")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7); // A
+        f.addUe(2, 30, 302, 8); // B (new-attempt target)
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        REQUIRE(f.takeRrc());
+        REQUIRE(f.takeGtpRelease().has_value());
+        f.advance(5001);
+        REQUIRE(f.step());
+        CHECK(f.gnbResetPhase() == 2); // terminal UNCONFIRMED
+
+        // Same attempt: the terminal record still occupies the shared single quota.
+        f.triggerGnbPartialReset(30, 302);
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(f.takeRrc() == nullptr);
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK(f.gnbResetTargetsOnly(1));
+
+        // A real new association attempt retires the old record/timer and provides its own quota.
+        f.clearGnbReset();
+        f.setGeneration(2);
+        f.triggerGnbPartialReset(30, 302);
+        CHECK(f.hasGnbReset());
+        CHECK(f.gnbResetGeneration() == 2);
+        CHECK(f.gnbResetPhase() == 0);
+        CHECK(f.gnbResetTargetsOnly(2));
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        CHECK(sent->generation == 2);
+        SentReset decoded;
+        REQUIRE(decodeSentNgResetShape(*sent, decoded));
+        CHECK(decoded.partial);
+        REQUIRE(decoded.items.size() == 1);
+        CHECK(decoded.items[0].amf == 302);
+        CHECK(decoded.items[0].ran == 30);
+    }
+
+    SUBCASE("attempt retirement clears the operation and its deadline arm; in-flight cleanup still finishes cleanly")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+        CHECK(f.amfTimerCount() == 1);
+
+        f.clearGnbReset();
+        CHECK_FALSE(f.hasGnbReset());
+        CHECK(f.amfTimerCount() == 0);
+
+        f.deliverGtpAck(1, 7, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction);
+        CHECK_FALSE(f.hasUe(1));
+        CHECK(f.takeSctp() == nullptr);
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-PARTIAL-04 a crossed inbound NG Reset cancels the outbound operation conservatively")
+{
+    SUBCASE("inbound Partial for B: outbound Partial for A becomes terminal UNCONFIRMED; inbound gets its own ACK")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7); // A
+        f.addUe(2, 30, 302, 8); // B
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto rA = f.takeRrc();
+        REQUIRE(rA);
+        auto gA = f.takeGtpRelease();
+        REQUIRE(gA);
+
+        f.dispatchReset({ResetId{true, 302, true, 30}}); // inbound Partial for B
+        CHECK(f.gnbResetPhase() == 2); // outbound terminal UNCONFIRMED: no false success
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.amfTimerCount() == 0); // outbound deadline cancelled
+        CHECK(f.pendingResetCount() == 1);
+        auto rB = f.takeRrc();
+        REQUIRE(rB);
+        CHECK(rB->ueId == 2);
+        auto gB = f.takeGtpRelease();
+        REQUIRE(gB);
+        CHECK(gB->ueId == 2);
+        CHECK(f.takeSctp() == nullptr); // inbound ACK still gated on B's NG retirement
+
+        f.deliverGtpAck(2, 8, gB->txn);
+        auto ack = f.takeSctp();
+        REQUIRE(ack);
+        CHECK(ack->generation == 1);
+        CHECK(ack->stream == 0);
+        std::vector<AckId> echoed;
+        REQUIRE(decodeResetAck(*ack, echoed));
+        REQUIRE(echoed.size() == 1);
+        CHECK(echoed[0].hasAmf);
+        CHECK(echoed[0].amf == 302);
+        CHECK(echoed[0].hasRan);
+        CHECK(echoed[0].ran == 30);
+        CHECK(f.pendingResetCount() == 0);
+        CHECK_FALSE(f.hasUe(2));
+        CHECK(f.hasUe(1));
+        f.deliverRrcAck(2, 8, rB->transaction);
+
+        // Outbound A's cleanup still finishes on real acks, but the operation stays terminal UNCONFIRMED.
+        f.deliverGtpAck(1, 7, gA->txn);
+        f.deliverRrcAck(1, 7, rA->transaction);
+        CHECK_FALSE(f.hasUe(1));
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.takeSctp() == nullptr); // no extra wire message of any kind
+        CHECK_FALSE(f.admissionFrozen());
+        CHECK(f.selectAmf(999) == f.amf);
+    }
+
+    SUBCASE("inbound Partial naming the same A: one cleanup is reused, inbound ACK comes from real NG retirement")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto rA = f.takeRrc();
+        REQUIRE(rA);
+        auto gA = f.takeGtpRelease();
+        REQUIRE(gA);
+
+        f.dispatchReset({ResetId{true, 301, true, 10}}); // inbound names A as well
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK(f.pendingResetCount() == 1);
+        CHECK(f.takeRrc() == nullptr); // no duplicate cleanup / no second teardown
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        CHECK(f.resetWaiterCount(1) == 1); // inbound waiter attaches to the existing outbound-owned cleanup
+        CHECK(f.takeSctp() == nullptr);    // no ACK before A's NG context is really removed
+
+        f.deliverGtpAck(1, 7, gA->txn);
+        auto ack = f.takeSctp();
+        REQUIRE(ack);
+        std::vector<AckId> echoed;
+        REQUIRE(decodeResetAck(*ack, echoed));
+        REQUIRE(echoed.size() == 1);
+        CHECK(echoed[0].amf == 301);
+        CHECK(echoed[0].ran == 10);
+        CHECK_FALSE(f.hasUe(1));
+        CHECK(f.hasUe(2));
+        CHECK(f.pendingResetCount() == 0);
+        CHECK(f.resetWaiterCount(1) == 0);
+
+        f.deliverRrcAck(1, 7, rA->transaction);
+        CHECK(f.gnbResetPhase() == 2); // outbound stays terminal UNCONFIRMED
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.takeSctp() == nullptr); // exactly one ACK total, no duplicate
+    }
+
+    SUBCASE("outbound Full crossed by inbound Partial keeps its admission freeze; inbound ACK still completes normally")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbReset(); // Full
+        REQUIRE(f.takeSctp());
+        auto r1 = f.takeRrc();
+        auto r2 = f.takeRrc();
+        REQUIRE(r1);
+        REQUIRE(r2);
+        auto g1 = f.takeGtpRelease();
+        auto g2 = f.takeGtpRelease();
+        REQUIRE(g1);
+        REQUIRE(g2);
+        std::unique_ptr<NmGnbNgapToRrc> rA = r1->ueId == 1 ? std::move(r1) : std::move(r2);
+        std::unique_ptr<NmGnbNgapToRrc> rB = r1 ? std::move(r1) : std::move(r2);
+        REQUIRE(rA);
+        REQUIRE(rB);
+        CHECK(rA->ueId == 1);
+        CHECK(rB->ueId == 2);
+        const NgapResetFixture::GtpRelease ga = g1->ueId == 1 ? *g1 : *g2;
+        const NgapResetFixture::GtpRelease gb = g1->ueId == 2 ? *g1 : *g2;
+        CHECK(ga.ueId == 1);
+        CHECK(gb.ueId == 2);
+
+        f.dispatchReset({ResetId{true, 301, true, 10}}); // inbound Partial names A only
+        CHECK(f.gnbResetKind() == 0);
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK(f.admissionFrozen()); // Full keeps the association-level admission freeze until a new attempt
+        CHECK(f.takeRrc() == nullptr);
+        CHECK(f.takeGtpRelease() == std::nullopt);
+        CHECK(f.takeSctp() == nullptr);
+
+        f.deliverGtpAck(1, 7, ga.txn);
+        auto ack = f.takeSctp();
+        REQUIRE(ack);
+        std::vector<AckId> echoed;
+        REQUIRE(decodeResetAck(*ack, echoed));
+        REQUIRE(echoed.size() == 1);
+        CHECK(echoed[0].amf == 301);
+        f.deliverRrcAck(1, 7, rA->transaction);
+        // The Full operation's remaining target B still retires on its real acks; no recovery is claimed.
+        f.deliverGtpAck(2, 8, gb.txn);
+        f.deliverRrcAck(2, 8, rB->transaction);
+        CHECK_FALSE(f.hasUe(1));
+        CHECK_FALSE(f.hasUe(2));
+        CHECK(f.gnbResetPhase() == 2);
+        CHECK(f.gnbResetSettled() == 0);
+        CHECK(f.admissionFrozen());
+        CHECK(f.selectAmf(999) == nullptr); // frozen Full association is never selected for new admission
+        CHECK(f.takeSctp() == nullptr);
+    }
+
+    SUBCASE("a malformed inbound NG Reset does not cancel a WAITING outbound operation")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        f.addUe(2, 30, 302, 8);
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+
+        // Missing mandatory Cause: ignored with an Error Indication; the outbound operation stays WAITING.
+        f.dispatchRaw(makeResetMessage(NgapResetFixture::kAmf, f.amf->generation,
+                                       {ResetId{true, 302, true, 30}}, /*fullInterface=*/false, /*includeCause=*/false));
+        CHECK(f.gnbResetPhase() == 0);
+        CHECK_FALSE(f.gnbResetWireAcked());
+        CHECK(f.pendingResetCount() == 0);
+        auto errInd = f.takeSctp();
+        REQUIRE(errInd); // protocol error reported, never a Reset Acknowledge
+        CHECK(f.hasUe(2));
+
+        // The still-WAITING operation completes normally on its valid ACK + local retirement.
+        f.deliverGtpAck(1, 7, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction);
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+        CHECK(f.gnbResetPhase() == 1);
+        CHECK(f.takeSctp() == nullptr);
+    }
+}
+
+TEST_CASE("nr/gnb/ngap: GNB-PARTIAL-CLI-01 parse, local-only command routing and status output")
+{
+    SUBCASE("gnb-partial-reset parses the exact dual-ID triple and rejects every malformed/out-of-range form")
+    {
+        std::string error;
+        std::string output;
+
+        auto cmd = app::ParseGnbCliCommand({"gnb-partial-reset", "100", "10", "301"}, error, output);
+        REQUIRE(cmd);
+        CHECK(cmd->present == app::GnbCliCommand::GNB_PARTIAL_RESET);
+        CHECK(cmd->amfId == 100);
+        CHECK(cmd->ranUeNgapId == 10);
+        CHECK(cmd->amfUeNgapId == 301);
+
+        auto maxCmd =
+            app::ParseGnbCliCommand({"gnb-partial-reset", "2147483647", "4294967295", "1099511627775"}, error, output);
+        REQUIRE(maxCmd);
+        CHECK(maxCmd->ranUeNgapId == 4294967295LL);
+        CHECK(maxCmd->amfUeNgapId == 1099511627775LL);
+
+        auto zeroCmd = app::ParseGnbCliCommand({"gnb-partial-reset", "1", "0", "0"}, error, output);
+        REQUIRE(zeroCmd); // 0 is a legal ASN.1 UE NGAP ID value; target lookup decides whether it exists
+        CHECK(zeroCmd->ranUeNgapId == 0);
+        CHECK(zeroCmd->amfUeNgapId == 0);
+
+        const std::vector<std::vector<std::string>> malformed = {
+            {"gnb-partial-reset"},
+            {"gnb-partial-reset", "100"},
+            {"gnb-partial-reset", "100", "10"},
+            {"gnb-partial-reset", "100", "10", "301", "1"},
+            {"gnb-partial-reset", "0", "10", "301"},
+            {"gnb-partial-reset", "-5", "10", "301"},
+            {"gnb-partial-reset", "100", "-1", "301"},
+            {"gnb-partial-reset", "100", "10", "-1"},
+            {"gnb-partial-reset", "100", "4294967296", "301"},
+            {"gnb-partial-reset", "100", "10", "1099511627776"},
+            {"gnb-partial-reset", "100", "abc", "301"},
+            {"gnb-partial-reset", "100", "10", "2d"},
+            {"gnb-partial-reset", "100", "0x10", "301"},
+        };
+        for (const auto &tokens : malformed)
+        {
+            error.clear();
+            output.clear();
+            auto bad = app::ParseGnbCliCommand(std::vector<std::string>(tokens), error, output);
+            CHECK(bad == nullptr);
+            CHECK((!error.empty() || !output.empty())); // either an error message or usage help is produced
+        }
+    }
+
+    SUBCASE("the command routes over the local NGAP task FIFO with exact fields; no pause path, no network request")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        const InetAddress cliAddress("127.0.0.1", 9000);
+        auto cmd = std::make_unique<app::GnbCliCommand>(app::GnbCliCommand::GNB_PARTIAL_RESET);
+        cmd->amfId = 100;
+        cmd->ranUeNgapId = 10;
+        cmd->amfUeNgapId = 301;
+        f.routeCliThroughHandler(std::move(cmd), cliAddress);
+
+        // Nothing happened synchronously: the handler only enqueued one NmGnbNgapMgmt for the NGAP task's own FIFO
+        // (the pause path other commands use would have dereferenced the unset gtp/rls/sctp task pointers).
+        CHECK_FALSE(f.hasGnbReset());
+        CHECK(f.takeSctp() == nullptr);
+        CHECK(f.takeCli() == nullptr);
+
+        REQUIRE(f.step()); // the NGAP task consumes that single event and sends the real request
+        CHECK(f.hasGnbReset());
+        CHECK(f.gnbResetKind() == 1);
+        CHECK(f.gnbResetRequestSize() == 1);
+        bool hasAmf = false;
+        bool hasRan = false;
+        int64_t reqAmf = 0;
+        int64_t reqRan = 0;
+        REQUIRE(f.gnbResetRequestItem(0, hasAmf, reqAmf, hasRan, reqRan));
+        CHECK(reqAmf == 301);
+        CHECK(reqRan == 10);
+        auto sent = f.takeSctp();
+        REQUIRE(sent);
+        SentReset decoded;
+        REQUIRE(decodeSentNgResetShape(*sent, decoded));
+        CHECK(decoded.partial);
+        REQUIRE(decoded.items.size() == 1);
+        CHECK(decoded.items[0].amf == 301);
+        CHECK(decoded.items[0].ran == 10);
+
+        auto reply = f.takeCli();
+        REQUIRE(reply);
+        CHECK_FALSE(reply->isError);
+        CHECK(reply->address == cliAddress);
+        CHECK(reply->output.find("gNB Partial Reset accepted") != std::string::npos);
+    }
+
+    SUBCASE("gnb-reset-status reports kind/phase/generation/wire-ack/local-settlement without mutating state")
+    {
+        NgapResetFixture f;
+        f.addUe(1, 10, 301, 7);
+        const InetAddress cliAddress("127.0.0.1", 9000);
+
+        auto runStatus = [&](const std::vector<std::string> &tokens) -> std::unique_ptr<app::NwCliSendResponse> {
+            std::string error;
+            std::string output;
+            auto cmd = app::ParseGnbCliCommand(std::vector<std::string>(tokens), error, output);
+            REQUIRE(cmd);
+            f.routeCliThroughHandler(std::move(cmd), cliAddress);
+            REQUIRE(f.step());
+            return f.takeCli();
+        };
+
+        auto none = runStatus({"gnb-reset-status", "100"});
+        REQUIRE(none);
+        CHECK_FALSE(none->isError);
+        CHECK(none->output.find("no gNB-initiated Full/Partial Reset is recorded") != std::string::npos);
+
+        f.triggerGnbPartialReset(10, 301);
+        REQUIRE(f.takeCli()); // accepted reply
+        REQUIRE(f.takeSctp());
+        auto r = f.takeRrc();
+        REQUIRE(r);
+        auto g = f.takeGtpRelease();
+        REQUIRE(g);
+
+        auto pending = runStatus({"gnb-reset-status", "100"});
+        REQUIRE(pending);
+        CHECK_FALSE(pending->isError);
+        CHECK(pending->output.find("gNB Partial Reset AMF[100]") != std::string::npos);
+        CHECK(pending->output.find("phase=PENDING") != std::string::npos);
+        CHECK(pending->output.find("generation=1") != std::string::npos);
+        CHECK(pending->output.find("wire-acked=no") != std::string::npos);
+        CHECK(pending->output.find("local-settled=0/1") != std::string::npos);
+        CHECK(f.gnbResetPhase() == 0); // read-only query
+
+        f.deliverGtpAck(1, 7, g->txn);
+        f.deliverRrcAck(1, 7, r->transaction);
+        f.deliverAckItems({ResetId{true, 301, true, 10}}, true);
+
+        auto completed = runStatus({"gnb-reset-status", "100"});
+        REQUIRE(completed);
+        CHECK_FALSE(completed->isError);
+        CHECK(completed->output.find("phase=COMPLETED") != std::string::npos);
+        CHECK(completed->output.find("wire-acked=yes") != std::string::npos);
+        CHECK(completed->output.find("local-settled=1/1") != std::string::npos);
     }
 }

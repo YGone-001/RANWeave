@@ -389,8 +389,8 @@ void NgapTask::receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand
 
     if (m_resetCleanup.count(ue->ctxId) != 0 || m_resetWaiters.count(ue->ctxId) != 0)
     {
-        // A Partial NG Reset already owns this UE's teardown: do not start a second cleanup or emit a Release Complete.
-        m_logger->debug("UE Context Release Command ignored: UE[%d] owned by an in-progress Partial Reset", ue->ctxId);
+        // A Full/Partial NG Reset already owns this UE's teardown: do not start a second cleanup or emit a Release Complete.
+        m_logger->debug("UE Context Release Command ignored: UE[%d] owned by an in-progress Reset", ue->ctxId);
         return;
     }
 
@@ -504,14 +504,19 @@ void NgapTask::completeReleaseFromRrc(const NmGnbRrcToNgap &result)
             return; // stale/duplicate
         if (resetIt->second.outboundToken == 0)
             return; // inbound AMF-initiated reset: radio cleanup is independent of the NG Reset Acknowledge (unchanged)
-        // gNB-initiated Full Reset: record RRC retirement; settle the operation once both RRC and GTP are done.
+        // gNB-initiated Full/Partial Reset: record RRC retirement; settle the operation once both RRC and GTP are done for
+        // this exact frozen transaction/epoch. Never touches the inbound waiter list.
         if (!resetIt->second.rrcDone)
         {
             resetIt->second.rrcDone = true;
             if (resetIt->second.gtpDone)
             {
+                const uint64_t epoch = resetIt->second.epoch;
+                const uint64_t token = resetIt->second.outboundToken;
+                const int ownerAmf = resetIt->second.amfId;
+                const int generation = resetIt->second.generation;
                 m_resetCleanup.erase(resetIt);
-                onGnbFullResetCleanupSettled(result.ueId);
+                onGnbResetCleanupSettled(result.ueId, ownerAmf, generation, token, epoch);
             }
         }
         return;
@@ -550,16 +555,23 @@ void NgapTask::completeReleaseFromGtp(const NmGnbGtpToNgap &result)
             }
             return;
         }
-        // gNB-initiated Full Reset: retire the old NGAP/GTP resources now, then settle once RRC retirement is also done.
+        // gNB-initiated Full/Partial Reset: retire the old NGAP/GTP resources now (only when the live context is still the
+        // frozen epoch), wake any inbound waiter because the NG resource is truly gone, then settle once RRC is also done.
         if (result.ueReleased && !resetIt->second.gtpDone)
         {
             resetIt->second.gtpDone = true;
-            if (m_ueCtx.count(result.ueId) != 0)
+            auto *ue = findUeContext(result.ueId);
+            if (ue != nullptr && ue->radioEpoch == resetIt->second.epoch)
                 deleteUeContext(result.ueId);
+            resetTargetNgDone(result.ueId);
             if (resetIt->second.rrcDone)
             {
+                const uint64_t epoch = resetIt->second.epoch;
+                const uint64_t token = resetIt->second.outboundToken;
+                const int ownerAmf = resetIt->second.amfId;
+                const int generation = resetIt->second.generation;
                 m_resetCleanup.erase(resetIt);
-                onGnbFullResetCleanupSettled(result.ueId);
+                onGnbResetCleanupSettled(result.ueId, ownerAmf, generation, token, epoch);
             }
         }
         return;
@@ -584,28 +596,28 @@ void NgapTask::finishReleaseIfComplete(int ueId)
         return;
     const bool resetSuppressed = it->second.resetSuppressed;
     const uint64_t outboundResetToken = it->second.outboundResetToken;
+    const int outboundGeneration = it->second.outboundGeneration;
+    const int ownerAmf = it->second.amfId;
+    const uint64_t ownerEpoch = it->second.epoch;
     auto *ue = findUeContext(ueId);
     if (ue == nullptr || ue->radioEpoch != it->second.epoch)
     {
-        // The context was replaced or removed under us: retire the transaction without fabricating success.
+        // The frozen context was replaced or removed under us: retire the transaction without fabricating success.
         m_pendingRelease.erase(it);
         if (outboundResetToken != 0)
-            onGnbFullResetCleanupSettled(ueId);
-        else if (resetSuppressed)
-            resetTargetNgDone(ueId);
+            onGnbResetCleanupSettled(ueId, ownerAmf, outboundGeneration, outboundResetToken, ownerEpoch);
+        resetTargetNgDone(ueId);
         return;
     }
     if (resetSuppressed)
     {
         // This UE is being reset, not normally released: retire its NG context and UE NGAP IDs without a UE Context
-        // Release Complete, then report the reset target as settled (gNB-initiated operation) or NG-done (inbound, which
-        // may emit the NG Reset Acknowledge).
+        // Release Complete, then report settlement (outbound operation owner, and/or inbound NG-done waiters).
         m_pendingRelease.erase(it);
         deleteUeContext(ueId);
         if (outboundResetToken != 0)
-            onGnbFullResetCleanupSettled(ueId);
-        else
-            resetTargetNgDone(ueId);
+            onGnbResetCleanupSettled(ueId, ownerAmf, outboundGeneration, outboundResetToken, ownerEpoch);
+        resetTargetNgDone(ueId);
         return;
     }
     // Both cleanups confirmed. Send Release Complete with the original identifiers while the context still exists.

@@ -322,6 +322,7 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
                 "protected setup did not report both security results");
     auto teid = static_cast<uint32_t>(asn::GetOctet4(tunnel.choice.gTPTunnel->gTP_TEID));
     require(teid != 0, "NGAP returned zero DL TEID");
+    recordSession(amfUeId, psi, sessionQfi(psi, full), ulTeidValue ? ulTeidValue : ulTeid(psi), teid);
     return teid;
 }
 
@@ -526,6 +527,7 @@ void N2::releaseContext() const
     send(pdu, ueStream);
     auto response = outcome(41);
     checkIds(response->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+    retireResourceByAmf(amfUeId, "ue_context_release", false);
 }
 
 // Standard X.691 §11.9.3 length-determinant fix (gnb lib); applied before this process encodes/decodes a reset list.
@@ -576,6 +578,8 @@ void N2::expectNgResetAcknowledgeFor(uint32_t ran, uint64_t amf) const
                              exact = true;
                      });
     require(count == 1 && exact, "NG Reset Acknowledge list is not exactly the expected single {amf,ran} item");
+    require(retireResourceByAmf(amf, "amf_initiated_partial_reset", true),
+            "AMF-initiated Partial Reset ACK for a UE absent from the resource table");
 }
 
 void N2::sendNgResetFull() const
@@ -602,6 +606,8 @@ void N2::expectNgResetAcknowledgeFull() const
     auto &ack = response->choice.successfulOutcome->value.choice.NGResetAcknowledge;
     require(asn::ngap::GetProtocolIe(&ack, ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList) == nullptr,
             "Full NG Reset Acknowledge must not contain a UE-associated list");
+    require(activeResourceCount() > 0, "AMF-initiated Full Reset ACK without any active peer resource");
+    retireAllResources("amf_initiated_full_reset");
 }
 
 void N2::receiveNgResetFull(std::string &rawHex) const
@@ -645,6 +651,253 @@ std::string N2::sendNgResetAckFull() const
     return data.toHexString();
 }
 
+// ---- Synthetic-AMF per-UE resource table (real signalling populated, real actions retire) ------------------------
+static std::string formatAmfResource(const AmfUeResource &r)
+{
+    std::ostringstream ss;
+    ss << "amf=" << r.amfUeNgapId << ";ran=" << r.ranUeNgapId << ";stream=" << r.stream << ";active="
+       << (r.active ? 1 : 0);
+    bool first = true;
+    for (const auto &[psi, session] : r.sessions)
+    {
+        ss << (first ? ";" : "|") << "psi=" << psi << ";qfi=" << session.qfi << ";ul=" << session.ulTeid
+           << ";dl=" << session.dlTeid;
+        first = false;
+    }
+    return ss.str();
+}
+
+void N2::recordUeConnection(uint64_t amfUe, uint32_t ran, uint16_t stream) const
+{
+    require(m_resources.count(amfUe) == 0,
+            "AMF resource table already holds an active NG connection for this AMF-UE-NGAP-ID "
+            "(new connection before the old one was actually retired)");
+    AmfUeResource resource{};
+    resource.amfUeNgapId = amfUe;
+    resource.ranUeNgapId = ran;
+    resource.stream = stream;
+    resource.active = true;
+    m_resources.emplace(amfUe, std::move(resource));
+}
+
+void N2::recordSession(uint64_t amfUe, int psi, int qfi, uint32_t ulTeidValue, uint32_t dlTeidValue) const
+{
+    auto it = m_resources.find(amfUe);
+    require(it != m_resources.end() && it->second.active,
+            "PDU session registered for an unknown or inactive AMF NG connection");
+    it->second.sessions[psi] = AmfSessionResource{psi, qfi, ulTeidValue, dlTeidValue};
+}
+
+bool N2::retireResourceByAmf(uint64_t amfUe, const char *reason, bool requireFound) const
+{
+    auto it = m_resources.find(amfUe);
+    if (it == m_resources.end())
+    {
+        require(!requireFound, "expected an active AMF NG connection to retire, but none was present");
+        return false;
+    }
+    m_retiredResources.push_back(AmfRetiredResource{it->second, reason ? reason : "retired"});
+    m_resources.erase(it);
+    return true;
+}
+
+std::string N2::activeResourceOf(uint64_t amfUe) const
+{
+    auto it = m_resources.find(amfUe);
+    if (it == m_resources.end())
+        return "absent";
+    return formatAmfResource(it->second);
+}
+
+bool N2::hasActiveResource(uint64_t amfUe) const
+{
+    auto it = m_resources.find(amfUe);
+    return it != m_resources.end() && it->second.active;
+}
+
+std::string N2::resourceTableDigest() const
+{
+    std::ostringstream ss;
+    ss << "count=" << m_resources.size();
+    for (const auto &[key, resource] : m_resources)
+        ss << "|" << formatAmfResource(resource);
+    return ss.str();
+}
+
+void N2::requireActiveSessionByTeid(int psi, int qfiValue, uint32_t ulTeidValue, uint32_t dlTeidValue) const
+{
+    int matches = 0;
+    for (const auto &[key, resource] : m_resources)
+    {
+        (void)key;
+        if (!resource.active)
+            continue;
+        auto it = resource.sessions.find(psi);
+        if (it != resource.sessions.end() && it->second.qfi == qfiValue && it->second.ulTeid == ulTeidValue &&
+            it->second.dlTeid == dlTeidValue)
+            ++matches;
+    }
+    require(matches == 1,
+            "N3 probe is not backed by a unique active AMF session resource (psi/qfi/TEID mapping changed or retired)");
+}
+
+void N2::receiveNgResetPartial(std::vector<AmfResetItem> &items, std::string &rawHex) const
+{
+    ngap_partial_reset_aper_length_fix();
+    require(readable(fd, 20000), "N2 receive deadline while awaiting the gNB NG Reset");
+    uint8_t data[8192];
+    sctp_sndrcvinfo info{};
+    int flags{};
+    auto length = sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
+    require(length >= 4 && (flags & MSG_EOR) && ntohl(info.sinfo_ppid) == 60, "invalid N2 SCTP record");
+    require(info.sinfo_stream == 0, "gNB Partial NG Reset must arrive on non-UE signalling stream 0");
+    require(data[0] == 0x00 && data[1] == 20, "expected a gNB initiating NGReset (procedure 20)");
+    auto pdu = asn::WrapUnique(codec::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, data, length),
+                               asn_DEF_ASN_NGAP_NGAP_PDU);
+    require(pdu != nullptr, "gNB NG Reset decode failed");
+    require(pdu->present == ASN_NGAP_NGAP_PDU_PR_initiatingMessage &&
+                pdu->choice.initiatingMessage->procedureCode == ASN_NGAP_ProcedureCode_id_NGReset &&
+                pdu->choice.initiatingMessage->value.present == ASN_NGAP_InitiatingMessage__value_PR_NGReset,
+            "gNB message is not a NGReset initiating message");
+    auto &reset = pdu->choice.initiatingMessage->value.choice.NGReset;
+    const auto *cause = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_Cause);
+    require(cause != nullptr, "gNB NG Reset is missing the mandatory Cause");
+    require(cause->Cause.present == ASN_NGAP_Cause_PR_radioNetwork &&
+                cause->Cause.choice.radioNetwork == ASN_NGAP_CauseRadioNetwork_release_due_to_ngran_generated_reason,
+            "gNB NG Reset Cause is not radioNetwork/release-due-to-ngran-generated-reason");
+    auto *rt = asn::ngap::GetProtocolIe(&reset, ASN_NGAP_ProtocolIE_ID_id_ResetType);
+    require(rt != nullptr && rt->ResetType.present == ASN_NGAP_ResetType_PR_partOfNG_Interface &&
+                rt->ResetType.choice.partOfNG_Interface != nullptr,
+            "gNB NG Reset is not a Partial partOfNG-Interface request");
+    items.clear();
+    asn::ForeachItem(*rt->ResetType.choice.partOfNG_Interface,
+                     [&](ASN_NGAP_UE_associatedLogicalNG_connectionItem_t &item) {
+                         AmfResetItem out{};
+                         if (item.aMF_UE_NGAP_ID != nullptr)
+                         {
+                             out.hasAmf = true;
+                             out.amfUeNgapId = asn::GetUnsigned64(*item.aMF_UE_NGAP_ID);
+                         }
+                         if (item.rAN_UE_NGAP_ID != nullptr)
+                         {
+                             out.hasRan = true;
+                             out.ranUeNgapId = static_cast<uint32_t>(*item.rAN_UE_NGAP_ID);
+                         }
+                         items.push_back(out);
+                     });
+    require(!items.empty(), "gNB Partial NG Reset list is empty (SIZE(1..65536) violated)");
+    rawHex = OctetString::FromArray(data, length).toHexString();
+}
+
+std::string N2::sendNgResetAckItems(const std::vector<AmfResetItem> &items) const
+{
+    ngap_partial_reset_aper_length_fix();
+    require(!items.empty(), "Partial NG Reset Acknowledge list cannot be empty");
+    auto pdu = makePdu<ASN_NGAP_NGResetAcknowledge>();
+    addIe<ASN_NGAP_UE_associatedLogicalNG_connectionList_t>(*pdu,
+        asn_DEF_ASN_NGAP_UE_associatedLogicalNG_connectionList,
+        ASN_NGAP_ProtocolIE_ID_id_UE_associatedLogicalNG_connectionList, ASN_NGAP_Criticality_ignore,
+        [&](auto &list) {
+            for (const auto &source : items)
+            {
+                auto *item = asn::New<ASN_NGAP_UE_associatedLogicalNG_connectionItem_t>();
+                if (source.hasAmf)
+                {
+                    item->aMF_UE_NGAP_ID = asn::New<ASN_NGAP_AMF_UE_NGAP_ID_t>();
+                    asn::SetUnsigned64(source.amfUeNgapId, *item->aMF_UE_NGAP_ID);
+                }
+                if (source.hasRan)
+                {
+                    item->rAN_UE_NGAP_ID = asn::New<ASN_NGAP_RAN_UE_NGAP_ID_t>();
+                    *item->rAN_UE_NGAP_ID = source.ranUeNgapId;
+                }
+                asn::SequenceAdd(list, item);
+            }
+        });
+    auto data = codec::EncodeS(asn_DEF_ASN_NGAP_NGAP_PDU, pdu.get());
+    require(data.length() >= 4, "unable to encode Partial NG Reset Acknowledge");
+    require(sctp_sendmsg(fd, data.data(), data.length(), nullptr, 0, htonl(60), 0, 0, 0, 0) == data.length(),
+            "N2 send failed");
+    return data.toHexString();
+}
+
+std::string N2::retireRequestedResources(const std::vector<AmfResetItem> &items) const
+{
+    std::ostringstream out;
+    const size_t before = m_resources.size();
+    size_t retired = 0;
+    size_t notFound = 0;
+    out << "requested=" << items.size() << ";before=" << before << ";items=[";
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const auto &item = items[i];
+        if (i)
+            out << "|";
+        out << "{amf_present=" << (item.hasAmf ? 1 : 0)
+            << ";amf=" << (item.hasAmf ? std::to_string(item.amfUeNgapId) : std::string("-"))
+            << ";ran_present=" << (item.hasRan ? 1 : 0)
+            << ";ran=" << (item.hasRan ? std::to_string(item.ranUeNgapId) : std::string("-"));
+        uint64_t matchedKey = 0;
+        bool found = false;
+        if (item.hasAmf)
+        {
+            auto it = m_resources.find(item.amfUeNgapId);
+            if (it != m_resources.end() && (!item.hasRan || it->second.ranUeNgapId == item.ranUeNgapId))
+            {
+                matchedKey = it->first;
+                found = true;
+            }
+        }
+        else if (item.hasRan)
+        {
+            for (const auto &[key, resource] : m_resources)
+            {
+                if (resource.ranUeNgapId == item.ranUeNgapId)
+                {
+                    require(!found, "ambiguous RAN-UE-NGAP-ID in AMF resource table");
+                    matchedKey = key;
+                    found = true;
+                }
+            }
+        }
+        if (!found)
+        {
+            ++notFound;
+            out << ";action=not_found}";
+            continue;
+        }
+        auto it = m_resources.find(matchedKey);
+        const std::string beforeState = formatAmfResource(it->second);
+        AmfRetiredResource receipt{it->second, "gnb_partial_reset"};
+        m_retiredResources.push_back(receipt);
+        m_resources.erase(it);
+        ++retired;
+        out << ";action=retired;before=" << beforeState << ";after=absent}";
+    }
+    out << "];retired=" << retired << ";not_found=" << notFound << ";after=" << m_resources.size();
+    return out.str();
+}
+
+std::string N2::retireAllResources(const char *reason) const
+{
+    const size_t before = m_resources.size();
+    std::ostringstream out;
+    out << "before=" << before << ";entries=[";
+    bool first = true;
+    for (const auto &[key, resource] : m_resources)
+    {
+        (void)key;
+        if (!first)
+            out << "|";
+        first = false;
+        out << formatAmfResource(resource);
+        m_retiredResources.push_back(AmfRetiredResource{resource, reason ? reason : "retired"});
+    }
+    m_resources.clear();
+    out << "];retired=" << before << ";after=" << m_resources.size();
+    return out.str();
+}
+
 
 void N2::sendReleaseCommandFor(uint32_t ran, uint64_t amf, uint16_t stream) const
 {
@@ -668,6 +921,7 @@ void N2::expectReleaseComplete() const
 {
     auto response = outcome(41);
     checkIds(response->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+    retireResourceByAmf(amfUeId, "ue_context_release", false);
 }
 
 void N2::expectReleaseCompleteTolerant() const
@@ -688,6 +942,7 @@ void N2::expectReleaseCompleteTolerant() const
         if (data[0] == 0x20 && data[1] == 41)
         {
             checkIds(pdu->choice.successfulOutcome->value.choice.UEContextReleaseComplete);
+            retireResourceByAmf(amfUeId, "ue_context_release", false);
             return;
         }
         // Ignore interleaved UE Context Release Request (0x00/42) or Error Indication.
@@ -1820,11 +2075,123 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
         require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
         return 0;
     }
+    if (mode == "gnb-partial-reset")
+    {
+        // gNB-INITIATED Partial NG Reset, selected UE A only: the production local management entry (nr-cli, driven by
+        // the harness) makes the gNB's own NGAP task emit a legal Cause + partOfNG-Interface NG RESET on this
+        // association. The synthetic AMF receives it, validates the ordered list names exactly A, actually removes A's
+        // NG connection/session from its resource table (B's original mapping stays untouched), probes B during the
+        // reset window, and only then answers a standard ordered-list Partial NG Reset Acknowledge. The harness restarts
+        // UE A only; B stays on its original process/bearer/teids.
+        const int qfi = sessionQfi(1, full);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        tb.uplink("b-pre-ul");
+        tb.downlink("b-pre-dl");
+        std::cout << "NR-DUAL-GNB-PARTIAL-PRE-READY ranA=" << ranA << " amfA=" << amfA << " ranB=" << ranB
+                  << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
+                  << " dlTeidA=" << dlTeidA << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB << std::endl;
+        const std::string aBefore = n2.activeResourceOf(amfA);
+        const std::string bBefore = n2.activeResourceOf(amfB);
+        require(aBefore != "absent" && n2.hasActiveResource(amfA) && n2.hasActiveResource(amfB),
+                "pre-reset synthetic AMF resource table is missing UE A or UE B");
+        std::vector<AmfResetItem> items;
+        std::string reqHex;
+        n2.receiveNgResetPartial(items, reqHex);
+        require(items.size() == 1 && items[0].hasAmf && items[0].amfUeNgapId == amfA && items[0].hasRan &&
+                    items[0].ranUeNgapId == ranA,
+                "gNB Partial NG Reset ordered list is not exactly the selected UE-A request item");
+        std::cout << "NR-DUAL-GNB-PARTIAL-RECEIVED hex=" << reqHex << " item_count=" << items.size()
+                  << " ran=" << items[0].ranUeNgapId << " amf=" << items[0].amfUeNgapId << std::endl;
+        const std::string receipt = n2.retireRequestedResources(items);
+        const std::string aAfter = n2.activeResourceOf(amfA);
+        const std::string bAfter = n2.activeResourceOf(amfB);
+        require(aAfter == "absent", "synthetic AMF did not actually retire UE-A's NG resource");
+        require(n2.hasActiveResource(amfB) && bAfter == bBefore,
+                "synthetic AMF UE-B resource mapping changed during the Partial Reset");
+        std::cout << "NR-DUAL-GNB-PARTIAL-PEER-RECEIPT " << receipt << std::endl;
+        std::cout << "NR-DUAL-GNB-PARTIAL-PEER-A-RETIRED ranA=" << ranA << " amfA=" << amfA
+                  << " before=" << aBefore << " after=" << aAfter << std::endl;
+        std::cout << "NR-DUAL-GNB-PARTIAL-PEER-B-PRESERVED ranB=" << ranB << " amfB=" << amfB
+                  << " before=" << bBefore << " after=" << bAfter << std::endl;
+        // B during-reset low-burden probes: bounded try variants, never artificially extending the Reset path.
+        const bool bDuringDl = tb.downlinkTry("b-during-dl");
+        std::cout << "NR-DUAL-GNB-PARTIAL-B-DURING-" << (bDuringDl ? "OK" : "NOT-ESTABLISHED")
+                  << " direction=dl payload=b-during-dl" << std::endl;
+        const bool bDuringUl = tb.uplinkTry("b-during-ul");
+        std::cout << "NR-DUAL-GNB-PARTIAL-B-DURING-" << (bDuringUl ? "OK" : "NOT-ESTABLISHED")
+                  << " direction=ul payload=b-during-ul" << std::endl;
+        const std::string ackHex = n2.sendNgResetAckItems(items);
+        std::cout << "NR-DUAL-GNB-PARTIAL-ACK-SENT hex=" << ackHex << std::endl;
+        // Harness restarts ONLY UE A here (explicit restart of the simulated UE, not seamless mobility).
+        std::cout << "NR-DUAL-A-RESTART-READY" << std::endl;
+        n2.setAmfUeId(301);
+        NasPeer nasA2(n2);
+        require(nasA2.registerUe(profile, "", 0, "as-reference.key", "9f1e2d3c4b5a69788796a5b4c3d2e1f0"),
+                "dual UE-A re-access after gNB Partial Reset failed");
+        const uint32_t ranA2 = n2.ranIdValue();
+        const uint64_t amfA2 = n2.amfUeIdValue();
+        const uint32_t ulTeidA2 = 0x12340002u;
+        const int ptiA2 = nasA2.receiveEstablishment(1, "alpha");
+        const uint32_t dlTeidA2 =
+            nasA2.establish(1, ptiA2, "alpha", OctetString::FromHex("0a460102"), full, {}, 1, ulTeidA2);
+        std::cout << "NR-DUAL-A-REACCESS-READY ran=" << ranA2 << " amf=" << amfA2 << " ul-teid=" << ulTeidA2
+                  << " dl-teid=" << dlTeidA2 << std::endl;
+        Traffic ta2(upf, dlTeidA2, ulTeidA2, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
+        ta2.guard = [&n2, qfi, ulTeidA2, dlTeidA2]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA2, dlTeidA2); };
+        ta2.uplink("a-post-ul");
+        ta2.downlink("a-post-dl");
+        tb.uplink("b-post-ul");
+        tb.downlink("b-post-dl");
+        std::cout << "NR-DUAL-UE-GNB-PARTIAL-RESET-COMPLETE ranA=" << ranA << " ranA2=" << ranA2 << " ranB=" << ranB
+                  << " amfA=" << amfA << " amfA2=" << amfA2 << " amfB=" << amfB << " streamA=" << streamA
+                  << " streamB=" << streamB << " ulTeidA=" << ulTeidA << " dlTeidA=" << dlTeidA
+                  << " ulTeidA2=" << ulTeidA2 << " dlTeidA2=" << dlTeidA2 << " ulTeidB=" << ulTeidB
+                  << " dlTeidB=" << dlTeidB << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
+    if (mode == "gnb-partial-reset-control")
+    {
+        // No-Reset control for the new partial fixture: both UEs stay on their original processes/contexts/bearers,
+        // same association, no management command, no Reset; the synthetic AMF resource table is unchanged.
+        const int qfi = sessionQfi(1, full);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
+        const std::string beforeDigest = n2.resourceTableDigest();
+        ta.uplink("a-pre-ul");
+        ta.downlink("a-pre-dl");
+        tb.uplink("b-pre-ul");
+        tb.downlink("b-pre-dl");
+        std::cout << "NR-DUAL-GNB-PARTIAL-CONTROL-PRE-READY ranA=" << ranA << " amfA=" << amfA << " ranB=" << ranB
+                  << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
+                  << " dlTeidA=" << dlTeidA << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB << std::endl;
+        ta.uplink("a-post-ul");
+        ta.downlink("a-post-dl");
+        tb.uplink("b-post-ul");
+        tb.downlink("b-post-dl");
+        const std::string afterDigest = n2.resourceTableDigest();
+        require(beforeDigest == afterDigest, "no-Reset control changed the synthetic AMF resource table");
+        std::cout << "NR-DUAL-GNB-PARTIAL-CONTROL-RESOURCES-UNCHANGED before=" << beforeDigest
+                  << " after=" << afterDigest << " active=" << n2.activeResourceCount() << std::endl;
+        std::cout << "NR-DUAL-UE-GNB-PARTIAL-CONTROL-COMPLETE ranA=" << ranA << " ranB=" << ranB << " amfA=" << amfA
+                  << " amfB=" << amfB << " streamA=" << streamA << " streamB=" << streamB << " ulTeidA=" << ulTeidA
+                  << " dlTeidA=" << dlTeidA << " ulTeidB=" << ulTeidB << " dlTeidB=" << dlTeidB
+                  << " concurrency=timesliced" << std::endl;
+        require(readable(STDIN_FILENO, 30000) && std::cin.get() == 'q', "dual-UE cleanup acknowledgement missing");
+        return 0;
+    }
     if (mode == "gnb-full-reset")
     {
         // gNB-INITIATED Full NG Reset: the production management entry (nr-cli, driven by the harness) makes the gNB's
         // own NGAP task emit a legal Full NG RESET on this association; the synthetic AMF here only RECEIVES it, retires
-        // its own NG resources/UE NGAP IDs, and answers a Full NG Reset Acknowledge (no list). A/B then re-access.
+        // its own NG resources/UE NGAP IDs from the real resource table, and answers a Full NG Reset Acknowledge (no
+        // list). A/B then re-access.
+        const int qfi = sessionQfi(1, full);
+        ta.guard = [&n2, qfi, ulTeidA, dlTeidA]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA, dlTeidA); };
+        tb.guard = [&n2, qfi, ulTeidB, dlTeidB]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB, dlTeidB); };
         ta.uplink("a-pre-ul");
         ta.downlink("a-pre-dl");
         tb.uplink("b-pre-ul");
@@ -1833,8 +2200,14 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
         std::string reqHex;
         n2.receiveNgResetFull(reqHex); // real gNB-originated request, decoded + raw hex kept for independent decode
         std::cout << "NR-DUAL-GNB-FULL-RESET-RECEIVED hex=" << reqHex << std::endl;
+        const std::string beforeDigest = n2.resourceTableDigest();
+        const std::string receipt = n2.retireAllResources("gnb_full_reset");
+        const std::string afterDigest = n2.resourceTableDigest();
+        require(n2.activeResourceCount() == 0 && !n2.hasActiveResource(amfA) && !n2.hasActiveResource(amfB),
+                "synthetic AMF Full Reset did not retire both UEs from the resource table");
         std::cout << "NR-DUAL-GNB-PEER-RESOURCES-RETIRED ranA=" << ranA << " amfA=" << amfA << " ranB=" << ranB
-                  << " amfB=" << amfB << std::endl;
+                  << " amfB=" << amfB << " before=" << beforeDigest << " after=" << afterDigest
+                  << " receipt=" << receipt << std::endl;
         const std::string ackHex = n2.sendNgResetAckFull();
         std::cout << "NR-DUAL-GNB-FULL-RESET-ACK-SENT hex=" << ackHex << std::endl;
         // Re-access A then B after the harness restarts the UE processes (gated on the gNB recovery-ready marker, which
@@ -1868,6 +2241,8 @@ static int runDualUe(nr_fixture::N2 &n2, int upf, const std::string &profile)
                   << " dl-teid=" << dlTeidB2 << std::endl;
         Traffic ta2(upf, dlTeidA2, ulTeidA2, 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
         Traffic tb2(upf, dlTeidB2, ulTeidB2, 1, "10.71.1.2", "10.71.1.9", sessionQfi(1, full));
+        ta2.guard = [&n2, qfi, ulTeidA2, dlTeidA2]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidA2, dlTeidA2); };
+        tb2.guard = [&n2, qfi, ulTeidB2, dlTeidB2]() { n2.requireActiveSessionByTeid(1, qfi, ulTeidB2, dlTeidB2); };
         ta2.uplink("a-post-ul");
         ta2.downlink("a-post-dl");
         tb2.uplink("b-post-ul");

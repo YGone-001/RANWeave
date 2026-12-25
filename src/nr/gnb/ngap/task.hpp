@@ -1,6 +1,7 @@
 #pragma once
 
 #include <deque>
+#include <map>
 #include <optional>
 #include <unordered_map>
 
@@ -144,9 +145,11 @@ class NgapTask : public NtsTask
         // Set when an AMF-initiated Partial NG Reset adopts this in-progress release: the UE is being reset, not
         // normally released, so finishReleaseIfComplete retires the context without a UE Context Release Complete.
         bool resetSuppressed{};
-        // Nonzero when a gNB-initiated Full Reset adopted this release: its completion settles that outbound operation
-        // (still no UE Context Release Complete, still no inbound Reset Acknowledge).
+        // Nonzero when a gNB-initiated Full/Partial Reset adopted this release: its completion settles that outbound
+        // operation (still no UE Context Release Complete, still no inbound Reset Acknowledge). The immutable attempt
+        // generation and radio epoch ride along so a stale completion cannot settle a newer operation or context.
         uint64_t outboundResetToken{};
+        int outboundGeneration{};
     };
     std::unordered_map<int, PendingRelease> m_pendingRelease;
     uint64_t m_nextReleaseTransaction{};
@@ -177,12 +180,17 @@ class NgapTask : public NtsTask
     {
         uint64_t txn{};   // reset-owned cleanup transaction identity (distinct from normal release tokens)
         uint64_t epoch{}; // radio epoch captured at reset acceptance
-        // gNB-initiated Full Reset only: track RRC and GTP completion of this reset-owned cleanup so the local old
-        // NGAP/GTP/RRC retirement is proven before a UE is allowed to restart. outboundToken == 0 means an inbound
-        // AMF-initiated reset, whose ACK is gated on the NG (GTP) retirement only and ignores radio cleanup (unchanged).
+        // Reset-owned cleanup runs for both roles:
+        //  - inbound (AMF-initiated, outboundToken == 0): ACK is gated on NG (GTP) retirement only and ignores radio
+        //    cleanup; settlement wakes m_resetWaiters via resetTargetNgDone.
+        //  - outbound (gNB-initiated Full/Partial, outboundToken != 0): the operation owns settlement via its frozen
+        //    targets/epochs; local retirement needs RRC (if the UE has RRC) and GTP completion. Settlement never uses
+        //    the inbound waiter list; if an inbound reset also names this UE, resetTargetNgDone still runs at the end.
         bool rrcDone{};
         bool gtpDone{};
         uint64_t outboundToken{};
+        int amfId{};
+        int generation{}; // immutable attempt generation of the owning outbound operation
     };
     std::unordered_map<uint64_t, PendingReset> m_pendingResets;
     std::unordered_map<int, std::vector<uint64_t>> m_resetWaiters; // ueId -> reset tokens waiting for its NG done
@@ -190,27 +198,36 @@ class NgapTask : public NtsTask
     uint64_t m_nextResetToken{};
     uint64_t m_nextResetTransaction{};
 
-    // gNB-initiated Full NG Reset. At most ONE explicit gNB-initiated Full operation is permitted per transport attempt
-    // (sent, or conservatively treated as sent). The record persists as a terminal guard until the attempt retires, so a
+    // gNB-initiated NG Reset (explicitly-authorized local management operation; Full or Partial). At most ONE explicit
+    // gNB-initiated operation is permitted per transport attempt (sent, or conservatively treated as sent) — Full and
+    // Partial share this single quota. The record persists as a terminal guard until the attempt retires, so a
     // late/duplicate peer ACK or a second request on the same association can never re-settle or start a new operation.
-    // There is no wire request id: the token is purely local. A Full (nG-Interface/reset-all) ACK carries no partial list.
-    struct GnbFullResetOp
+    // There is no wire request id: the token is purely local. A Full ACK carries NO list IE; a Partial ACK must carry
+    // the exact ordered echo of the frozen request items (presence/value per item, unknown connections included).
+    struct GnbResetOp
     {
+        enum class Kind
+        {
+            Full,    // nG-Interface/reset-all, implicit targets = all old UEs owned by this AMF
+            Partial, // partOfNG-Interface, one explicitly selected target frozen by dual UE NGAP IDs
+        };
         enum class Phase
         {
-            WaitingAck,  // request sent (or treated as sent); awaiting the peer's Full NG Reset Acknowledge
-            Completed,   // wire ACK received AND every old target's local NGAP/GTP/RRC retired -> recovery ready
-            Unconfirmed, // bounded deadline elapsed / crossed: terminal failure, never auto-resent, admission stays frozen
+            WaitingAck,  // request sent (or treated as sent); awaiting the peer's NG Reset Acknowledge
+            Completed,   // wire ACK received AND every target's local NGAP/GTP/RRC retired -> recovery ready
+            Unconfirmed, // bounded deadline elapsed / crossed: terminal failure, never auto-resent
         };
         uint64_t token{};
-        int generation{};          // immutable attempt token captured when the operation was launched
+        Kind kind{Kind::Full};
+        int generation{};            // immutable attempt token captured when the operation was launched
         Phase phase{Phase::WaitingAck};
-        std::set<int> targets;     // ueIds snapshotted (old UE-associated logical NG connections of this AMF)
-        std::set<int> localSettled; // targets whose NGAP/GTP AND RRC cleanup both completed
-        bool wireAcked{};          // peer Full NG Reset Acknowledge accepted
-        int timerId{};             // bounded ACK-wait deadline arm
+        std::vector<ResetEcho> request;      // frozen ordered Partial request contract (empty for Full)
+        std::map<int, uint64_t> targetEpochs; // selected targets: ueId -> frozen radio epoch (ownership/epoch guard)
+        std::set<int> localSettled;           // targets whose NGAP/GTP AND RRC cleanup both completed
+        bool wireAcked{};                     // peer NG Reset Acknowledge accepted for this kind
+        int timerId{};                        // bounded ACK-wait deadline arm
     };
-    std::unordered_map<int, GnbFullResetOp> m_gnbFullReset; // amfId -> the current/last operation for this attempt
+    std::unordered_map<int, GnbResetOp> m_gnbReset; // amfId -> the current/last operation for this attempt
 
     std::unordered_map<int, PendingContext> m_pendingContext;
     uint64_t m_nextSecurityTransaction{};
@@ -230,7 +247,7 @@ class NgapTask : public NtsTask
         {
             SetupDeadline,
             Reconnect,
-            GnbFullResetDeadline,
+            GnbResetDeadline,
         };
         Kind kind{};
         int amfId{};
@@ -334,24 +351,30 @@ class NgapTask : public NtsTask
 
     /* AMF-initiated NG Reset (Full nG-Interface/reset-all and Partial partOfNG-Interface) */
     void receiveNgReset(int amfId, ASN_NGAP_NGReset *msg);
+    // Inbound (AMF-initiated) reset: the waiter token is registered in m_resetWaiters and its ACK is gated on NG
+    // (GTP) retirement only; radio cleanup is independent.
     void beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full);
-    void beginResetCleanup(NgapUeContext *ue, uint64_t token, bool full, uint64_t outboundToken);
+    // Outbound (gNB-initiated Full/Partial) reset: ownership/epoch is tracked by the operation record itself (never
+    // the inbound waiter list); local settlement needs RRC and GTP retirement of the frozen context/epoch.
+    void beginOutboundResetCleanup(NgapUeContext *ue, const GnbResetOp &op, int amfId);
+    void startResetCleanupTransaction(NgapUeContext *ue, uint64_t outboundToken, int amfId, int generation);
     void resetTargetNgDone(int ueId);
     void sendResetAck(uint64_t token);
     // Drop every pending partial-reset request / waiter that belonged to a retired association, so a late ACK or
     // aggregation cannot be delivered into a newer attempt or to a new UE-A.
     void clearResetStateForAmf(int amfId);
 
-    /* gNB-initiated Full NG Reset (explicitly-authorized local management operation) */
+    /* gNB-initiated NG Reset (explicitly-authorized local management operation; Full and Partial share the quota) */
     void handleGnbMgmt(NmGnbNgapMgmt &msg);
     void handleGnbFullResetRequest(int amfId, const InetAddress &address);
+    void handleGnbPartialResetRequest(int amfId, int64_t ranUeNgapId, int64_t amfUeNgapId, const InetAddress &address);
     void handleGnbResetStatusQuery(int amfId, const InetAddress &address);
-    void beginGnbFullReset(int amfId);
+    bool launchGnbReset(int amfId, GnbResetOp op, std::string &error);
     void receiveNgResetAcknowledge(int amfId, ASN_NGAP_NGResetAcknowledge *msg);
-    void onGnbFullResetCleanupSettled(int ueId);
+    void onGnbResetCleanupSettled(int ueId, int amfId, int generation, uint64_t token, uint64_t epoch);
     void maybeFinalizeGnbReset(int amfId);
-    void onGnbFullResetTimeout(int amfId);
-    void clearGnbFullResetForAmf(int amfId);
+    void onGnbResetTimeout(int amfId);
+    void clearGnbResetForAmf(int amfId);
     bool isAmfAdmissionFrozen(int amfId) const;
     void replyCli(const InetAddress &address, const std::string &output, bool isError);
     void completeReleaseFromRrc(const NmGnbRrcToNgap &result);

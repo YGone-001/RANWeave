@@ -12,7 +12,7 @@ NG Reset is AMF-initiated on non-UE signalling stream 0. `ResetType` is a CHOICE
 `nG-Interface` (= `ResetAll`, value `reset-all`) means **Full** — reset all UE-associated logical NG
 connections of the NG interface; `partOfNG-Interface` means Partial with an explicit list. `Cause` is
 mandatory. The Full ACK (`NGResetAcknowledge`, successfulOutcome procedure 20) carries **no** Partial
-target list.
+target list: the connection-list IE must be strictly absent; a present-empty IE is rejected too.
 
 ## gNB behaviour
 
@@ -27,12 +27,15 @@ target list.
   `UEContextReleaseComplete`), and retires RRC+GTP under a distinct reset transaction. Existing
   Partial and normal release behaviour are unchanged.
 - **Full ACK** is sent on the original non-UE association/attempt once **every** selected UE's NG
-  resources and UE NGAP IDs are actually removed (GTP ack + NGAP context delete). It carries no list,
-  no `UEContextReleaseComplete`, no NG Setup / reconnect. Radio (RRC) cleanup may complete after the
-  ACK and is proven separately. `no targets` → one Full ACK.
+  resources and UE NGAP IDs are actually removed (GTP ack + NGAP context delete). It carries no list
+  IE at all (strictly absent, present-empty rejected), no `UEContextReleaseComplete`, no NG Setup /
+  reconnect. Radio (RRC) cleanup may complete after the ACK and is proven separately. `no targets` →
+  one Full ACK.
 - Attempt ownership: the request binds the receiving attempt `generation`; if the association retires
   first the ACK is dropped and `clearResetStateForAmf` unhooks pending/waiters. Overlapping legal Full
-  requests each get their own ACK without double-cleaning the same UE.
+  requests each get their own ACK without double-cleaning the same UE. Inbound ACK waiters remain in
+  `m_resetWaiters` and are settled independently from any gNB-initiated outbound operation; the shared
+  ownership fix is recorded in [nr-ngap-gnb-initiated-partial-reset](nr-ngap-gnb-initiated-partial-reset.md).
 - Shared APER: the `SIZE(1..65536)` list length stays the standard general length determinant
   (see the Partial record); no range change.
 

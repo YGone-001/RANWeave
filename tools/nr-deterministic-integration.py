@@ -61,7 +61,10 @@ D10_FULL = ("d10-full-reset", "d10-full-reset-control")
 # gNB-INITIATED Full NG Reset: the gNB's own management entry (driven via nr-cli) launches the reset; the peer only
 # receives it and answers. Uses the same dual-UE full-bearer fixtures as D10_FULL for pre/post protected traffic.
 GNB_RESET = ("gnb-full-reset",)
-D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL + GNB_RESET
+# gNB-INITIATED Partial NG Reset + its no-Reset control: real CLI management entry selects one UE (A); synthetic AMF
+# retires only A's actual resource-table entry, answers a standard ordered-list Partial ACK, and B stays untouched.
+GNB_PARTIAL = ("gnb-partial-reset", "gnb-partial-reset-control")
+D10_ALL = D10_BASELINE + D10_RELEASE + D10_CONTROL + D10_PARTIAL + D10_FULL + GNB_RESET + GNB_PARTIAL
 # R07: single-AMF restart then a NEW UE end-to-end on the SAME gNB process (reuses the full-bearer success verify).
 AMF_RESTART = ("amf-restart-r07",)
 UE = """supi: 'imsi-999700000070001'
@@ -400,6 +403,151 @@ def verify_release_run(build, runtime, output, peer, peer_log, ue, ue_log, gnb, 
     print(f"RANWEAVE-NR-RELEASE-{tag}-COMPLETE {scenario}", flush=True)
 
 
+def _peer_fields(line):
+    marker, _, tail = line.partition(" ")
+    return marker, dict(field.split("=", 1) for field in tail.split() if "=" in field)
+
+
+def _peer_records(text, markers):
+    out = []
+    for line in text.splitlines():
+        marker, values = _peer_fields(line)
+        if marker in markers:
+            out.append((marker, values, line))
+    return out
+
+
+def _sessions_by_teid(text):
+    sessions = {}
+    for _marker, values, _line in _peer_records(text, ("NR-PDU-SESSION",)):
+        entry = {"psi": int(values["psi"]), "qfi": int(values["qfi"]),
+                 "ul_teid": int(values["ul-teid"]), "dl_teid": int(values["dl-teid"]),
+                 "dnn": values.get("dnn")}
+        sessions[(entry["ul_teid"], entry["dl_teid"])] = entry
+    return sessions
+
+
+def _n3_records_by_payload(text):
+    records = {}
+    for marker, values, _line in _peer_records(text, ("NR-N3-UPLINK", "NR-N3-DOWNLINK")):
+        payload = values["payload"]
+        require(payload not in records, f"duplicate N3 application receipt for {payload}")
+        records[payload] = {
+            "payload": payload, "psi": int(values["psi"]), "wire": bytes.fromhex(values["wire"]),
+            "direction": "ul" if marker == "NR-N3-UPLINK" else "dl", "marker": marker,
+        }
+    return records
+
+
+def _ipv4_checksum_ok(header):
+    words = [int.from_bytes(header[i:i + 2], "big") for i in range(0, len(header), 2)]
+    total = sum(words)
+    while total >> 16:
+        total = (total & 0xffff) + (total >> 16)
+    return total == 0xffff
+
+
+def _validate_n3_gpdu(record, session, direction, ue_ip, remote_ip):
+    """Independently validate the real N3 G-PDU bytes for one direction: TEID, QFI/PDU-session container, inner IPv4
+    addresses/ports, UDP payload and IPv4 checksum must all match the expected role."""
+    wire = record["wire"]
+    require(record["psi"] == session["psi"], f"{record['payload']}: N3 psi mismatch")
+    require(record["direction"] == direction, f"{record['payload']}: N3 direction mismatch")
+    require(len(wire) > 16, f"{record['payload']}: truncated N3 wire")
+    total = len(wire) - 8
+    require(wire[:2] == b"\x34\xff" and int.from_bytes(wire[2:4], "big") == total,
+            f"{record['payload']}: unexpected N3 G-PDU header")
+    teid = session["dl_teid"] if direction == "dl" else session["ul_teid"]
+    qfi = session["qfi"]
+    expected = (b"\x34\xff" + total.to_bytes(2, "big") + teid.to_bytes(4, "big")
+                + bytes([0, 0, 0, 0x85, 1, 0x00 if direction == "dl" else 0x10, qfi, 0]))
+    require(wire[:16] == expected, f"{record['payload']}: N3 TEID/QFI/PDU-session-container mismatch")
+    ip = wire[16:]
+    require(len(ip) >= 28 and ip[0] == 0x45 and ip[9] == 17 and
+            int.from_bytes(ip[2:4], "big") == len(ip) and _ipv4_checksum_ok(ip[:20]),
+            f"{record['payload']}: invalid inner IPv4 packet")
+    src, dst = str(ipaddress.ip_address(ip[12:16])), str(ipaddress.ip_address(ip[16:20]))
+    sport, dport = int.from_bytes(ip[20:22], "big"), int.from_bytes(ip[22:24], "big")
+    udp_len = int.from_bytes(ip[24:26], "big")
+    if direction == "ul":
+        require(src == ue_ip and dst == remote_ip and sport == 41000 + session["psi"]
+                and dport == 42000 + session["psi"],
+                f"{record['payload']}: N3 uplink inner IP/ports do not match the UE role")
+    else:
+        require(src == remote_ip and dst == ue_ip and sport == 42000 + session["psi"]
+                and dport == 41000 + session["psi"],
+                f"{record['payload']}: N3 downlink inner IP/ports do not match the UE role")
+    payload = ip[28:]
+    require(udp_len == 8 + len(payload) and payload == record["payload"].encode(),
+            f"{record['payload']}: N3 inner UDP payload mismatch")
+    return ip, teid
+
+
+def _decode_inner_payload(ip):
+    require(len(ip) >= 28 and ip[0] == 0x45 and ip[9] == 17, "protected DRB plaintext is not IPv4/UDP")
+    return ip[28:].decode()
+
+
+def _sealed_epochs(oracle, gen, direction, drb, sn):
+    return sorted({key[3] for key in oracle.sealed_gen
+                   if key[0] == gen and key[1] == direction and key[2] == drb and key[4] == sn})
+
+
+def _bind_ue_lifecycle(oracle, key_path, gen, tag, expected_payloads, n3_records, session, ue_ip, remote_ip,
+                       optional_prefix=None):
+    """STRICT per-UE/per-lifecycle/per-direction binding: every expected real N3 application receipt must correspond to
+    an independently decrypted DRB SDU under this UE lifecycle key/capture-generation, with the exact direction, SDAP
+    QFI, inner IP/UDP payload; no aggregate plaintext substring search is used."""
+    hard = set(expected_payloads)
+    frames = oracle.decode_packets_gen(key_path, gen)
+    matched = {}
+    for (direction, drb, sn), (qfi, ip) in sorted(frames.items()):
+        payload = _decode_inner_payload(ip)
+        if payload not in hard and not (optional_prefix and payload.startswith(optional_prefix)):
+            raise RuntimeError(f"{tag} gen={gen}: unexpected protected payload {payload!r} in this lifecycle")
+        require(payload not in matched, f"{tag} gen={gen}: duplicate protected frame for {payload!r}")
+        want_direction = "ul" if direction == 0 else "dl"
+        require(payload.endswith("-" + want_direction),
+                f"{tag} gen={gen}: protected payload {payload!r} appeared in the wrong direction {want_direction}")
+        require(qfi == session["qfi"], f"{tag} gen={gen}: protected payload {payload!r} QFI={qfi} != {session['qfi']}")
+        epochs = _sealed_epochs(oracle, gen, direction, drb, sn)
+        require(len(epochs) == 1, f"{tag} gen={gen}: ambiguous protected radio epoch for {payload!r}")
+        matched[payload] = {
+            "payload": payload, "direction": want_direction, "drb": drb, "sn": sn, "qfi": qfi,
+            "capture_generation": gen, "radio_epoch": epochs[0], "key": key_path.name,
+        }
+    entries = []
+    for payload in sorted(hard):
+        direction = "ul" if payload.endswith("-ul") else "dl"
+        require(payload in n3_records, f"{tag}: missing real N3 application receipt for {payload}")
+        ip, teid = _validate_n3_gpdu(n3_records[payload], session, direction, ue_ip, remote_ip)
+        require(payload in matched, f"{tag} gen={gen}: no protected DRB counterpart for {payload}")
+        entry = dict(matched[payload])
+        entry.update({
+            "psi": session["psi"], "teid": teid, "ue_ip": ue_ip, "remote_ip": remote_ip,
+            "n3_wire_sha256": hashlib.sha256(n3_records[payload]["wire"]).hexdigest(),
+            "inner_ip_sha256": hashlib.sha256(ip).hexdigest(),
+        })
+        entries.append(entry)
+    require({"ul", "dl"} <= {e["direction"] for e in entries}, f"{tag}: lifecycle lacks bidirectional binding")
+    return entries, sorted({e["radio_epoch"] for e in entries}), sorted({e["drb"] for e in entries})
+
+
+def _validate_single_bearer_unchanged(oracle, capture_generation, label):
+    gens = sorted({key[0] for key in oracle.sealed_gen})
+    drbs = sorted({key[2] for key in oracle.sealed_gen})
+    epochs = sorted({key[3] for key in oracle.sealed_gen})
+    require(gens == [capture_generation],
+            f"{label}: expected only capture generation {capture_generation}, saw {gens}")
+    require(drbs == [1], f"{label}: expected the single original DRB 1, saw {drbs}")
+    require(len(epochs) == 1, f"{label}: multiple radio epochs on one unchanged bearer: {epochs}")
+    binding = oracle.bindings.get(1)
+    require(binding is not None and binding[0] == epochs[0],
+            f"{label}: DRB binding {binding} does not match the single radio epoch {epochs[0]}")
+    return {"capture_generations": gens, "drbs": drbs, "radio_epochs": epochs,
+            "drb1_binding": [binding[0], binding[1], binding[2]]}
+
+
 def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     # One unique run id per isolated run; the gNB witness sink and the peer both stamp it so the validator can join the
     # acceptance-point events with the peer-decoded N2 records of the same run (never by wall-clock ordering).
@@ -431,7 +579,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     establish_via_cli = full and (scenario in ("success", "amf-restart-r07") or ipv6_case)
     # The gNB-initiated Full Reset is launched through the real management entry (nr-cli), so that scenario needs the
     # private CLI process table even though its UEs are driven by the peer (establish_via_cli stays false for it).
-    enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS or scenario in GNB_RESET
+    enable_cli = establish_via_cli or scenario in REGISTRATION_SCENARIOS or scenario in GNB_RESET or scenario in GNB_PARTIAL
     if enable_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
         table = Path("/tmp/RANWEAVE.proc-table")
@@ -476,7 +624,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             environment["RANWEAVE_NR_DUAL_MODE"] = {
                 "d10-baseline": "baseline", "d10-release": "release",
                 "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset",
-                "gnb-full-reset": "gnb-full-reset"}.get(scenario, "control")
+                "gnb-full-reset": "gnb-full-reset",
+                "gnb-partial-reset": "gnb-partial-reset",
+                "gnb-partial-reset-control": "gnb-partial-reset-control"}.get(scenario, "control")
         if binary == "nr-gnb":
             environment["RANWEAVE_NGAP_WITNESS_FILE"] = str(output / "ngap-witness.jsonl")
         environment.pop("RANWEAVE_NR_FIXTURE_PROFILE", None)
@@ -512,7 +662,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         # gNB's RRCReconfiguration (touching rrc-config-pending) so the setup transaction stays genuinely pending while
         # the peer injects the UE Context Release Command.
         relay_scenario = scenario
-        relearn_scenarios = ("d10-partial-reset", "d10-full-reset", "gnb-full-reset")
+        relearn_scenarios = ("d10-partial-reset", "d10-full-reset", "gnb-full-reset", "gnb-partial-reset")
         relay = cleanup.enter_context(Relay(output, relay_scenario, full,
                                             runtime / "as-reference.key", build / "nr-integration-peer",
                                             relearn_ue=(scenario in relearn_scenarios))) if bearer_aware else None
@@ -526,7 +676,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         gnb_log = output / "gnb.log"
         # The gNB-initiated Full Reset drives the real gNB management entry, so its CLI must be enabled for that scenario
         # (do NOT pass -l/--disable-cmd). Every other scenario keeps the CLI disabled as before.
-        gnb = start("nr-gnb", gnb_log.name, *(("-c", "gnb.yaml") if scenario in GNB_RESET else ("-l", "-c", "gnb.yaml")))
+        gnb = start("nr-gnb", gnb_log.name,
+                    *(("-c", "gnb.yaml") if scenario in (*GNB_RESET, *GNB_PARTIAL) else ("-l", "-c", "gnb.yaml")))
         if scenario == "barred":
             wait_for(peer, peer_log, "NG-SETUP-HELD", 8)
             result = verify_barred()
@@ -556,7 +707,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if scenario in D10_ALL:
             mode = {"d10-baseline": "baseline", "d10-release": "release",
                     "d10-partial-reset": "partial-reset", "d10-full-reset": "full-reset",
-                    "gnb-full-reset": "gnb-full-reset"}.get(scenario, "control")
+                    "gnb-full-reset": "gnb-full-reset",
+                    "gnb-partial-reset": "gnb-partial-reset",
+                    "gnb-partial-reset-control": "gnb-partial-reset-control"}.get(scenario, "control")
             # Dual-UE: two real UEs on one gNB, each via its own relay; probes are time-sliced (single UPF reader).
             ue_a = UE.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "").replace(
                 "gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -575,6 +728,76 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             ue_a_proc = start("nr-ue", "ue.log", "-l", "-r", "-c", "ue.yaml")
             wait_for(peer, peer_log, "NR-DUAL-UE-A-READY", 90)
             ue_b_proc = start("nr-ue", "ue2.log", "-l", "-r", "-c", "ue2.yaml")
+            _cli_state = {}
+
+            def _gnb_cli(*args):
+                if "node" not in _cli_state:
+                    # Discover the gNB's registered CLI node name (derived from PLMN/gNB-ID at config load) rather than
+                    # hard-coding it; --dump lists the nodes visible in this private PID/net namespace.
+                    dump = subprocess.run([build / "nr-cli", "--dump"], cwd=runtime, timeout=10,
+                                          capture_output=True, text=True)
+                    gnb_names = [ln.strip() for ln in dump.stdout.splitlines()
+                                 if ln.strip().startswith("RANWeave-gnb")]
+                    require(gnb_names, f"no gNB node in nr-cli --dump: out={dump.stdout!r} err={dump.stderr!r}")
+                    _cli_state["node"] = gnb_names[0]
+                node = _cli_state["node"]
+                proc = subprocess.run([build / "nr-cli", node, *args], cwd=runtime, timeout=10,
+                                      capture_output=True, text=True)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"nr-cli {node} {' '.join(args)} failed rc={proc.returncode} "
+                                       f"out={proc.stdout!r} err={proc.stderr!r}")
+                return proc
+
+            if scenario == "gnb-partial-reset":
+                # gNB-initialized Partial Reset: both UEs are registered with real pre traffic. The REAL local
+                # management entry (nr-cli -> gnb-side CLI -> NGAP task FIFO) selects exactly UE A; the peer receives
+                # and actually retires A from its resource table, answers an ordered-list Partial ACK. Only A is
+                # restarted after the gNB logs recovery ready; B stays on its original process/bearer.
+                wait_for(peer, peer_log, "NR-DUAL-GNB-PARTIAL-PRE-READY", 90)
+                pre_lines = [ln for ln in read_log(peer_log).splitlines()
+                             if ln.startswith("NR-DUAL-GNB-PARTIAL-PRE-READY ")]
+                require(len(pre_lines) == 1, "gnb-partial-reset missing unique PRE-READY marker")
+                _pre_marker, pre = _peer_fields(pre_lines[0])
+                ran_a, amf_a = int(pre["ranA"]), int(pre["amfA"])
+                ran_b, amf_b = int(pre["ranB"]), int(pre["amfB"])
+                listing = _gnb_cli("-e", "amf-list").stdout
+                match = re.search(r"id:\s*(\d+)", listing)
+                require(match is not None, f"could not parse AMF id from amf-list: {listing!r}")
+                amf_id = match.group(1)
+                ue_listing = _gnb_cli("-e", "ue-list").stdout
+                require(ue_listing.count("ue-id:") >= 2,
+                        f"ue-list does not show both UEs before the targeted reset: {ue_listing!r}")
+                for label, value in (("ran-ngap-id", ran_a), ("ran-ngap-id", ran_b),
+                                     ("amf-ngap-id", amf_a), ("amf-ngap-id", amf_b)):
+                    require(re.search(rf"{label}:\s*{value}\b", ue_listing) is not None,
+                            f"ue-list missing {label}={value}: {ue_listing!r}")
+                trigger_out = _gnb_cli("-e", f"gnb-partial-reset {amf_id} {ran_a} {amf_a}").stdout
+                (output / "gnb-partial-reset-trigger.txt").write_text(
+                    f"amf-list:\n{listing}\nue-list:\n{ue_listing}\n"
+                    f"trigger(gnb-partial-reset {amf_id} {ran_a} {amf_a}):\n{trigger_out}\n")
+                require("gNB Partial Reset accepted" in trigger_out,
+                        f"gNB Partial Reset was not accepted by the local management entry: {trigger_out!r}")
+                print(f"RANWEAVE-NR-GNB-PARTIAL-TRIGGERED amf_id={amf_id} ran={ran_a} amf={amf_a}", flush=True)
+
+                wait_for(peer, peer_log, "NR-DUAL-GNB-PARTIAL-ACK-SENT", 60)
+                wait_for(gnb, gnb_log, "gNB-initiated Partial NG Reset", 60)
+                wait_for(gnb, gnb_log, "recovery ready", 60)
+                status_out = _gnb_cli("-e", f"gnb-reset-status {amf_id}").stdout
+                (output / "gnb-partial-reset-status.txt").write_text(status_out)
+                require("gNB Partial Reset" in status_out and "phase=COMPLETED" in status_out
+                        and "wire-acked=yes" in status_out and "local-settled=1/1" in status_out,
+                        f"gNB Partial Reset status did not reach the bounded completed state: {status_out!r}")
+                # Snapshot both old keys only for the independent offline protection oracle analysis (kept in the
+                # ephemeral runtime dir; never copied to reports/evidence).
+                for src, dst in (("as-reference.key", "a-old.key"), ("as-reference-ue2.key", "b-old.key")):
+                    (runtime / dst).write_bytes((runtime / src).read_bytes())
+                wait_for(peer, peer_log, "NR-DUAL-A-RESTART-READY", 60)
+                stop(ue_a_proc)
+                ue_a_proc = start("nr-ue", "ue-restart.log", "-l", "-r", "-c", "ue.yaml")
+            if scenario == "gnb-partial-reset-control":
+                # No-Reset control for the new Partial fixture: no management trigger, no Reset, both original UEs
+                # (process/context/DRB) remain untouched; both do pre/post protected bidirectional traffic.
+                wait_for(peer, peer_log, "NR-DUAL-GNB-PARTIAL-CONTROL-PRE-READY", 90)
             if scenario == "d10-partial-reset":
                 # The peer has reset A and is waiting for a fresh registration; reboot UE-A (same config) so it
                 # re-accesses the SAME gNB association with a fresh UE context.
@@ -597,23 +820,6 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 # Both UEs are registered with pre-Reset traffic; now trigger the gNB's OWN Full Reset through the real
                 # management entry (nr-cli), NOT by the peer. The peer only receives and acknowledges.
                 wait_for(peer, peer_log, "NR-DUAL-GNB-FULL-RESET-PRE-READY", 90)
-
-                # Discover the gNB's registered CLI node name (the real node name is derived from PLMN/gNB-ID at config
-                # load) rather than hard-coding it; --dump lists the nodes visible in this private PID/net namespace.
-                dump = subprocess.run([build / "nr-cli", "--dump"], cwd=runtime, timeout=10,
-                                      capture_output=True, text=True)
-                gnb_names = [ln.strip() for ln in dump.stdout.splitlines()
-                             if ln.strip().startswith("RANWeave-gnb")]
-                require(gnb_names, f"no gNB node in nr-cli --dump: out={dump.stdout!r} err={dump.stderr!r}")
-                gnb_name = gnb_names[0]
-
-                def _gnb_cli(*args):
-                    proc = subprocess.run([build / "nr-cli", gnb_name, *args],
-                                          cwd=runtime, timeout=10, capture_output=True, text=True)
-                    if proc.returncode != 0:
-                        raise RuntimeError(f"nr-cli {gnb_name} {' '.join(args)} failed rc={proc.returncode} "
-                                           f"out={proc.stdout!r} err={proc.stderr!r}")
-                    return proc
 
                 listing = _gnb_cli("-e", "amf-list").stdout
                 match = re.search(r"id:\s*(\d+)", listing)
@@ -641,7 +847,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                            "control": "NR-DUAL-UE-CONTROL-COMPLETE",
                            "partial-reset": "NR-DUAL-UE-PARTIAL-RESET-COMPLETE",
                            "full-reset": "NR-DUAL-UE-FULL-RESET-COMPLETE",
-                           "gnb-full-reset": "NR-DUAL-UE-GNB-FULL-RESET-COMPLETE"}[mode]
+                           "gnb-full-reset": "NR-DUAL-UE-GNB-FULL-RESET-COMPLETE",
+                           "gnb-partial-reset": "NR-DUAL-UE-GNB-PARTIAL-RESET-COMPLETE",
+                           "gnb-partial-reset-control": "NR-DUAL-UE-GNB-PARTIAL-CONTROL-COMPLETE"}[mode]
             wait_for(peer, peer_log, done_marker, 150)
             text = read_log(peer_log)
             require("NR-DUAL-UE-B-READY" in text and "concurrency=timesliced" in text,
@@ -703,6 +911,19 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                         "gnb-full-reset produced a UE Context Release Complete")
                 require(text.count("NR-N3-UPLINK") >= 4 and text.count("NR-N3-DOWNLINK") >= 4,
                         "gnb-full-reset missing bidirectional N3 evidence")
+                gnb_text = read_log(gnb_log)
+                require(gnb_text.count("NG Setup procedure is successful") == 1,
+                        "gnb-full-reset did not keep exactly one NG Setup on the same association")
+                require("Association terminated" not in gnb_text,
+                        "gnb-full-reset terminated/recreated the N2 association")
+                require(gnb_text.count("UE[2] new signal detected") == 1,
+                        "gnb-full-reset re-established B more than once")
+                retired_lines = [ln for ln in text.splitlines()
+                                 if ln.startswith("NR-DUAL-GNB-PEER-RESOURCES-RETIRED ")]
+                require(len(retired_lines) == 1, "gnb-full-reset missing one peer resource retirement receipt")
+                _r_marker, rvals = _peer_fields(retired_lines[0])
+                require(rvals["after"].startswith("count=0") and rvals["receipt"].endswith("retired=2;after=0"),
+                        f"peer Full resource retirement receipt is incomplete: {retired_lines[0]!r}")
                 # The gNB (not the peer) sent the request; keep the real on-wire request/ACK hex for INDEPENDENT Pycrate
                 # decode (the harness itself only records; the offline gate decodes with the external implementation).
                 req = re.search(r"NR-DUAL-GNB-FULL-RESET-RECEIVED hex=([0-9a-fA-F]+)", text)
@@ -710,30 +931,341 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 require(req is not None and ack is not None, "gnb-full-reset missing on-wire request/ACK hex")
                 (output / "gnb-reset-request.hex").write_text(req.group(1) + "\n")
                 (output / "gnb-reset-ack.hex").write_text(ack.group(1) + "\n")
-                # Protection is a HARD gate: pre-Reset frames decrypt with the snapshot old key, post-Reset with the
-                # fresh key, for BOTH A and B, binding each direction's real payload.
-                bound_all = []
-                plan = (
-                    (relay.data if relay is not None else None, runtime / "a-old.key", runtime / "as-reference.key",
-                     ("a-pre-ul", "a-pre-dl"), ("a-post-ul", "a-post-dl"), "A"),
-                    (relay2.data if relay2 is not None else None, runtime / "b-old.key", runtime / "as-reference-ue2.key",
-                     ("b-pre-ul", "b-pre-dl"), ("b-post-ul", "b-post-dl"), "B"),
-                )
-                for data, old_key, new_key, pre_names, post_names, tag in plan:
-                    require(data is not None, f"gnb-full-reset {tag} protection oracle missing")
-                    gens = sorted({k[0] for k in data.sealed_gen})
-                    require(gens == [0, 1], f"gnb-full-reset {tag} expected capture generations [0,1], saw {gens}")
-                    frames_old = data.decode_packets_gen(old_key, 0)
-                    frames_new = data.decode_packets_gen(new_key, 1)
-                    plain_old = b"".join(ip for _k, (_q, ip) in sorted(frames_old.items()))
-                    plain_new = b"".join(ip for _k, (_q, ip) in sorted(frames_new.items()))
-                    for nm in pre_names:
-                        require(nm.encode() in plain_old, f"{tag} pre-Reset protection missing {nm}")
-                    for nm in post_names:
-                        require(nm.encode() in plain_new, f"{tag} post-Reset protection missing {nm}")
-                    bound_all.extend(list(pre_names) + list(post_names))
-                (output / "d10-protection-bind.json").write_text(json.dumps({"bound_payloads": bound_all}) + "\n")
+                # STRICT per-UE/lifecycle/direction binding (no aggregate substring search): pre frames with the
+                # snapshot old keys, post frames with the fresh keys, exact N3 G-PDU <-> DRB SDAP/PDCP match.
+                require(len(_peer_records(text, ("NR-DUAL-UE-A-READY",))) == 1
+                        and len(_peer_records(text, ("NR-DUAL-UE-B-READY",))) == 1
+                        and len(_peer_records(text, ("NR-DUAL-A-REACCESS-READY",))) == 1
+                        and len(_peer_records(text, ("NR-DUAL-B-REACCESS-READY",))) == 1,
+                        "gnb-full-reset missing unique per-UE ready/reaccess markers")
+                a_ready = _peer_records(text, ("NR-DUAL-UE-A-READY",))[0][1]
+                b_ready = _peer_records(text, ("NR-DUAL-UE-B-READY",))[0][1]
+                a_new = _peer_records(text, ("NR-DUAL-A-REACCESS-READY",))[0][1]
+                b_new = _peer_records(text, ("NR-DUAL-B-REACCESS-READY",))[0][1]
+                sessions = _sessions_by_teid(text)
+                n3 = _n3_records_by_payload(text)
+                a_old_key, a_new_key = runtime / "a-old.key", runtime / "as-reference.key"
+                b_old_key, b_new_key = runtime / "b-old.key", runtime / "as-reference-ue2.key"
+                require(a_old_key.read_bytes() != a_new_key.read_bytes(),
+                        "gnb-full-reset A did not derive a fresh AS key on re-access")
+                require(b_old_key.read_bytes() != b_new_key.read_bytes(),
+                        "gnb-full-reset B did not derive a fresh AS key on re-access")
+                a_old_e, a_old_eps, _ = _bind_ue_lifecycle(
+                    relay.data, a_old_key, 0, "gnb-full A-old", ("a-pre-ul", "a-pre-dl"), n3,
+                    sessions[(int(a_ready["ul-teid"]), int(a_ready["dl-teid"]))], "10.70.1.2", "10.70.1.9")
+                a_new_e, a_new_eps, _ = _bind_ue_lifecycle(
+                    relay.data, a_new_key, 1, "gnb-full A-new", ("a-post-ul", "a-post-dl"), n3,
+                    sessions[(int(a_new["ul-teid"]), int(a_new["dl-teid"]))], "10.70.1.2", "10.70.1.9")
+                b_old_e, b_old_eps, _ = _bind_ue_lifecycle(
+                    relay2.data, b_old_key, 0, "gnb-full B-old", ("b-pre-ul", "b-pre-dl"), n3,
+                    sessions[(int(b_ready["ul-teid"]), int(b_ready["dl-teid"]))], "10.71.1.2", "10.71.1.9")
+                b_new_e, b_new_eps, _ = _bind_ue_lifecycle(
+                    relay2.data, b_new_key, 1, "gnb-full B-new", ("b-post-ul", "b-post-dl"), n3,
+                    sessions[(int(b_new["ul-teid"]), int(b_new["dl-teid"]))], "10.71.1.2", "10.71.1.9")
+                # Fresh RRC contexts may reuse a numeric RLS radio epoch; require distinct fresh session/IDs and
+                # capture-generation-bound old/new protection instead.
+                require(int(a_new["ul-teid"]) != int(a_ready["ul-teid"])
+                        and int(a_new["dl-teid"]) != int(a_ready["dl-teid"])
+                        and int(b_new["ul-teid"]) != int(b_ready["ul-teid"])
+                        and int(b_new["dl-teid"]) != int(b_ready["dl-teid"]),
+                        "gnb-full-reset did not establish fresh per-UE session/TEID mappings for both UEs")
+                require(sorted({k[0] for k in relay.data.sealed_gen}) == [0, 1]
+                        and sorted({k[0] for k in relay2.data.sealed_gen}) == [0, 1],
+                        "gnb-full-reset capture generations are not [0,1] for both UEs")
+                bound_all = [e["payload"] for e in a_old_e + a_new_e + b_old_e + b_new_e]
+                (output / "d10-protection-bind.json").write_text(json.dumps({
+                    "mode": "gnb-full-reset", "scenario": scenario, "run_id": run_id,
+                    "bound_payloads": bound_all,
+                    "A_old": {"capture_generation": 0, "radio_epochs": a_old_eps, "bindings": a_old_e},
+                    "A_new": {"capture_generation": 1, "radio_epochs": a_new_eps, "bindings": a_new_e},
+                    "B_old": {"capture_generation": 0, "radio_epochs": b_old_eps, "bindings": b_old_e},
+                    "B_new": {"capture_generation": 1, "radio_epochs": b_new_eps, "bindings": b_new_e},
+                }, indent=2) + "\n")
                 print(f"RANWEAVE-NR-GNB-RESET-PROTECTION-BOUND payloads={','.join(bound_all)}", flush=True)
+            elif mode == "gnb-partial-reset":
+                for m in ("a-pre-ul", "a-pre-dl", "b-pre-ul", "b-pre-dl",
+                          "NR-DUAL-GNB-PARTIAL-PRE-READY", "NR-DUAL-GNB-PARTIAL-RECEIVED",
+                          "NR-DUAL-GNB-PARTIAL-PEER-RECEIPT", "NR-DUAL-GNB-PARTIAL-PEER-A-RETIRED",
+                          "NR-DUAL-GNB-PARTIAL-PEER-B-PRESERVED", "NR-DUAL-GNB-PARTIAL-ACK-SENT",
+                          "NR-DUAL-A-REACCESS-READY", "a-post-ul", "a-post-dl", "b-post-ul", "b-post-dl"):
+                    require(m in text, f"gnb-partial-reset missing marker {m}")
+                require("NR-DUAL-B-REACCESS-READY" not in text,
+                        "gnb-partial-reset re-registered/restarted UE B")
+                require("NR-DUAL-A-RELEASE-COMPLETE" not in text,
+                        "gnb-partial-reset produced a UE Context Release Complete")
+                require(read_log(output / "ue-restart.log").count("Initial Registration is successful") == 1,
+                        "A re-access did not register exactly once")
+                ue2_text = read_log(output / "ue2.log")
+                require(ue2_text.count("Initial Registration is successful") == 1,
+                        "B re-registered across the A-only Partial Reset")
+                require(ue2_text.count("NR UE DRB active") == 1,
+                        "B DRB was rebuilt/duplicated across the A-only Partial Reset")
+                gnb_text = read_log(gnb_log)
+                require("gNB-initiated Full NG Reset" not in gnb_text,
+                        "gNB Partial scenario unexpectedly executed the Full Reset path")
+                require(gnb_text.count("NG Setup procedure is successful") == 1,
+                        "gNB Partial scenario did not keep exactly one NG Setup on the same association")
+                require(gnb_text.count("gNB-initiated Partial NG Reset") >= 2
+                        and "recovery ready" in gnb_text and "COMPLETE for AMF" in gnb_text,
+                        "gNB did not log the gNB-initiated Partial send+completion/recovery ready")
+                require("Association terminated" not in gnb_text,
+                        "gNB Partial scenario terminated/recreated the N2 association")
+                require(gnb_text.count("UE[2] new signal detected") == 1,
+                        "B was re-established (second new-signal) across the A-only Partial Reset")
+                require(len(_peer_records(text, ("NG-SETUP",))) == 1,
+                        "gNB Partial scenario did not keep exactly one NG Setup")
+                require(len(_peer_records(text, ("NR-DUAL-UE-A-READY",))) == 1
+                        and len(_peer_records(text, ("NR-DUAL-UE-B-READY",))) == 1,
+                        "gnb-partial-reset missing unique initial UE ready markers")
+
+                pre_recs = _peer_records(text, ("NR-DUAL-GNB-PARTIAL-PRE-READY",))
+                rec_recs = _peer_records(text, ("NR-DUAL-GNB-PARTIAL-RECEIVED",))
+                re_recs = _peer_records(text, ("NR-DUAL-A-REACCESS-READY",))
+                require(len(pre_recs) == 1 and len(rec_recs) == 1 and len(re_recs) == 1,
+                        "gnb-partial-reset missing unique pre-reset/receive/reaccess records")
+                pre = pre_recs[0][1]
+                ran_a, amf_a = int(pre["ranA"]), int(pre["amfA"])
+                ran_b, amf_b = int(pre["ranB"]), int(pre["amfB"])
+                stream_a, stream_b = int(pre["streamA"]), int(pre["streamB"])
+                ul_a, dl_a = int(pre["ulTeidA"]), int(pre["dlTeidA"])
+                ul_b, dl_b = int(pre["ulTeidB"]), int(pre["dlTeidB"])
+                new_a = re_recs[0][1]
+                ran_a2, amf_a2 = int(new_a["ran"]), int(new_a["amf"])
+                ul_a2, dl_a2 = int(new_a["ul-teid"]), int(new_a["dl-teid"])
+                require(ran_a != ran_b and amf_a != amf_b and ul_a != ul_b and dl_a != dl_b,
+                        "dual-UE initial identities/TEIDs are not distinct")
+                require(amf_a2 == amf_a and ran_a2 != ran_a and ul_a2 != ul_a and dl_a2 != dl_a,
+                        "A re-access did not enter a fresh context/session mapping")
+
+                # Real on-wire normal request/ACK bytes (independent Pycrate consumes these raw hex bytes offline).
+                rreq = re.search(r"NR-DUAL-GNB-PARTIAL-RECEIVED hex=([0-9a-fA-F]+) item_count=(\d+) "
+                                 r"ran=(\d+) amf=(\d+)", text)
+                rack = re.search(r"NR-DUAL-GNB-PARTIAL-ACK-SENT hex=([0-9a-fA-F]+)", text)
+                require(rreq is not None and rack is not None,
+                        "gnb-partial-reset missing normal request/ACK hex or decoded target")
+                require(int(rreq.group(2)) == 1 and int(rreq.group(3)) == ran_a
+                        and int(rreq.group(4)) == amf_a,
+                        "gNB Partial NG Reset request list was not exactly the selected UE-A request item")
+                (output / "gnb-partial-reset-request.hex").write_text(rreq.group(1) + "\n")
+                (output / "gnb-partial-reset-ack.hex").write_text(rack.group(1) + "\n")
+
+                sessions = _sessions_by_teid(text)
+                sess_a_old = sessions.get((ul_a, dl_a))
+                sess_a_new = sessions.get((ul_a2, dl_a2))
+                sess_b = sessions.get((ul_b, dl_b))
+                require(sess_a_old is not None and sess_a_new is not None and sess_b is not None,
+                        "missing real PDU-session establishment record for A-old/A-new/B")
+                qfi = sess_a_old["qfi"]
+                require(sess_a_new["qfi"] == qfi and sess_b["qfi"] == qfi,
+                        "session QFI changed across the A-only Partial Reset")
+
+                # Synthetic-AMF actual resource table receipt: item presence/value matches A; action=retired before ACK;
+                # B mapping is identical before/after.
+                receipts = [ln for ln in text.splitlines()
+                            if ln.startswith("NR-DUAL-GNB-PARTIAL-PEER-RECEIPT ")]
+                require(len(receipts) == 1, "missing unique synthetic-AMF resource receipt")
+                receipt = receipts[0].split(" ", 1)[1]
+                a_before = (f"amf={amf_a};ran={ran_a};stream={stream_a};active=1;"
+                            f"psi={sess_a_old['psi']};qfi={qfi};ul={ul_a};dl={dl_a}")
+                b_mapping = (f"amf={amf_b};ran={ran_b};stream={stream_b};active=1;"
+                             f"psi={sess_b['psi']};qfi={qfi};ul={ul_b};dl={dl_b}")
+                expected_receipt = (
+                    "requested=1;before=2;items=["
+                    f"{{amf_present=1;amf={amf_a};ran_present=1;ran={ran_a};action=retired;"
+                    f"before={a_before};after=absent}}];retired=1;not_found=0;after=1")
+                require(receipt == expected_receipt,
+                        f"AMF A-retirement receipt is not the actual item-scoped resource-table action: "
+                        f"got={receipt!r} expected={expected_receipt!r}")
+                a_ret = _peer_records(text, ("NR-DUAL-GNB-PARTIAL-PEER-A-RETIRED",))
+                b_pre = _peer_records(text, ("NR-DUAL-GNB-PARTIAL-PEER-B-PRESERVED",))
+                require(len(a_ret) == 1 and len(b_pre) == 1,
+                        "missing peer A-retired/B-preserved resource state records")
+                require(a_ret[0][1]["before"] == a_before and a_ret[0][1]["after"] == "absent",
+                        "peer A resource before/after state does not show actual retirement")
+                require(b_pre[0][1]["before"] == b_mapping and b_pre[0][1]["after"] == b_mapping,
+                        "peer B original resource mapping was not preserved exactly")
+
+                lines = text.splitlines()
+
+                def _line_no(marker):
+                    hits = [i for i, ln in enumerate(lines) if ln.startswith(marker)]
+                    require(len(hits) == 1, f"expected exactly one {marker} line in the peer trace")
+                    return hits[0]
+
+                n_received = _line_no("NR-DUAL-GNB-PARTIAL-RECEIVED ")
+                n_receipt = _line_no("NR-DUAL-GNB-PARTIAL-PEER-RECEIPT ")
+                n_a_ret = _line_no("NR-DUAL-GNB-PARTIAL-PEER-A-RETIRED ")
+                n_b_pres = _line_no("NR-DUAL-GNB-PARTIAL-PEER-B-PRESERVED ")
+                n_ack = _line_no("NR-DUAL-GNB-PARTIAL-ACK-SENT ")
+                require(n_received < n_receipt < n_a_ret < n_ack and n_receipt < n_b_pres < n_ack,
+                        "peer retirement receipt does not precede the Partial NG Reset Acknowledge")
+
+                during_lines = [ln for ln in lines if ln.startswith("NR-DUAL-GNB-PARTIAL-B-DURING-")]
+                require(len(during_lines) == 2,
+                        f"expected two result records for B during-reset probe, saw {during_lines}")
+                observed_during = []
+                unobserved_during = []
+                for line in during_lines:
+                    d_marker, dvals = _peer_fields(line)
+                    require(dvals["direction"] in ("ul", "dl") and
+                            dvals["payload"] == f"b-during-{dvals['direction']}",
+                            f"malformed B during-reset probe result: {line!r}")
+                    if d_marker.endswith("-OK"):
+                        observed_during.append({"direction": dvals["direction"], "payload": dvals["payload"]})
+                    elif d_marker.endswith("-NOT-ESTABLISHED"):
+                        unobserved_during.append({"direction": dvals["direction"], "payload": dvals["payload"]})
+                    else:
+                        raise RuntimeError(f"unexpected B during-reset probe marker: {d_marker!r}")
+                require(len({d["direction"] for d in observed_during + unobserved_during}) == 2,
+                        "B during-reset probe did not cover both directions exactly once")
+                n_during = [i for i, ln in enumerate(lines)
+                            if ln.startswith("NR-DUAL-GNB-PARTIAL-B-DURING-")]
+                require(all(n_b_pres < i < n_ack for i in n_during),
+                        "B during-window probes were not actually between peer retirement and the ACK")
+                observed_names = sorted(d["payload"] for d in observed_during)
+                if not observed_during:
+                    b_during_window = "NOT_ESTABLISHED"
+                elif len(observed_during) == 2:
+                    b_during_window = "ESTABLISHED_BOTH_DIRECTIONS_BETWEEN_PEER_RETIREMENT_AND_ACK"
+                else:
+                    b_during_window = "PARTIAL_" + observed_during[0]["direction"].upper()
+
+                n3 = _n3_records_by_payload(text)
+                a_old_key, a_new_key = runtime / "a-old.key", runtime / "as-reference.key"
+                b_old_key, b_final_key = runtime / "b-old.key", runtime / "as-reference-ue2.key"
+                require(a_old_key.read_bytes() != a_new_key.read_bytes(),
+                        "A did not derive a fresh AS key after the Partial Reset")
+                require(b_old_key.read_bytes() == b_final_key.read_bytes(),
+                        "B AS key changed across the A-only Partial Reset")
+
+                a_old_e, a_old_eps, a_old_drbs = _bind_ue_lifecycle(
+                    relay.data, a_old_key, 0, "A-old", ("a-pre-ul", "a-pre-dl"), n3,
+                    sess_a_old, "10.70.1.2", "10.70.1.9")
+                a_new_e, a_new_eps, a_new_drbs = _bind_ue_lifecycle(
+                    relay.data, a_new_key, 1, "A-new", ("a-post-ul", "a-post-dl"), n3,
+                    sess_a_new, "10.70.1.2", "10.70.1.9")
+                require(sorted({k[0] for k in relay.data.sealed_gen}) == [0, 1],
+                        "A capture generations are not pre=0/post=1 lifecycle-bound")
+                # A fresh RRC context may reuse a numeric RLS radio epoch (fixture starts each new UE context at 1);
+                # lifecycle separation is proven by fresh RAN ID/TEIDs/AS key plus capture-generation-bound protection.
+                require(a_old_eps and a_new_eps and sorted(a_old_drbs) == [1] and sorted(a_new_drbs) == [1],
+                        "A pre/post lifecycles are not independently present on DRB 1")
+                require(all(b["payload"] in ("a-pre-ul", "a-pre-dl") for b in a_old_e)
+                        and all(b["payload"] in ("a-post-ul", "a-post-dl") for b in a_new_e),
+                        "A old/new payloads are not bound to their own capture generation/key")
+
+                b_expected = ["b-pre-ul", "b-pre-dl", "b-post-ul", "b-post-dl"] + observed_names
+                b_e, b_eps, b_drbs = _bind_ue_lifecycle(
+                    relay2.data, b_old_key, 0, "B", tuple(b_expected), n3,
+                    sess_b, "10.71.1.2", "10.71.1.9", optional_prefix="b-during-")
+                b_summary = _validate_single_bearer_unchanged(relay2.data, 0, "B")
+                require(relay2.capture_generation == 0,
+                        "B capture generation advanced (B was treated as a new UE lifecycle)")
+                require(relay.capture_generation == 1,
+                        "A capture generation did not advance exactly once on genuine re-access")
+                require(sorted(relay.data.bindings) == [1] and sorted(relay2.data.bindings) == [1],
+                        "unexpected extra DRBs on the dual-UE single-bearer fixture")
+
+                bound_all = [e["payload"] for e in a_old_e + a_new_e + b_e]
+                (output / "d10-protection-bind.json").write_text(json.dumps({
+                    "mode": "gnb-partial-reset", "scenario": scenario, "run_id": run_id,
+                    "A_old": {"capture_generation": 0, "radio_epochs": a_old_eps, "drb_ids": a_old_drbs,
+                              "session": sess_a_old, "bindings": a_old_e},
+                    "A_new": {"capture_generation": 1, "radio_epochs": a_new_eps, "drb_ids": a_new_drbs,
+                              "session": sess_a_new, "ran": ran_a2, "amf": amf_a2, "bindings": a_new_e},
+                    "B": {"capture_generation": 0, "radio_epochs": b_eps, "drb_ids": b_drbs,
+                          "session": sess_b, "preservation": b_summary, "bindings": b_e},
+                    "B_DURING_WINDOW": b_during_window,
+                    "B_during_observed": observed_during,
+                    "B_during_not_established": unobserved_during,
+                    "B_during_binding_note": "probes executed after actual peer A-retirement and before ACK-SENT; "
+                                             "only observed successes are counted as receives",
+                    "bound_payloads": bound_all,
+                    "same_association": {"ng_setup_success_count": 1, "association_terminated": False},
+                }, indent=2) + "\n")
+                print(f"RANWEAVE-NR-GNB-PARTIAL-PROTECTION-BOUND payloads={','.join(bound_all)} "
+                      f"B_DURING_WINDOW={b_during_window}", flush=True)
+            elif mode == "gnb-partial-reset-control":
+                for m in ("a-pre-ul", "a-pre-dl", "b-pre-ul", "b-pre-dl",
+                          "NR-DUAL-GNB-PARTIAL-CONTROL-PRE-READY",
+                          "NR-DUAL-GNB-PARTIAL-CONTROL-RESOURCES-UNCHANGED",
+                          "a-post-ul", "a-post-dl", "b-post-ul", "b-post-dl"):
+                    require(m in text, f"gnb-partial-reset-control missing marker {m}")
+                for forbidden in ("NR-DUAL-GNB-PARTIAL-RECEIVED", "NR-DUAL-GNB-PARTIAL-ACK-SENT",
+                                  "NR-DUAL-A-RESTART-READY", "NR-DUAL-A-REACCESS-READY",
+                                  "NR-DUAL-B-REACCESS-READY", "NR-DUAL-A-RELEASE-COMPLETE",
+                                  "NR-DUAL-A-RESET-SENT", "NR-DUAL-FULL-RESET-SENT"):
+                    require(forbidden not in text,
+                            f"no-Reset control unexpectedly contains {forbidden!r}")
+                require(not (output / "ue-restart.log").exists(),
+                        "no-Reset control restarted UE A")
+                ue_a_text = read_log(output / "ue.log")
+                ue_b_text = read_log(output / "ue2.log")
+                require(ue_a_text.count("Initial Registration is successful") == 1
+                        and ue_a_text.count("NR UE DRB active") == 1,
+                        "no-Reset control A was re-registered/rebuilt")
+                require(ue_b_text.count("Initial Registration is successful") == 1
+                        and ue_b_text.count("NR UE DRB active") == 1,
+                        "no-Reset control B was re-registered/rebuilt")
+                gnb_text = read_log(gnb_log)
+                require("gNB-initiated Partial NG Reset" not in gnb_text
+                        and "gNB-initiated Full NG Reset" not in gnb_text
+                        and "NGReset" not in gnb_text,
+                        "no-Reset control gNB unexpectedly performed a Reset")
+                require(gnb_text.count("NG Setup procedure is successful") == 1,
+                        "no-Reset control did not keep exactly one NG Setup")
+                require("Association terminated" not in gnb_text,
+                        "no-Reset control terminated/recreated the N2 association")
+                require(gnb_text.count("UE[2] new signal detected") == 1,
+                        "no-Reset control re-established UE B")
+                require(len(_peer_records(text, ("NG-SETUP",))) == 1,
+                        "no-Reset control did not keep exactly one NG Setup")
+
+                pre_recs = _peer_records(text, ("NR-DUAL-GNB-PARTIAL-CONTROL-PRE-READY",))
+                unchanged = _peer_records(text, ("NR-DUAL-GNB-PARTIAL-CONTROL-RESOURCES-UNCHANGED",))
+                require(len(pre_recs) == 1 and len(unchanged) == 1,
+                        "no-Reset control missing unique pre-ready/resource-unchanged records")
+                pre = pre_recs[0][1]
+                ran_a, amf_a = int(pre["ranA"]), int(pre["amfA"])
+                ran_b, amf_b = int(pre["ranB"]), int(pre["amfB"])
+                ul_a, dl_a = int(pre["ulTeidA"]), int(pre["dlTeidA"])
+                ul_b, dl_b = int(pre["ulTeidB"]), int(pre["dlTeidB"])
+                require(unchanged[0][1]["before"] == unchanged[0][1]["after"]
+                        and unchanged[0][1]["active"] == "2",
+                        "synthetic AMF resource table changed in the no-Reset control")
+                sessions = _sessions_by_teid(text)
+                sess_a = sessions.get((ul_a, dl_a))
+                sess_b = sessions.get((ul_b, dl_b))
+                require(sess_a is not None and sess_b is not None and sess_a["qfi"] == sess_b["qfi"],
+                        "no-Reset control missing real session mappings for A/B")
+                n3 = _n3_records_by_payload(text)
+                a_e, a_eps, a_drbs = _bind_ue_lifecycle(
+                    relay.data, runtime / "as-reference.key", 0, "control A",
+                    ("a-pre-ul", "a-pre-dl", "a-post-ul", "a-post-dl"), n3,
+                    sess_a, "10.70.1.2", "10.70.1.9")
+                b_e, b_eps, b_drbs = _bind_ue_lifecycle(
+                    relay2.data, runtime / "as-reference-ue2.key", 0, "control B",
+                    ("b-pre-ul", "b-pre-dl", "b-post-ul", "b-post-dl"), n3,
+                    sess_b, "10.71.1.2", "10.71.1.9")
+                a_summary = _validate_single_bearer_unchanged(relay.data, 0, "control A")
+                b_summary = _validate_single_bearer_unchanged(relay2.data, 0, "control B")
+                require(relay.capture_generation == 0 and relay2.capture_generation == 0,
+                        "no-Reset control capture generation advanced (unexpected UE lifecycle change)")
+                bound_all = [e["payload"] for e in a_e + b_e]
+                (output / "d10-protection-bind.json").write_text(json.dumps({
+                    "mode": "gnb-partial-reset-control", "scenario": scenario, "run_id": run_id,
+                    "reset_sent": False,
+                    "A": {"capture_generation": 0, "radio_epochs": a_eps, "drb_ids": a_drbs,
+                          "session": sess_a, "preservation": a_summary, "bindings": a_e},
+                    "B": {"capture_generation": 0, "radio_epochs": b_eps, "drb_ids": b_drbs,
+                          "session": sess_b, "preservation": b_summary, "bindings": b_e},
+                    "resource_table_digest_before": unchanged[0][1]["before"],
+                    "resource_table_digest_after": unchanged[0][1]["after"],
+                    "resource_table_active": 2,
+                    "bound_payloads": bound_all,
+                }, indent=2) + "\n")
+                print(f"RANWEAVE-NR-GNB-PARTIAL-CONTROL-PROTECTION-BOUND payloads={','.join(bound_all)}",
+                      flush=True)
             else:
                 for marker in ("b-before-ul", "b-before-dl", "b-after-ul", "b-after-dl"):
                     require(marker in text, f"dual {mode} missing B boundary payload {marker}")
@@ -1723,7 +2255,7 @@ def main():
         return
 
     binaries = ((*BINARIES, "nr-cli") if args.full_bearer and
-                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS, *GNB_RESET)
+                args.scenario in ("success", *REGISTRATION_SCENARIOS, *IP_SCENARIOS, *QOS_SCENARIOS, *GNB_RESET, *GNB_PARTIAL)
                 else BINARIES)
     for name in binaries:
         binary = build / name

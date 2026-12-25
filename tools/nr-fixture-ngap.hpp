@@ -7,9 +7,13 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <optional>
+#include <functional>
 #include <iostream>
+#include <map>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <asn/ngap/ASN_NGAP_NGAP-PDU.h>
 #include <asn/ngap/ASN_NGAP_InitiatingMessage.h>
@@ -85,6 +89,39 @@ void addIe(ASN_NGAP_NGAP_PDU &pdu, const asn_TYPE_descriptor_t &type, long id, l
         [&](void *field) { fill(*static_cast<T *>(field)); }), "unable to add fixture NGAP IE");
 }
 
+struct AmfResetItem
+{
+    bool hasAmf{};
+    uint64_t amfUeNgapId{};
+    bool hasRan{};
+    uint32_t ranUeNgapId{};
+};
+
+struct AmfSessionResource
+{
+    int psi{};
+    int qfi{};
+    uint32_t ulTeid{};
+    uint32_t dlTeid{};
+};
+
+// One synthetic-AMF UE-associated logical NG connection and its PDU session / tunnel mapping. Registered from real
+// registration / PDU session signalling and removed only by a real retirement action (release, reset, or re-access).
+struct AmfUeResource
+{
+    uint64_t amfUeNgapId{};
+    uint32_t ranUeNgapId{};
+    uint16_t stream{};
+    bool active{};
+    std::map<int, AmfSessionResource> sessions;
+};
+
+struct AmfRetiredResource
+{
+    AmfUeResource resource;
+    std::string reason;
+};
+
 class N2
 {
     const int fd;
@@ -92,6 +129,8 @@ class N2
     uint32_t ranId{};
     uint64_t amfUeId{301};
     static constexpr uint64_t amfId = 301;
+    mutable std::map<uint64_t, AmfUeResource> m_resources;        // active AMF-role NG connections by AMF-UE-NGAP-ID
+    mutable std::vector<AmfRetiredResource> m_retiredResources;   // actual retirement receipts (before-state kept)
     struct Deferred
     {
         uint8_t category, procedure;
@@ -298,6 +337,7 @@ class N2
                     asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_RRCEstablishmentCause),
                 "Initial UE Message is missing required fields");
         ranId = ran->RAN_UE_NGAP_ID;
+        recordUeConnection(amfUeId, ranId, ueStream);
         return asn::GetOctetString(nas->NAS_PDU);
     }
 
@@ -368,6 +408,24 @@ class N2
     // returning the ACK raw hex.
     void receiveNgResetFull(std::string &rawHex) const;
     std::string sendNgResetAckFull() const;
+    // Synthetic-AMF resource table (real registration/session signalling populates it; releases/resets actually remove
+    // entries from it before the corresponding ACK/Complete is emitted).
+    void recordUeConnection(uint64_t amfUe, uint32_t ran, uint16_t stream) const;
+    void recordSession(uint64_t amfUe, int psi, int qfi, uint32_t ulTeid, uint32_t dlTeid) const;
+    bool retireResourceByAmf(uint64_t amfUe, const char *reason, bool requireFound) const;
+    std::string activeResourceOf(uint64_t amfUe) const;
+    bool hasActiveResource(uint64_t amfUe) const;
+    std::string resourceTableDigest() const;
+    size_t activeResourceCount() const { return m_resources.size(); }
+    void requireActiveSessionByTeid(int psi, int qfi, uint32_t ulTeid, uint32_t dlTeid) const;
+    // gNB-initiated Partial NG Reset: receive the gNB's own NG RESET (Cause + partOfNG-Interface on non-UE stream 0),
+    // returning its ordered item list (presence/value preserved) and raw on-wire hex for independent decode.
+    void receiveNgResetPartial(std::vector<AmfResetItem> &items, std::string &rawHex) const;
+    // Send a standard NGResetAcknowledge (same association, non-UE stream 0) echoing the ordered item list exactly.
+    std::string sendNgResetAckItems(const std::vector<AmfResetItem> &items) const;
+    // Actually retire the resources named by a received Partial request from the table; returns a receipt summary.
+    std::string retireRequestedResources(const std::vector<AmfResetItem> &items) const;
+    std::string retireAllResources(const char *reason = "full_reset") const;
     // Strict full-window audit of the UE Context Release outcome on this association: exactly one Release Complete,
     // interleaved UE Context Release Requests classified and counted, no second Complete, and no successful PDU
     // Session Setup Response from the cancelled transaction. Returns a compact "key=value ..." audit summary.

@@ -65,12 +65,18 @@ void GnbCmdHandler::handleCmd(NmGnbCliCommand &msg)
     // task validates it against live state, replies to the CLI from its single-threaded loop, and advances the operation
     // serially. This keeps NGAP state access single-threaded (no cross-task reads of live context here).
     if (msg.cmd && (msg.cmd->present == app::GnbCliCommand::GNB_FULL_RESET ||
+                    msg.cmd->present == app::GnbCliCommand::GNB_PARTIAL_RESET ||
                     msg.cmd->present == app::GnbCliCommand::GNB_RESET_STATUS))
     {
-        auto mgmt = std::make_unique<NmGnbNgapMgmt>(
-            msg.cmd->present == app::GnbCliCommand::GNB_FULL_RESET ? NmGnbNgapMgmt::FULL_RESET_REQUEST
-                                                                   : NmGnbNgapMgmt::RESET_STATUS);
+        NmGnbNgapMgmt::PR request = NmGnbNgapMgmt::RESET_STATUS;
+        if (msg.cmd->present == app::GnbCliCommand::GNB_FULL_RESET)
+            request = NmGnbNgapMgmt::FULL_RESET_REQUEST;
+        else if (msg.cmd->present == app::GnbCliCommand::GNB_PARTIAL_RESET)
+            request = NmGnbNgapMgmt::PARTIAL_RESET_REQUEST;
+        auto mgmt = std::make_unique<NmGnbNgapMgmt>(request);
         mgmt->amfId = msg.cmd->amfId;
+        mgmt->ranUeNgapId = msg.cmd->ranUeNgapId;
+        mgmt->amfUeNgapId = msg.cmd->amfUeNgapId;
         mgmt->address = msg.address;
         m_base->ngapTask->push(std::move(mgmt));
         return;
@@ -163,6 +169,7 @@ void GnbCmdHandler::handleCmdImpl(NmGnbCliCommand &msg)
         break;
     }
     case app::GnbCliCommand::GNB_FULL_RESET:
+    case app::GnbCliCommand::GNB_PARTIAL_RESET:
     case app::GnbCliCommand::GNB_RESET_STATUS:
         // Routed to the NGAP task in handleCmd() (never under the pause path); they do not reach here.
         break;

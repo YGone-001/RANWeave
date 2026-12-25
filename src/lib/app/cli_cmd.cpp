@@ -149,8 +149,12 @@ static OrderedMap<std::string, CmdEntry> g_gnbCmdEntries = {
     {"gnb-full-reset",
      {"Explicitly trigger a gNB-initiated Full NG Reset (Cause + nG-Interface/reset-all) on the named READY AMF",
       "<amf-id>", DefaultDesc, true}},
+    {"gnb-partial-reset",
+     {"Explicitly trigger a gNB-initiated Partial NG Reset (Cause + partOfNG-Interface) selecting one UE by its exact "
+      "RAN-UE-NGAP-ID and AMF-UE-NGAP-ID on the named READY AMF",
+      "<amf-id> <ran-ue-ngap-id> <amf-ue-ngap-id>", DefaultDesc, true}},
     {"gnb-reset-status",
-     {"Show the status of the gNB-initiated Full NG Reset for the given AMF", "<amf-id>", DefaultDesc, true}},
+     {"Show the status of the gNB-initiated Full/Partial NG Reset for the given AMF", "<amf-id>", DefaultDesc, true}},
 };
 
 static OrderedMap<std::string, CmdEntry> g_ueCmdEntries = {
@@ -169,6 +173,25 @@ static OrderedMap<std::string, CmdEntry> g_ueCmdEntries = {
     {"simulate-cell-change",
      {"Fixture-only: move the serving cell to another TAC", "<tac>", DefaultDesc, true}},
 };
+
+// Strict non-negative decimal parser for the NGAP UE NGAP ID ranges (TS 38.413 §9.3.3.1: RAN 0..2^32-1, AMF 0..2^40-1).
+static bool ParseNgapId64(const std::string &text, uint64_t maxInclusive, int64_t &out)
+{
+    if (text.empty())
+        return false;
+    uint64_t value = 0;
+    for (const char c : text)
+    {
+        if (c < '0' || c > '9')
+            return false;
+        const uint64_t digit = static_cast<uint64_t>(c - '0');
+        if (value > (maxInclusive - digit) / 10)
+            return false;
+        value = value * 10 + digit;
+    }
+    out = static_cast<int64_t>(value);
+    return true;
+}
 
 static std::unique_ptr<GnbCliCommand> GnbCliParseImpl(const std::string &subCmd, const opt::OptionsResult &options,
                                                       std::string &error)
@@ -227,6 +250,26 @@ static std::unique_ptr<GnbCliCommand> GnbCliParseImpl(const std::string &subCmd,
         cmd->amfId = utils::ParseInt(options.getPositional(0));
         if (cmd->amfId <= 0)
             CMD_ERR("Invalid AMF ID")
+        return cmd;
+    }
+    else if (subCmd == "gnb-partial-reset")
+    {
+        auto cmd = std::make_unique<GnbCliCommand>(GnbCliCommand::GNB_PARTIAL_RESET);
+        if (options.positionalCount() < 3)
+            CMD_ERR("AMF ID, RAN UE NGAP ID and AMF UE NGAP ID are all expected")
+        if (options.positionalCount() > 3)
+            CMD_ERR("Only one AMF ID, one RAN UE NGAP ID and one AMF UE NGAP ID are expected")
+        cmd->amfId = utils::ParseInt(options.getPositional(0));
+        if (cmd->amfId <= 0)
+            CMD_ERR("Invalid AMF ID")
+        int64_t ranId = 0;
+        int64_t amfId = 0;
+        if (!ParseNgapId64(options.getPositional(1), 4294967295ULL, ranId))
+            CMD_ERR("Invalid RAN UE NGAP ID")
+        if (!ParseNgapId64(options.getPositional(2), 1099511627775ULL, amfId))
+            CMD_ERR("Invalid AMF UE NGAP ID")
+        cmd->ranUeNgapId = ranId;
+        cmd->amfUeNgapId = amfId;
         return cmd;
     }
     else if (subCmd == "gnb-reset-status")

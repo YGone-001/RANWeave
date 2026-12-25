@@ -93,6 +93,14 @@ void NgapTask::onLoop()
             handleAssociationSetup(w.clientId, w.associationId, w.inStreams, w.outStreams);
             break;
         case NmGnbSctp::RECEIVE_MESSAGE:
+            // Inbound wire traffic must carry the exact current attempt generation: the generic generation-0
+            // compatibility bypass must never let an unattributed/late message settle a gNB-initiated Reset ACK.
+            if (w.generation == 0 || w.generation != amf->generation)
+            {
+                m_logger->debug("Dropping inbound SCTP message with unbound/stale generation %d (current %d) for AMF[%d]",
+                                w.generation, amf->generation, w.clientId);
+                break;
+            }
             handleSctpMessage(w.clientId, w.stream, w.buffer);
             break;
         case NmGnbSctp::ASSOCIATION_SHUTDOWN:
@@ -121,8 +129,8 @@ void NgapTask::onLoop()
             break; // the attempt this arm belonged to is gone or has been replaced by a newer generation
         if (arm.kind == AmfTimerArm::Kind::SetupDeadline)
             onSetupTimeout(arm.amfId);
-        else if (arm.kind == AmfTimerArm::Kind::GnbFullResetDeadline)
-            onGnbFullResetTimeout(arm.amfId);
+        else if (arm.kind == AmfTimerArm::Kind::GnbResetDeadline)
+            onGnbResetTimeout(arm.amfId);
         else
             onReconnectTimer(arm.amfId);
         break;
